@@ -10,7 +10,7 @@ Upstream engines own their solvers. DustPhysics owns physical coupling, data con
 | Fluid/particle transport | OpenFOAM-dev with matching ThirdParty-dev | Upstream injectionChannel runner and legacy VTK parcel adapter implemented; source build and runtime gate added |
 | Population dynamics | OpenFOAM models to be assessed; exact-rational local reference retained | Do not promote duplicate solver |
 | Full-wave propagation | Meep candidate | Defer dependency until defined benchmark |
-| Radiative transport | libRadtran/Eradiate candidates | Assess spectral scope and interfaces first |
+| Radiative transport | Mitsuba (native Python package); libRadtran/Eradiate candidates | Native scalar heterogeneous-volume interface implemented; transport observables pending |
 | Sensor response | downstream MAVS and other sensor engines | Deferred |
 
 Submodule gitlinks record a source snapshot as required by Git, not a fixed dependency policy. Refresh selected upstream branches before builds. Record actual engine revisions and executable hashes per run. Python packages are resolved from their current releases. Never silently substitute another engine or model after a failure.
@@ -30,3 +30,5 @@ Do not add parallel production solvers or dependencies ahead of an identified in
 Spatial optics reuse identical Mie evaluations across cells within a single snapshot. Exact case keys avoid approximate size/material binning. Regression tests check actual solver call count and unchanged coefficients; speedup must still be measured on representative clouds.
 
 For DDA-to-DDA comparisons use upstream dda-bench (https://github.com/Argencle/dda-bench; DOI 10.5281/zenodo.18836855) and its ddscatcli dependency (DOI 10.5281/zenodo.17493074). DustPhysics owns the independent Mie acceptance budget and provenance. The existing ADDA–Mie refinement benchmark remains a separate validation objective. Do not reproduce upstream parameter editing or output extraction. Stock engines are compared to the physical sphere, not to the published patched-engine matching-digit results (DOI 10.1016/j.cpc.2026.110172).
+
+Mitsuba owns the heterogeneous medium and transport algorithms. DustPhysics transfers extinction and single-scattering albedo into native volume objects (no custom ray marcher), with explicitly selected phase functions and a scalar channel per physical wavelength. Test axis order, origin, cell spacing, zero density and optical balance against the real upstream plugin before adding sensor-independent observables.

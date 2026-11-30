@@ -53,6 +53,16 @@ python -m benchmarks.dda_crosscheck --help
 
 The cross-check uses upstream dda-bench and ddscatcli for execution and extraction. Both engines must produce finite results and separately satisfy the explicit absolute/relative Mie budget. The selected sphere material comes from the upstream benchmark's dielectric table. Raw outputs, inputs, package versions and binary hashes are retained. This is not a reproduction of the paper's modified-engine floating-point equivalence experiment. Run `scripts/verify_ddscat.sh dda-evidence` to resolve the newest official source archive, compile DDSCAT and ADDA, and execute the native comparison. Download/build and cross-check execution remain pending.
 
+## Radiative-transport interface
+
+Install the latest Mitsuba package with `python -m pip install --upgrade -r requirements-transport.txt`. The `dustphysics.transport` module consumes the spatial coefficient report, maps extinction and single-scattering albedo into native Mitsuba volume plugins, and constructs a heterogeneous medium with an explicitly supplied phase function. One wavelength at a time uses scalar optical coefficients; no RGB spectral inference or unvalidated phase function is provided. Nearest-neighbor cell reconstruction preserves the piecewise-constant coefficient field, subject to the upstream float32 representation.
+
+```bash
+python -m unittest discover -s integration -p test_transport.py
+```
+
+This verifies the native volume/medium interface. Full radiative-transport observables, wavelength-dependent phase functions and polarized/coherent regimes require further verification.
+
 ## Formal verification
 
 Install [elan](https://github.com/leanprover/elan) using its official instructions, with Git, curl, Bash and Python 3 available. Run:
