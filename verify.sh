@@ -23,4 +23,4 @@ printf '%s\n' "$actual" > evidence/mathlib-commit.txt
 sha256sum DustProofObligations.lean lean-toolchain lakefile.toml lake-manifest.json audit.py verify.sh > evidence/input-sha256.txt
 lake env lean DustProofObligations.lean 2>&1 | tee evidence/kernel.log
 python3 audit.py evidence/kernel.log | tee evidence/axioms.txt
-printf 'Kernel invocation succeeded and all six axiom reports passed policy.\n' > evidence/PASS
+printf 'Kernel invocation succeeded and all required axiom reports passed policy.\n' > evidence/PASS

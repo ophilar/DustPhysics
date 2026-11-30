@@ -61,7 +61,7 @@ Install the latest Mitsuba package with `python -m pip install --upgrade -r requ
 python -m unittest discover -s integration -p test_transport.py
 ```
 
-This verifies the native volume/medium interface. Full radiative-transport observables, wavelength-dependent phase functions and polarized/coherent regimes require further verification.
+This verifies the native volume/medium interface. A native volpath render of a two-layer absorbing slab passed its Beer–Lambert benchmark. Scattering observables, wavelength-dependent phase functions and polarized/coherent regimes require further verification.
 
 ## Formal verification
 
@@ -71,6 +71,6 @@ Install [elan](https://github.com/leanprover/elan) using its official instructio
 ./verify.sh
 ```
 
-The runner always resolves current upstream Mathlib and its required Lean toolchain; these must be compatible. No fixed release is mandated. It records resolved commits, toolchain, manifest, source hashes, compiler output and axiom reports in evidence/ for replay. Six scalar identities are draft until the kernel and transitive axiom checks succeed. Historical reference checks are not general mathematical or physical validation.
+The runner always resolves current upstream Mathlib and its required Lean toolchain; these must be compatible. No fixed release is mandated. It records resolved commits, toolchain, manifest, source hashes, compiler output and axiom reports in evidence/ for replay. The original six scalar identities passed kernel and axiom checks. The expanded suite also checks the quadratic bias bound, finite aggregation of count/mass preservation, and sufficient positivity for explicit updates; consult the latest workflow for evidence. Historical reference checks are not general mathematical or physical validation.
 
 Next: finite-grid invariants and residual estimates, foundational assumptions, then numerical formulation and physical validation before sensor models.
