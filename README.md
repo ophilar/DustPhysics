@@ -7,11 +7,11 @@ Physics-first research into dynamic particulate media and electromagnetic propag
 Twelve retained executable checks cover many-particle scattering, reduction bounds, polarization, stochastic transport, Rayleigh scaling, coupled dynamics, population balance, collision kernels, conservative discretization and exact nominal collision enclosures. See [reference](reference/README.md).
 
 ```bash
-python -m pip install --upgrade sympy miepython
+python -m pip install --upgrade -r requirements.txt
 python replay_reference.py
 ```
 
-## Reusable physical kernels
+## Independent particle/population reference kernels
 
 - `dustphysics.particles`: spherical-particle mass, slip-corrected Stokes relaxation, Brownian diffusion, buoyancy-corrected settling and separate limiting encounter kernels (SI, binary64 screening).
 - `dustphysics.population`: exact-rational conservative mass remapping and closed-grid binary coagulation step with explicit positivity and domain checks.
@@ -24,13 +24,13 @@ python -m unittest discover -s tests
 
 ## Upstream engine integration
 
-The first cross-solver benchmark uses [miepython](https://github.com/scottprahl/miepython) and [ADDA](https://github.com/adda-team/adda) rather than new electromagnetic solvers. Install current versions of both engines. The CLI takes explicit physical parameters, mesh resolutions, iterative tolerance, time budget and absolute/relative comparison budgets. It stops after two successive grid resolutions meet the Mie reference budget, or reports failure at the supplied limit. It retains raw solver output, executable hash, commands and every measured discrepancy.
+The first cross-solver benchmark uses [miepython](https://github.com/scottprahl/miepython) and [ADDA](https://github.com/adda-team/adda) rather than new electromagnetic solvers. Install current Python dependencies from requirements.txt. Native engines are tracked as upstream Git submodules. See [engine ownership](docs/engine-ownership.md). The CLI takes explicit physical parameters, mesh resolutions, iterative tolerance, time budget and absolute/relative comparison budgets. It stops after two successive grid resolutions meet the Mie reference budget, or reports failure at the supplied limit. It retains raw solver output, executable hash, commands and every measured discrepancy.
 
 ```bash
 python -m benchmarks.sphere --help
 ```
 
-Scope: homogeneous spheres in a lossless host, extinction/absorption/scattering efficiencies only. Agreement is empirical and does not certify irregular particles or dependent scattering. Current ADDA execution must be verified against a real upstream installation. General cross-DDA validation already has published prior art (doi:10.1016/j.cpc.2026.110172); no novelty claim.
+Scope: homogeneous spheres in a lossless host, extinction/absorption/scattering efficiencies only. Agreement is empirical and does not certify irregular particles or dependent scattering. Run the upstream ADDA build and integration gate with `scripts/verify_adda.sh adda-evidence` (requires a C/Fortran toolchain and FFTW development headers). Source provenance and build logs are retained. General cross-DDA validation already has published prior art (doi:10.1016/j.cpc.2026.110172); no novelty claim.
 
 ## Formal verification
 

@@ -8,7 +8,7 @@ on:
       - 'lakefile.toml'
       - 'verify.sh'
       - 'audit.py'
-      - 'tests/**'
+      - 'tests/test_audit.py'
       - '.github/workflows/lean.yml'
 permissions:
   contents: read
@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Check audit parser
-        run: python3 -m unittest discover -s tests
+        run: python3 -m unittest discover -s tests -p test_audit.py
       - name: Install elan
         run: |
           curl --proto '=https' --tlsv1.2 -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
