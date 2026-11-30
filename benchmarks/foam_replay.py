@@ -75,6 +75,42 @@ def main():
         "native_volume_queries_verified":True,
         "cells":[{"index":cell,"coefficients":[asdict(row) for row in rows]} for cell,rows in optimized.items()]
     }
+    if "phase" in config:
+        from dustphysics.spatial_phase import compressed_spatial_phase_medium
+        start = perf_counter()
+        model = compressed_spatial_phase_medium(parcels,grid,sample,**config["phase"])
+        phase = mi.load_dict(model.phase)
+        from dustphysics.transport import medium
+        native_medium = medium(model.volume,model.phase)
+        import numpy as np
+        if not np.allclose(model.volume.extinction,volume.extinction,rtol=1e-6,atol=0):
+            raise ValueError("Compressed phase model changed extinction")
+        if not np.allclose(model.volume.albedo,volume.albedo,rtol=1e-6,atol=0):
+            raise ValueError("Compressed phase model changed albedo")
+        # Native phase normalization and finite positivity at every scattering cell.
+        # Integrate sampled PDF; angular refinement also enforced upstream per sphere.
+        from math import sqrt
+        mu = np.linspace(-1,1,257)
+        errors = []
+        for cell in bins:
+            if not model.volume.albedo[tuple(reversed(cell))+(0,)]:
+                continue
+            interaction = mi.MediumInteraction3f()
+            interaction.p = [a+(i+.5)*h for a,i,h in zip(grid.origin_m,cell,grid.spacing_m)]
+            interaction.wi = [0,0,-1]
+            values = np.array([float(phase.eval_pdf(mi.PhaseFunctionContext(),interaction,
+                            [sqrt(max(0,1-x*x)),0,x])[1]) for x in mu])
+            if not np.all(np.isfinite(values)) or np.any(values<0):
+                raise ValueError("Invalid native compressed PDF")
+            errors.append(abs(float(2*pi*np.trapezoid(values,mu))-1))
+        worst = max(errors,default=0)
+        if worst>config["phase"]["tolerance"]:
+            raise ValueError(f"Native phase normalization error {worst}")
+        report["phase_compression"] = {"exact_size_components":len(counts),
+            "cell_components":model.component_count,
+            "dense_weight_bytes":model.weight_bytes,
+            "exact_size_dense_weight_bytes":max(0,len(counts)-1)*4*int(np.prod(grid.shape)),
+            "native_normalization_error":worst,"construction_and_validation_seconds":perf_counter()-start}
     with args.output.open("x") as f:
         json.dump(report,f,indent=2,allow_nan=False)
     print(json.dumps({k:v for k,v in report.items() if k!="cells"},indent=2))

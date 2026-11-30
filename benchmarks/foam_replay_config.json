@@ -22,5 +22,12 @@
     "n": 1.5,
     "k": 0.01
   },
-  "mass_rtol": 0.0001
+  "mass_rtol": 0.0001,
+  "phase": {
+    "initial_intervals": 8,
+    "max_intervals": 128,
+    "tolerance": 0.005,
+    "max_components": 108,
+    "max_weight_bytes": 46224
+  }
 }
