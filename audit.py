@@ -5,7 +5,9 @@ from pathlib import Path
 
 EXPECTED = {"DustProofObligations." + n for n in (
     "pivot_weights_nonnegative", "pivot_count", "pivot_mass",
-    "pivot_quadratic_bias", "coalescence_mass", "coalescence_rayleigh")}
+    "pivot_quadratic_bias", "coalescence_mass", "coalescence_rayleigh",
+    "pivot_quadratic_bias_bound", "aggregate_count", "aggregate_mass",
+    "positive_population_step")}
 ALLOWED = {"propext", "Classical.choice", "Quot.sound"}
 
 def audit(log):
@@ -23,7 +25,7 @@ def audit(log):
         if axioms - ALLOWED:
             raise ValueError(f"{name}: disallowed axioms {sorted(axioms - ALLOWED)}")
         print(f"{name}: {sorted(axioms)}")
-    print("PASS: six expected transitive axiom reports; standard axioms only")
+    print(f"PASS: {len(EXPECTED)} expected transitive axiom reports; standard axioms only")
 
 if __name__ == '__main__':
     audit(Path(sys.argv[1]).read_text())
