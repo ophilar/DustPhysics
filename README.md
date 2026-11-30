@@ -34,14 +34,14 @@ Scope: homogeneous spheres in a lossless host, extinction/absorption/scattering 
 
 ## First CFD-to-optics coupling
 
-Build the latest tracked OpenFOAM and ThirdParty checkouts using upstream build instructions, then source the built OpenFOAM environment. Run the unchanged upstream injectionChannel case and export its latest legacy parcel cloud:
+Install current OpenFOAM source build dependencies (https://openfoam.org/download/source/software-for-compilation/), then run `scripts/build_openfoam.sh <parallel-jobs>` and source `vendor/OpenFOAM-dev/etc/bashrc`. Run the unchanged upstream injectionChannel case and export its latest legacy parcel cloud:
 
 ```bash
 scripts/run_openfoam_case.sh new-case
 python -m benchmarks.cloud_optics --help
 ```
 
-The optical adapter uses the native VTK reader and the existing Mie backend. Supply the exported parcel VTK file, explicit representative volume in m³ and a JSON material spectrum (array of records with wavelength_m, n, k). It computes number-weighted extinction, scattering and absorption coefficients in m⁻¹. The example CFD case is a transport benchmark, not calibrated mineral dust. Legacy export uses float32; the adapter is for this older MomentumParcel format, not the newer OpenFOAM Lagrangian mesh format. No spatial averaging validity, dependent scattering or experimental validation is implied.
+The optical adapter uses the native VTK reader and the existing Mie backend. Supply the exported parcel VTK file, explicit representative volume in m³ and a JSON material spectrum (array of records with wavelength_m, n, k). It computes number-weighted extinction, scattering and absorption coefficients in m⁻¹. Alternatively, provide `--grid grid.json` instead of `--volume-m3` for a sparse Cartesian coefficient field, with explicit origin_m, spacing_m and shape. Out-of-grid parcels are rejected; empty cells have zero coefficients within the supplied cloud. The example CFD case is a transport benchmark, not calibrated mineral dust. Legacy export uses float32; the adapter is for this older MomentumParcel format, not the newer OpenFOAM Lagrangian mesh format. No spatial averaging validity, dependent scattering or experimental validation is implied.
 
 ## Formal verification
 

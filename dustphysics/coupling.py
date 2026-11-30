@@ -106,3 +106,58 @@ def bulk_optics(parcels, volume_m3, spectrum):
             raise ValueError("Nonfinite optical coefficient")
         result.append(BulkOptics(sample.wavelength_m, *coefficients))
     return tuple(result)
+
+@dataclass(frozen=True)
+class UniformGrid:
+    """Cartesian grid of half-open cells; all coordinates and lengths in SI."""
+    origin_m: tuple[float, float, float]
+    spacing_m: tuple[float, float, float]
+    shape: tuple[int, int, int]
+
+    def __post_init__(self):
+        if len(self.origin_m) != 3 or len(self.spacing_m) != 3 or len(self.shape) != 3:
+            raise ValueError("Grid must be three-dimensional")
+        if not all(isfinite(v) for v in self.origin_m) or not all(isfinite(v) and v > 0 for v in self.spacing_m):
+            raise ValueError("Grid origin and positive spacing must be finite")
+        if not all(type(v) is int and v > 0 for v in self.shape):
+            raise ValueError("Grid shape must contain positive integers")
+        if not all(isfinite(a+n*h) and a+n*h > a for a,h,n in zip(self.origin_m,self.spacing_m,self.shape)):
+            raise ValueError("Grid bounds must be representable")
+        if not isfinite(self.cell_volume_m3) or self.cell_volume_m3 <= 0:
+            raise ValueError("Cell volume must be representable and positive")
+
+    @property
+    def cell_volume_m3(self):
+        from math import prod
+        return prod(self.spacing_m)
+
+    def cell(self, position):
+        from math import floor
+        indexes = []
+        for x,a,h,n in zip(position,self.origin_m,self.spacing_m,self.shape):
+            if not a <= x < a+n*h:
+                raise ValueError(f"Parcel outside grid: {position}")
+            i = floor((x-a)/h)
+            if not 0 <= i < n:
+                raise ValueError(f"Parcel grid index not representable: {position}")
+            indexes.append(i)
+        return tuple(indexes)
+
+def spatial_optics(parcels, grid, spectrum):
+    """Sparse map of occupied cell -> optical coefficients using existing closure.
+
+    Absent cells represent exactly zero particles within the supplied snapshot,
+    not unknown material or unresolved space. All supplied parcels must fit.
+    Parcel locations are assigned to one cell, not interpreted as microscopic
+    positions for coherent propagation.
+    """
+    spectrum = tuple(spectrum)
+    # Validate even for an empty cloud using the same authoritative closure.
+    bulk_optics((), grid.cell_volume_m3, spectrum)
+    bins = {}
+    for parcel in parcels:
+        cell = grid.cell(parcel.position_m)
+        if parcel.multiplicity:
+            bins.setdefault(cell, []).append(parcel)
+    return {cell: bulk_optics(items, grid.cell_volume_m3, spectrum)
+            for cell,items in sorted(bins.items())}

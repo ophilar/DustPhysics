@@ -10,7 +10,3 @@
 	path = vendor/ThirdParty-dev
 	url = https://github.com/OpenFOAM/ThirdParty-dev.git
 	branch = master
-[submodule "vendor/ddscat"]
-	path = vendor/ddscat
-	url = https://github.com/DDSCAT/current.git
-	branch = master
