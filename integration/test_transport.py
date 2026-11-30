@@ -38,3 +38,29 @@ class TransportTests(unittest.TestCase):
     def test_integrated_extinction_matches_cells(self):
         volume = make_volume(self.grid,self.w,self.cells)
         self.assertEqual(float(np.sum(volume.extinction))*self.grid.cell_volume_m3,6*self.grid.cell_volume_m3)
+
+    def test_native_radiative_transfer_against_beer_lambert(self):
+        # A two-layer purely absorbing slab. All orthographic rays travel
+        # normally through both layers. Unit incident radiance; no emission.
+        from math import exp
+        grid = UniformGrid((0,0,0),(0.5,0.5,0.5),(2,2,2))
+        cells = {(x,y,z):[BulkOptics(self.w,e,e,0)]
+                 for x in range(2) for y in range(2)
+                 for z,e in enumerate((0.2,1.4))}
+        slab = medium(make_volume(grid,self.w,cells),{"type":"isotropic"})
+        transform = mi.ScalarTransform4f
+        scene = mi.load_dict({
+            "type":"scene",
+            "integrator":{"type":"volpath"},
+            "sensor":{"type":"orthographic",
+                      "to_world":transform.look_at(origin=[.5,.5,-1],target=[.5,.5,0],up=[0,1,0])
+                                 @ transform.scale([.2,.2,1]),
+                      "film":{"type":"hdrfilm","width":1,"height":1,"rfilter":{"type":"box"}},
+                      "sampler":{"type":"independent","sample_count":65536}},
+            "slab":{"type":"cube","to_world":transform.translate([.5,.5,.5]) @ transform.scale([.5,.5,.5]),
+                    "bsdf":{"type":"null"},"interior":slab},
+            "background":{"type":"constant","radiance":1.0}})
+        actual = np.asarray(mi.render(scene,seed=42,spp=65536))
+        expected = exp(-.5*(.2+1.4))
+        print(f"Mitsuba absorbing slab: actual={actual.tolist()}, Beer-Lambert={expected}")
+        self.assertTrue(np.all(np.abs(actual-expected)<0.015),actual)
