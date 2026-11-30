@@ -5,6 +5,9 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/openfoam.yml'
+      - 'scripts/build_openfoam.sh'
+      - 'scripts/run_openfoam_case.sh'
+      - 'scripts/openfoam_environment.sh'
 permissions:
   contents: read
 jobs:
@@ -18,11 +21,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential cmake flex libopenmpi-dev zlib1g-dev libxt-dev libscotch-dev libptscotch-dev
       - name: Build current upstream OpenFOAM
+        shell: bash
         run: scripts/build_openfoam.sh "$(nproc)" 2>&1 | tee openfoam-build.log
       - name: Run unchanged upstream transport case
-        run: |
-          source vendor/OpenFOAM-dev/etc/bashrc
-          scripts/run_openfoam_case.sh openfoam-evidence
+        run: scripts/run_openfoam_case.sh openfoam-evidence
       - if: always()
         uses: actions/upload-artifact@v7
         with:
