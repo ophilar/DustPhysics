@@ -6,7 +6,7 @@ Upstream engines own their solvers. DustPhysics owns physical coupling, data con
 |---|---|---|
 | Single-sphere scattering | miepython (Python package) | Executed by numerical tests |
 | Arbitrary particle scattering | ADDA (submodule) | Upstream build and Mie smoke benchmark passed |
-| Independent DDA comparator | DDSCAT (official release archive) | GitHub mirror holds older compressed releases, not current buildable source; official site identifies 7.3.4 (2025-05-05); acquisition and adapter pending |
+| Independent DDA comparator | DDSCAT (official release archive) | GitHub mirror holds older compressed releases, not current buildable source; official site identifies 7.3.4 (2025-05-05); cross-check adapter uses upstream dda-bench and ddscatcli; source build and real execution pending |
 | Fluid/particle transport | OpenFOAM-dev with matching ThirdParty-dev | Upstream injectionChannel runner and legacy VTK parcel adapter implemented; source build and runtime gate added |
 | Population dynamics | OpenFOAM models to be assessed; exact-rational local reference retained | Do not promote duplicate solver |
 | Full-wave propagation | Meep candidate | Defer dependency until defined benchmark |
@@ -28,3 +28,5 @@ ADDA and OpenFOAM upstream sources retain their own licensing; the repository do
 Do not add parallel production solvers or dependencies ahead of an identified integration need.
 
 Spatial optics reuse identical Mie evaluations across cells within a single snapshot. Exact case keys avoid approximate size/material binning. Regression tests check actual solver call count and unchanged coefficients; speedup must still be measured on representative clouds.
+
+For DDA-to-DDA comparisons use upstream dda-bench (https://github.com/Argencle/dda-bench; DOI 10.5281/zenodo.18836855) and its ddscatcli dependency (DOI 10.5281/zenodo.17493074). DustPhysics owns the independent Mie acceptance budget and provenance. The existing ADDA–Mie refinement benchmark remains a separate validation objective. Do not reproduce upstream parameter editing or output extraction. Stock engines are compared to the physical sphere, not to the published patched-engine matching-digit results (DOI 10.1016/j.cpc.2026.110172).

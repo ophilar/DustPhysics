@@ -43,6 +43,16 @@ python -m benchmarks.cloud_optics --help
 
 The optical adapter uses the native VTK reader and the existing Mie backend. Supply the exported parcel VTK file, explicit representative volume in m³ and a JSON material spectrum (array of records with wavelength_m, n, k). It computes number-weighted extinction, scattering and absorption coefficients in m⁻¹. Alternatively, provide `--grid grid.json` instead of `--volume-m3` for a sparse Cartesian coefficient field, with explicit origin_m, spacing_m and shape. Out-of-grid parcels are rejected; empty cells have zero coefficients within the supplied cloud. Identical single-sphere cases are evaluated once per spatial snapshot without approximate binning. The example CFD case is a transport benchmark, not calibrated mineral dust. Legacy export uses float32; the adapter is for this older MomentumParcel format, not the newer OpenFOAM Lagrangian mesh format. No spatial averaging validity, dependent scattering or experimental validation is implied.
 
+## Independent DDA cross-check
+
+Install the latest benchmark tooling with `python -m pip install --upgrade -r requirements-dda.txt`. Obtain the current DDSCAT source from https://ddscat.wikidot.com/ and build it following its bundled guide; use the already built current ADDA executable.
+
+```bash
+python -m benchmarks.dda_crosscheck --help
+```
+
+The cross-check uses upstream dda-bench and ddscatcli for execution and extraction. Both engines must produce finite results and separately satisfy the explicit absolute/relative Mie budget. The selected sphere material comes from the upstream benchmark's dielectric table. Raw outputs, inputs, package versions and binary hashes are retained. This is not a reproduction of the paper's modified-engine floating-point equivalence experiment. DDSCAT source download/build and native cross-check have not yet been verified.
+
 ## Formal verification
 
 Install [elan](https://github.com/leanprover/elan) using its official instructions, with Git, curl, Bash and Python 3 available. Run:
