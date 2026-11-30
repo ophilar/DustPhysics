@@ -8,6 +8,7 @@ from importlib.metadata import version
 import numpy as np
 import miepython
 from dustphysics.scattering import SphereCase, mie_sphere, discrepancy
+from dustphysics.pair_reference import pair_reference
 from dustphysics.dda_geometry import AxisymmetricGeometry,native_geometry,normalized_intensity
 
 def benchmark(executable, output):
@@ -25,7 +26,9 @@ def benchmark(executable, output):
               "scope":"fixed orientation; native ADDA Mueller convention; empirical grid comparison",
               "accepted":False}
     geometries = (("sphere",None),("prolate",AxisymmetricGeometry("ellipsoid",1.5)),
-                  ("pair",AxisymmetricGeometry("bisphere",1.25)))
+                  ("pair",AxisymmetricGeometry("bisphere",1.25)),
+                  ("pair-2",AxisymmetricGeometry("bisphere",2.0)),
+                  ("pair-3",AxisymmetricGeometry("bisphere",3.0)))
     previous = {}
     for grid in (16,24,32):
         for name,geometry in geometries:
@@ -42,9 +45,18 @@ def benchmark(executable, output):
                 expected = miepython.i_unpolarized(complex(case.n,-case.k),
                         2*pi*case.radius_m/case.wavelength_m,mu,norm="one")
                 row["angular_l1_error"] = float(2*pi*np.trapezoid(np.abs(intensity-expected),mu))
-            if name=="pair":
+            if geometry is not None and geometry.kind=="bisphere":
                 row["interaction_relative_difference"] = {
                     key:(row["cross_sections_m2"][key]-value)/value for key,value in independent.items()}
+                separation=geometry.ratio*2*constituent.radius_m
+                incoherent,coherent=pair_reference(constituent,separation,mu)
+                integrated=float(2*pi*np.trapezoid(coherent,mu))
+                native=intensity*row["cross_sections_m2"]["scattering"]
+                row["separation_m"]=separation
+                row["coherent_uncoupled_scattering_m2"]=integrated
+                row["coherent_vs_incoherent_relative_difference"]=(integrated-independent["scattering"])/independent["scattering"]
+                row["native_vs_coherent_relative_difference"]=(row["cross_sections_m2"]["scattering"]-integrated)/integrated
+                row["native_vs_coherent_angular_l1_relative"]=float(2*pi*np.trapezoid(np.abs(native-coherent),mu)/integrated)
             if name in previous:
                 old,old_intensity = previous[name]
                 row["successive_efficiency_errors"],row["successive_efficiency_accepted"] = discrepancy(eff,old,.002,.05)
@@ -52,7 +64,7 @@ def benchmark(executable, output):
             previous[name]=(eff,intensity)
             report["attempts"].append(row)
             (output/"comparison.json").write_text(json.dumps(report,indent=2,allow_nan=False))
-    final = report["attempts"][-3:]
+    final = report["attempts"][-len(geometries):]
     report["accepted"] = all(row["successive_efficiency_accepted"] and row["successive_angular_l1"]<=.05 for row in final) and final[0]["efficiency_accepted"] and final[0]["angular_l1_error"]<=.03
     (output/"comparison.json").write_text(json.dumps(report,indent=2,allow_nan=False))
     print(json.dumps({"accepted":report["accepted"],"final":final},indent=2))
