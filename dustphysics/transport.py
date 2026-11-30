@@ -42,19 +42,20 @@ def make_volume(grid, wavelength_m, cells):
         albedo[zyx] = s/e if e else 0
     return OpticalVolume(grid,wavelength_m,extinction,albedo)
 
-def mitsuba_volumes(volume):
-    """Construct native volume plugins; caller chooses a Mitsuba variant."""
+def native_grid_volume(grid, array):
+    """One authoritative transform and reconstruction for all native volumes."""
     import mitsuba as mi
     if mi.variant() is None:
         raise RuntimeError("Select a Mitsuba variant before creating volumes")
-    grid = volume.grid
     scale = [n*h for n,h in zip(grid.shape,grid.spacing_m)]
     transform = mi.ScalarTransform4f.translate(grid.origin_m) @ mi.ScalarTransform4f.scale(scale)
-    result = {}
-    for name,array in (("sigma_t",volume.extinction),("albedo",volume.albedo)):
-        result[name] = mi.load_dict({"type":"gridvolume","grid":mi.VolumeGrid(array),
-                                    "filter_type":"nearest","raw":True,"to_world":transform})
-    return result
+    return mi.load_dict({"type":"gridvolume","grid":mi.VolumeGrid(array),
+                         "filter_type":"nearest","raw":True,"to_world":transform})
+
+def mitsuba_volumes(volume):
+    """Construct native volume plugins; caller chooses a Mitsuba variant."""
+    return {name:native_grid_volume(volume.grid,array)
+            for name,array in (("sigma_t",volume.extinction),("albedo",volume.albedo))}
 
 def load_spatial_report(report, wavelength_m):
     grid = UniformGrid(**report["grid"])

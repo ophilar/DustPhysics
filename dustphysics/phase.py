@@ -23,12 +23,6 @@ class PhaseTable:
         return {"type":"tabphase","values":",".join(format(v,".17g") for v in self.values)}
 
 def mixture_phase(parcels, sample, initial_intervals, max_intervals, tolerance):
-    import numpy as np
-    import miepython
-    if type(initial_intervals) is not int or type(max_intervals) is not int or initial_intervals < 2 or max_intervals < 2*initial_intervals:
-        raise ValueError("Require at least two nested angular resolutions")
-    if not isfinite(tolerance) or not 0 < tolerance < 1:
-        raise ValueError("Require an explicit angular error tolerance in (0,1)")
     weighted = []
     for diameter, count in diameter_counts(parcels).items():
         case = SphereCase(diameter/2,sample.wavelength_m,sample.n,sample.k)
@@ -37,9 +31,23 @@ def mixture_phase(parcels, sample, initial_intervals, max_intervals, tolerance):
         if not isfinite(weight) or weight < 0:
             raise ValueError("Invalid scattering weight")
         if weight:
-            if not isfinite(g) or not -1 <= g <= 1:
-                raise ValueError("Invalid upstream asymmetry")
             weighted.append((case,weight,g))
+    return phase_from_weights(sample.wavelength_m, weighted, initial_intervals, max_intervals, tolerance)
+
+def phase_from_weights(wavelength_m, weighted, initial_intervals, max_intervals, tolerance):
+    """Refine normalized phase from existing sphere/cross-section/moment data."""
+    import numpy as np
+    import miepython
+    if type(initial_intervals) is not int or type(max_intervals) is not int or initial_intervals < 2 or max_intervals < 2*initial_intervals:
+        raise ValueError("Require at least two nested angular resolutions")
+    if not isfinite(tolerance) or not 0 < tolerance < 1:
+        raise ValueError("Require an explicit angular error tolerance in (0,1)")
+    weighted = tuple(weighted)
+    for case,weight,g in weighted:
+        if case.wavelength_m != wavelength_m or not isfinite(weight) or weight <= 0:
+            raise ValueError("Invalid weighted phase component")
+        if not isfinite(g) or not -1 <= g <= 1:
+            raise ValueError("Invalid upstream asymmetry")
     total = fsum(w for _,w,_ in weighted)
     if not isfinite(total) or total <= 0:
         raise ValueError("A phase function requires positive total scattering")
@@ -68,7 +76,7 @@ def mixture_phase(parcels, sample, initial_intervals, max_intervals, tolerance):
             # Conservative upper bound for L1 difference of the two linear tables.
             l1 = float(2*pi*np.trapezoid(np.abs(values-coarse),mu))
             if max(error,g_error,l1) <= tolerance:
-                return PhaseTable(sample.wavelength_m,tuple(map(float,values)),
+                return PhaseTable(wavelength_m,tuple(map(float,values)),
                                   error,g_error,l1,reference_g)
         previous = (mu,values)
         intervals *= 2
