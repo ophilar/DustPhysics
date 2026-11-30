@@ -32,6 +32,17 @@ python -m benchmarks.sphere --help
 
 Scope: homogeneous spheres in a lossless host, extinction/absorption/scattering efficiencies only. Agreement is empirical and does not certify irregular particles or dependent scattering. Run the upstream ADDA build and integration gate with `scripts/verify_adda.sh adda-evidence` (requires a C/Fortran toolchain and FFTW development headers). Source provenance and build logs are retained. General cross-DDA validation already has published prior art (doi:10.1016/j.cpc.2026.110172); no novelty claim.
 
+## First CFD-to-optics coupling
+
+Build the latest tracked OpenFOAM and ThirdParty checkouts using upstream build instructions, then source the built OpenFOAM environment. Run the unchanged upstream injectionChannel case and export its latest legacy parcel cloud:
+
+```bash
+scripts/run_openfoam_case.sh new-case
+python -m benchmarks.cloud_optics --help
+```
+
+The optical adapter uses the native VTK reader and the existing Mie backend. Supply the exported parcel VTK file, explicit representative volume in m³ and a JSON material spectrum (array of records with wavelength_m, n, k). It computes number-weighted extinction, scattering and absorption coefficients in m⁻¹. The example CFD case is a transport benchmark, not calibrated mineral dust. Legacy export uses float32; the adapter is for this older MomentumParcel format, not the newer OpenFOAM Lagrangian mesh format. No spatial averaging validity, dependent scattering or experimental validation is implied.
+
 ## Formal verification
 
 Install [elan](https://github.com/leanprover/elan) using its official instructions, with Git, curl, Bash and Python 3 available. Run:

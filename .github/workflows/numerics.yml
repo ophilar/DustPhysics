@@ -9,6 +9,7 @@ on:
       - 'replay_reference.py'
       - 'dustphysics/**'
       - 'benchmarks/**'
+      - 'scripts/run_openfoam_case.sh'
       - 'tests/**'
       - '.github/workflows/numerics.yml'
 permissions:
