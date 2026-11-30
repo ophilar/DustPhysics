@@ -7,7 +7,7 @@ Physics-first research into dynamic particulate media and electromagnetic propag
 Twelve retained executable checks cover many-particle scattering, reduction bounds, polarization, stochastic transport, Rayleigh scaling, coupled dynamics, population balance, collision kernels, conservative discretization and exact nominal collision enclosures. See [reference](reference/README.md).
 
 ```bash
-python -m pip install --upgrade sympy
+python -m pip install --upgrade sympy miepython
 python replay_reference.py
 ```
 
@@ -21,6 +21,16 @@ These are restricted reference models. Their numerical and physical validity is 
 ```bash
 python -m unittest discover -s tests
 ```
+
+## Upstream engine integration
+
+The first cross-solver benchmark uses [miepython](https://github.com/scottprahl/miepython) and [ADDA](https://github.com/adda-team/adda) rather than new electromagnetic solvers. Install current versions of both engines. The CLI takes explicit physical parameters, mesh resolutions, iterative tolerance, time budget and absolute/relative comparison budgets. It stops after two successive grid resolutions meet the Mie reference budget, or reports failure at the supplied limit. It retains raw solver output, executable hash, commands and every measured discrepancy.
+
+```bash
+python -m benchmarks.sphere --help
+```
+
+Scope: homogeneous spheres in a lossless host, extinction/absorption/scattering efficiencies only. Agreement is empirical and does not certify irregular particles or dependent scattering. Current ADDA execution must be verified against a real upstream installation. General cross-DDA validation already has published prior art (doi:10.1016/j.cpc.2026.110172); no novelty claim.
 
 ## Formal verification
 
