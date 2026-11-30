@@ -7,10 +7,10 @@ Upstream engines own their solvers. DustPhysics owns physical coupling, data con
 | Single-sphere scattering | miepython (Python package) | Executed by numerical tests |
 | Arbitrary particle scattering | ADDA (submodule) | Upstream build and Mie smoke benchmark passed |
 | Independent DDA comparator | DDSCAT (official release archive) | GitHub mirror holds older compressed releases, not current buildable source; official site identifies 7.3.4 (2025-05-05); cross-check adapter uses upstream dda-bench and ddscatcli; official source discovery, build and native ADDA–DDSCAT–Mie comparison passed ([evidence](https://github.com/ophilar/DustPhysics/actions/runs/46485440030)) |
-| Fluid/particle transport | OpenFOAM-dev with matching ThirdParty-dev | Upstream injectionChannel runner and legacy VTK parcel adapter implemented; source build and runtime gate added |
+| Fluid/particle transport | OpenFOAM-dev with matching ThirdParty-dev | Upstream injectionChannel runner and legacy VTK parcel adapter implemented; native source build and injectionChannel case passed ([evidence](https://github.com/ophilar/DustPhysics/actions/runs/46473574511)) |
 | Population dynamics | OpenFOAM models to be assessed; exact-rational local reference retained | Do not promote duplicate solver |
 | Full-wave propagation | Meep candidate | Defer dependency until defined benchmark |
-| Radiative transport | Mitsuba (native Python package); libRadtran/Eradiate candidates | Native scalar heterogeneous volume, Beer–Lambert slab and adaptive phase tests passed; local phase blend integration added |
+| Radiative transport | Mitsuba (native Python package); libRadtran/Eradiate candidates | Native scalar heterogeneous volume, Beer–Lambert slab and adaptive phase tests passed; local phase blend integration passed |
 | Sensor response | downstream MAVS and other sensor engines | Deferred |
 
 Submodule gitlinks record a source snapshot as required by Git, not a fixed dependency policy. Refresh selected upstream branches before builds. Record actual engine revisions and executable hashes per run. Python packages are resolved from their current releases. Never silently substitute another engine or model after a failure.
@@ -20,17 +20,19 @@ ADDA and OpenFOAM upstream sources retain their own licensing; the repository do
 ## Acceptance sequence
 
 1. Build ADDA from refreshed source and reproduce Mie efficiencies with the recorded smoke case and explicit absolute/relative budgets. The smoke tolerance is an engineering integration threshold, not a physical accuracy requirement or convergence certificate.
-2. Run the upstream injectionChannel case and establish transport/conservation evidence; legacy parcel export adapter implemented from upstream writer and MomentumParcel field contract. Initial source-build workflow failed at environment startup, with a pipeline masking the failure; strict build checks and a shared upstream environment loader now added. Second source build reached compilation but failed for missing FlexLexer.h; libfl-dev added. Real case execution pending.
+2. Run the upstream injectionChannel case and establish transport/conservation evidence; legacy parcel export adapter implemented from upstream writer and MomentumParcel field contract. Initial source-build workflow failed at environment startup, with a pipeline masking the failure; strict build checks and a shared upstream environment loader now added. Second source build reached compilation but failed for missing FlexLexer.h; libfl-dev added. Native simulation and VTK export completed (81,749 parcels at 0.1 s); artifact replay verifies mass and native optics without rebuilding OpenFOAM.
 3. Compare independent DDA results for shared geometry/material inputs; establish agreement across size/wavelength regimes before evaluating adaptive improvements.
 4. Define a common particle-state interface and spectral scattering/transport interface from observed engine inputs and outputs, preserving coherence/polarization where required.
 5. Compare proposed improvements against the unmodified upstream baseline on accuracy, conservation, runtime and memory; report regressions and uncertainty.
 
 Do not add parallel production solvers or dependencies ahead of an identified integration need.
 
-Spatial optics reuse identical Mie evaluations across cells within a single snapshot. Exact case keys avoid approximate size/material binning. Regression tests check actual solver call count and unchanged coefficients; speedup must still be measured on representative clouds.
+Spatial optics reuse identical Mie evaluations across cells within a single snapshot. Exact case keys avoid approximate size/material binning. Regression tests check actual solver call count and unchanged coefficients; artifact replay measures actual solver-call reduction and wall time on the real OpenFOAM cloud.
 
 For DDA-to-DDA comparisons use upstream dda-bench (https://github.com/Argencle/dda-bench; DOI 10.5281/zenodo.18836855) and its ddscatcli dependency (DOI 10.5281/zenodo.17493074). DustPhysics owns the independent Mie acceptance budget and provenance. The existing ADDA–Mie refinement benchmark remains a separate validation objective. Do not reproduce upstream parameter editing or output extraction. Stock engines are compared to the physical sphere, not to the published patched-engine matching-digit results (DOI 10.1016/j.cpc.2026.110172).
 
 Mitsuba owns the heterogeneous medium and transport algorithms. DustPhysics transfers extinction and single-scattering albedo into native volume objects (no custom ray marcher), with explicitly selected phase functions and a scalar channel per physical wavelength. Test axis order, origin, cell spacing, zero density and optical balance against the real upstream plugin before adding sensor-independent observables.
 
 Spatial phase coupling uses one adaptive tabphase per exact scattering sphere, with balanced native blendphase nodes and spatial conditional cross-section weight volumes. Component-count and dense weight-storage budgets are explicit; no automatic size quantization. Native local-PDF and coefficient consistency tests added. Polarization, particle correlation and non-spherical transport remain separate regimes.
+
+The real injectionChannel export contains 54,498 unique diameters. A native phase node per diameter is intentionally budget-limited. The reference replay uses a hypothetical scalar material at 4 mm on a Cartesian audit grid, not calibrated dust; it checks native mass, exact optical cache parity, and native Mitsuba extinction field queries. Dense-flow and independent-scattering applicability remain distinct questions.

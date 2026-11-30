@@ -1,0 +1,49 @@
+name: OpenFOAM artifact optical replay
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful upstream OpenFOAM workflow run ID (blank uses reference)
+        required: false
+        type: string
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/foam-replay.yml'
+      - 'benchmarks/foam_replay*'
+      - 'dustphysics/coupling.py'
+      - 'dustphysics/scattering.py'
+      - 'dustphysics/transport.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - name: Resolve reference evidence
+        id: source
+        env:
+          REQUESTED: ${{ inputs.run_id }}
+        run: |
+          run_id="${REQUESTED:-$(python -c 'import json; print(json.load(open("benchmarks/foam_replay_config.json"))["baseline_run_id"])')}"
+          [[ "$run_id" =~ ^[0-9]+$ ]]
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v8
+        with:
+          name: openfoam-transport-evidence
+          run-id: ${{ steps.source.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: foam-artifact
+      - run: python -m pip install --upgrade -r requirements-transport.txt
+      - run: python -m benchmarks.foam_replay --artifact foam-artifact --config benchmarks/foam_replay_config.json --output foam-replay.json
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: optical-replay-evidence
+          path: foam-replay.json

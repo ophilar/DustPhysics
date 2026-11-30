@@ -25,12 +25,8 @@ class Parcel:
         if self.diameter_m <= 0 or self.multiplicity < 0:
             raise ValueError("Diameter must be positive and multiplicity nonnegative")
 
-def read_foam_cloud(path):
-    """Read legacy OpenFOAM foamToVTK POLYDATA using the upstream VTK reader.
-
-    Requires point fields d, nParticle and U from MomentumParcel; no guessed
-    particle weights. OpenFOAM's legacy exporter stores float32 fields.
-    """
+def _read_foam_fields(path, specs):
+    """Read explicit point fields through the upstream VTK reader."""
     from vtkmodules.vtkIOLegacy import vtkPolyDataReader
     path = Path(path)
     if not path.is_file():
@@ -49,14 +45,31 @@ def read_foam_cloud(path):
     count = cloud.GetNumberOfPoints()
     data = cloud.GetPointData()
     fields = {}
-    for name, components in (("d", 1), ("nParticle", 1), ("U", 3)):
+    for name, components in specs:
         field = data.GetArray(name)
         if field is None or field.GetNumberOfComponents() != components or field.GetNumberOfTuples() != count:
             raise ValueError(f"Missing or malformed parcel field: {name}")
         fields[name] = field
+    return cloud, fields
+
+def _parcels_from_fields(cloud, fields):
     return tuple(Parcel(tuple(cloud.GetPoint(i)), tuple(fields["U"].GetTuple(i)),
                         fields["d"].GetTuple1(i), fields["nParticle"].GetTuple1(i))
-                 for i in range(count))
+                 for i in range(cloud.GetNumberOfPoints()))
+
+_PARCEL_FIELDS = (("d", 1), ("nParticle", 1), ("U", 3))
+
+def read_foam_cloud(path):
+    """Read legacy OpenFOAM parcels; require explicit diameter, multiplicity and velocity."""
+    return _parcels_from_fields(*_read_foam_fields(path, _PARCEL_FIELDS))
+
+def read_foam_cloud_with_density(path):
+    """Read parcels and the aligned density field (kg/m³) for mass audits."""
+    cloud, fields = _read_foam_fields(path, (*_PARCEL_FIELDS, ("rho", 1)))
+    densities = tuple(fields["rho"].GetTuple1(i) for i in range(cloud.GetNumberOfPoints()))
+    if not all(isfinite(rho) and rho > 0 for rho in densities):
+        raise ValueError("Invalid parcel density")
+    return _parcels_from_fields(cloud, fields), densities
 
 @dataclass(frozen=True)
 class MaterialSample:
