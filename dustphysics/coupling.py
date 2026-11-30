@@ -5,6 +5,7 @@ The closure assumes homogeneous spheres of one supplied material, a lossless
 host, and independent scattering. Spatial averaging loses correlations.
 """
 from dataclasses import dataclass
+from functools import cache
 from math import fsum, isfinite, pi
 from pathlib import Path
 from .scattering import SphereCase, mie_sphere
@@ -82,6 +83,9 @@ def bulk_optics(parcels, volume_m3, spectrum):
     spatial correlations, emission, phase matrices or coherent propagation.
     No interpolation/extrapolation of material constants.
     """
+    return _bulk_optics(parcels, volume_m3, spectrum, mie_sphere)
+
+def _bulk_optics(parcels, volume_m3, spectrum, solve):
     if not isfinite(volume_m3) or volume_m3 <= 0:
         raise ValueError("Representative volume must be finite and positive")
     spectrum = tuple(spectrum)
@@ -97,7 +101,7 @@ def bulk_optics(parcels, volume_m3, spectrum):
         terms = []
         for diameter, number in counts.items():
             radius = diameter/2
-            eff = mie_sphere(SphereCase(radius, sample.wavelength_m, sample.n, sample.k))
+            eff = solve(SphereCase(radius, sample.wavelength_m, sample.n, sample.k))
             area_density = number*pi*radius**2/volume_m3
             terms.append((area_density*eff.extinction, area_density*eff.absorption,
                           area_density*eff.scattering))
@@ -159,5 +163,7 @@ def spatial_optics(parcels, grid, spectrum):
         cell = grid.cell(parcel.position_m)
         if parcel.multiplicity:
             bins.setdefault(cell, []).append(parcel)
-    return {cell: bulk_optics(items, grid.cell_volume_m3, spectrum)
+    # Exact parameter keys only; one run owns the cache, without quantization.
+    solve = cache(mie_sphere)
+    return {cell: _bulk_optics(items, grid.cell_volume_m3, spectrum, solve)
             for cell,items in sorted(bins.items())}

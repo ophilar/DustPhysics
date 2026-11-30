@@ -6,12 +6,10 @@ if (( $# != 1 )); then
     exit 2
 fi
 root=$PWD
-# OpenFOAM is a substantial native build. Use the existing built checkout.
-: "${WM_PROJECT_DIR:?Source the built OpenFOAM-dev etc/bashrc before running}"
-[[ "$(realpath "$WM_PROJECT_DIR")" == "$(realpath vendor/OpenFOAM-dev)" ]] || {
-    echo 'Use the tracked OpenFOAM-dev checkout, not a different installation.' >&2; exit 1;
-}
-for command in blockMesh createZones foamRun foamToVTK; do command -v "$command"; done
+# Use precisely the same environment as the source build.
+source scripts/openfoam_environment.sh
+load_openfoam
+check_openfoam_binaries
 mkdir "$1"
 case_dir=$(realpath "$1")
 cp -a "$WM_PROJECT_DIR/tutorials/incompressibleDenseParticleFluid/injectionChannel/." "$case_dir/"
@@ -23,4 +21,5 @@ blockMesh 2>&1 | tee log.blockMesh
 createZones 2>&1 | tee log.createZones
 foamRun 2>&1 | tee log.foamRun
 foamToVTK -latestTime -ascii -noInternal -fields '(d nParticle U)' 2>&1 | tee log.foamToVTK
-find VTK -type f -name '*.vtk' -print
+find VTK/lagrangian -type f -name '*.vtk' -print
+[[ -n "$(find VTK/lagrangian -type f -name '*.vtk' -print -quit)" ]]

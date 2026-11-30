@@ -31,3 +31,15 @@ class SpatialTests(unittest.TestCase):
         self.assertEqual(spatial_optics([],self.grid,self.spectrum),{})
         with self.assertRaises(ValueError):
             spatial_optics([],self.grid,[])
+
+    def test_reuse_identical_sphere_calculations_across_cells(self):
+        from unittest.mock import patch
+        from dustphysics.scattering import mie_sphere
+        with patch("dustphysics.coupling.mie_sphere", wraps=mie_sphere) as solve:
+            actual = spatial_optics(self.parcels,self.grid,self.spectrum)
+            # Two distinct diameters, two wavelengths, three occupied diameter/cell pairs.
+            self.assertEqual(solve.call_count,4)
+        for cell, rows in actual.items():
+            expected = bulk_optics([p for p in self.parcels if self.grid.cell(p.position_m)==cell],
+                                   self.grid.cell_volume_m3,self.spectrum)
+            self.assertEqual(rows,expected)
