@@ -7,7 +7,7 @@ The refinement diagnostics are empirical, not certified interpolation bounds.
 """
 from dataclasses import dataclass
 from math import fsum, isfinite, pi
-from .scattering import SphereCase, mie_properties
+from .scattering import SphereCase, mie_cross_sections
 from .coupling import diameter_counts
 
 @dataclass(frozen=True)
@@ -22,17 +22,22 @@ class PhaseTable:
     def mitsuba_config(self):
         return {"type":"tabphase","values":",".join(format(v,".17g") for v in self.values)}
 
-def mixture_phase(parcels, sample, initial_intervals, max_intervals, tolerance):
+def scattering_components(parcels, sample):
+    """Exact-size mixture components weighted by total scattering cross section."""
     weighted = []
     for diameter, count in diameter_counts(parcels).items():
         case = SphereCase(diameter/2,sample.wavelength_m,sample.n,sample.k)
-        eff,g = mie_properties(case)
-        weight = count*pi*case.radius_m**2*eff.scattering
+        cross,g = mie_cross_sections(case)
+        weight = count*cross[2]
         if not isfinite(weight) or weight < 0:
             raise ValueError("Invalid scattering weight")
         if weight:
             weighted.append((case,weight,g))
-    return phase_from_weights(sample.wavelength_m, weighted, initial_intervals, max_intervals, tolerance)
+    return weighted
+
+def mixture_phase(parcels, sample, initial_intervals, max_intervals, tolerance):
+    return phase_from_weights(sample.wavelength_m, scattering_components(parcels,sample),
+                              initial_intervals,max_intervals,tolerance)
 
 def phase_from_weights(wavelength_m, weighted, initial_intervals, max_intervals, tolerance):
     """Refine normalized phase from existing sphere/cross-section/moment data."""
