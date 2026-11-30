@@ -66,7 +66,8 @@ def read_adda_efficiencies(path):
     ext, absorption = values["Qext"], values["Qabs"]
     return Efficiencies(ext, absorption, ext-absorption)
 
-def adda_sphere(case, grid, residual_exponent, executable, directory, timeout_seconds):
+def run_adda(case, grid, residual_exponent, executable, directory, timeout_seconds, *, shape, options=()):
+    """Run a native ADDA shape with explicit geometry and retain the complete output."""
     if grid < 2 or grid % 2 or not isfinite(residual_exponent) or residual_exponent <= 0:
         raise ValueError("Supply even grid size and positive solver residual exponent")
     directory = Path(directory).resolve()
@@ -75,17 +76,21 @@ def adda_sphere(case, grid, residual_exponent, executable, directory, timeout_se
     if binary is None:
         raise FileNotFoundError(executable)
     binary = str(Path(binary).resolve())
-    command = [binary, "-shape", "sphere", "-grid", str(grid),
+    command = [binary, "-shape", *shape, "-grid", str(grid),
                "-eq_rad", str(case.radius_m*1e6), "-lambda", str(case.wavelength_m*1e6),
                "-m", str(case.n), str(case.k), "-eps", str(residual_exponent),
-               "-dir", "result"]
+               *options, "-dir", "result"]
     (directory/"invocation.json").write_text(json.dumps({
         "command": command, "executable_sha256": hashlib.sha256(Path(binary).read_bytes()).hexdigest()
     }, indent=2))
     with (directory/"stdout.log").open("w") as log:
         subprocess.run(command, cwd=directory, stdout=log, stderr=subprocess.STDOUT,
                        check=True, timeout=timeout_seconds)
-    return read_adda_efficiencies(directory/"result"/"CrossSec-Y")
+    return directory/"result"
+
+def adda_sphere(case, grid, residual_exponent, executable, directory, timeout_seconds):
+    result = run_adda(case,grid,residual_exponent,executable,directory,timeout_seconds,shape=("sphere",))
+    return read_adda_efficiencies(result/"CrossSec-Y")
 
 def discrepancy(actual, reference, atol, rtol):
     """Componentwise absolute + relative error budget; no division by zero."""
