@@ -17,4 +17,4 @@ scripts/refresh_upstream.sh vendor/adda | tee "$output/adda-source.txt"
 make -C vendor/adda/src seq 2>&1 | tee "$output/adda-build.log"
 python -m benchmarks.dda_crosscheck --adda "$PWD/vendor/adda/src/seq/adda" \
     --ddscat "$(realpath "$src/ddscat")" --output "$output/crosscheck" \
-    --grid 32 --atol 0.002 --rtol 0.05 --timeout 180
+    --grid 32 --ddscat-tol 1e-6 --atol 0.002 --rtol 0.05 --timeout 180

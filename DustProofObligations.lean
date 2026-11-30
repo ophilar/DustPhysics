@@ -43,7 +43,7 @@ theorem pivot_quadratic_bias_bound (l z r : ℝ)
 theorem aggregate_count {ι : Type*} [Fintype ι]
     (events left right : ι → ℝ)
     (h : ∀ i, left i + right i = 1) :
-    (∑ i, events i * left i + events i * right i) = ∑ i, events i := by
+    (∑ i : ι, (events i * left i + events i * right i)) = (∑ i : ι, events i) := by
   apply Finset.sum_congr rfl
   intro i _
   rw [← mul_add, h i, mul_one]
@@ -52,8 +52,8 @@ theorem aggregate_count {ι : Type*} [Fintype ι]
 theorem aggregate_mass {ι : Type*} [Fintype ι]
     (events l z r left right : ι → ℝ)
     (h : ∀ i, left i * l i + right i * r i = z i) :
-    (∑ i, events i * (left i * l i) + events i * (right i * r i)) =
-      ∑ i, events i * z i := by
+    (∑ i : ι, (events i * (left i * l i) + events i * (right i * r i))) =
+      (∑ i : ι, events i * z i) := by
   apply Finset.sum_congr rfl
   intro i _
   rw [← mul_add, h i]

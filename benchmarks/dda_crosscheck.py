@@ -10,6 +10,7 @@ from pathlib import Path
 import hashlib
 import json
 import math
+import re
 import shutil
 import subprocess
 
@@ -29,7 +30,29 @@ def read_efficiencies(path):
         result[engine] = Efficiencies(extinction, absorption, extinction-absorption)
     return result
 
-def run_crosscheck(adda, ddscat, output, grid, atol, rtol, timeout):
+def configure_ddscat(config):
+    """Use the upstream extractor on the completed, polarization-averaged table."""
+    number = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?"
+    header = r"(?m)^\s*aeff\s+wave\s+Q_ext\s+Q_abs\s+Q_sca[^\n]*\n"
+    config["extra_files"] = ["qtable", *config.get("extra_files", [])]
+    for name, offset in (("Qext",2),("Qabs",3)):
+        config["outputs"][name] = {
+            "type":"text", "pattern":header+r"[ \t]*"+(number+r"[ \t]+")*offset+r"(?P<value>"+number+r")",
+            "unit_factor":1.0,
+        }
+
+def require_completed_ddscat(output):
+    directory = output/"results/sphere/ddscat"
+    logs = sorted(directory.glob("stdout_*.txt")) + sorted(directory.glob("stderr_*.txt"))
+    if not logs:
+        raise ValueError("DDSCAT execution logs missing")
+    for log in logs:
+        if re.search(r"FATAL ERROR|EXECUTION ABORTED",log.read_text(),re.I):
+            raise RuntimeError(f"DDSCAT aborted despite wrapper exit status: {log}")
+    if not (directory/"w000r000.avg").is_file():
+        raise RuntimeError("DDSCAT did not produce completed orientation-averaged output")
+
+def run_crosscheck(adda, ddscat, output, grid, atol, rtol, timeout, ddscat_tol=1e-6):
     # One shared sphere and material from upstream dda-bench's supplied
     # dielectric table. Positive imaginary index follows DDSCAT convention.
     case = SphereCase(0.1e-6,0.5e-6,1.302265942870714,0.07678923076154483)
@@ -37,6 +60,8 @@ def run_crosscheck(adda, ddscat, output, grid, atol, rtol, timeout):
     discrepancy(reference, reference, atol, rtol)
     if type(grid) is not int or grid < 3 or not math.isfinite(timeout) or timeout <= 0:
         raise ValueError("Require a grid >= 3 and positive finite timeout")
+    if not math.isfinite(ddscat_tol) or not 0 < ddscat_tol < 1:
+        raise ValueError("DDSCAT residual tolerance must lie in (0,1)")
     binaries = {}
     for name, executable in (("adda",adda),("ddscat",ddscat),("dda-bench","dda-bench"),("ddscatcli","ddscatcli")):
         found = shutil.which(str(executable))
@@ -53,6 +78,7 @@ def run_crosscheck(adda, ddscat, output, grid, atol, rtol, timeout):
     config["ddscat"]["exe"] = binaries["ddscatcli"]
     config["ddscat"]["prefix"] = "ddscatcli"
     config["ddscat"]["env"]["DDSCAT_EXE"] = binaries["ddscat"]
+    configure_ddscat(config["ddscat"])
     # Stock solvers can have different discretization/iteration conventions.
     # The upstream matching-digit metadata is diagnostic, not our acceptance.
     config_path.write_text(json.dumps(config, indent=2))
@@ -64,11 +90,11 @@ def run_crosscheck(adda, ddscat, output, grid, atol, rtol, timeout):
         "# @tol: 0 16",
         "# @tol_res: 0 16",
         f"adda -shape sphere -grid {grid} -eq_rad 0.1 -lambda 0.5 -m {case.n} {case.k} -eps 8",
-        f'ddscatcli -CMDSOL QMRCCG -CALPHA LATTDR -MEM_ALLOW "{grid} {grid} {grid}" -CSHAPE ELLIPSOID -SHPAR "{grid} {grid} {grid}" -DIEL {dielectric} -WAVELENGTHS "0.5 0.5 1 \'LIN\'" -AEFF "0.1 0.1 1 \'LIN\'" -TOL 1e-8 -IORTH 2 -POL_E01 "(0,0) (1,0) (0,0)" -ROT_BETA "0 0 1" -ROT_THETA "0 0 1" -ROT_PHI "0 0 1" -CMDTRQ NOTORQ -NRFLD 0 -run',
+        f'ddscatcli -CMDSOL QMRCCG -CALPHA LATTDR -MEM_ALLOW "{grid} {grid} {grid}" -CSHAPE ELLIPSOID -SHPAR "{grid} {grid} {grid}" -DIEL {dielectric} -WAVELENGTHS "0.5 0.5 1 \'LIN\'" -AEFF "0.1 0.1 1 \'LIN\'" -TOL {ddscat_tol:.16g} -IORTH 2 -POL_E01 "(0,0) (1,0) (0,0)" -ROT_BETA "0 0 1" -ROT_THETA "0 0 1" -ROT_PHI "0 0 1" -CMDTRQ NOTORQ -NRFLD 0 -run',
         "",
     ])
     (output/"DDA_commands").write_text(commands)
-    report = {"case":asdict(case),"grid":grid,"atol":atol,"rtol":rtol,
+    report = {"case":asdict(case),"grid":grid,"atol":atol,"rtol":rtol,"ddscat_residual_tolerance":ddscat_tol,
               "versions":{name:version(name) for name in ("dda-bench","ddscatcli","miepython")},
               "binaries":{name:{"path":path,"sha256":digest(Path(path))} for name,path in binaries.items()},
               "input_hashes":{str(path.relative_to(output)):digest(path) for path in
@@ -80,6 +106,7 @@ def run_crosscheck(adda, ddscat, output, grid, atol, rtol, timeout):
         subprocess.run([binaries["dda-bench"],"--output",str(output/"results")],
                        cwd=output, stdout=log, stderr=subprocess.STDOUT,
                        check=True,timeout=timeout)
+    require_completed_ddscat(output)
     results = read_efficiencies(output/"results/sphere/results.json")
     report["engines"] = {}
     for name, value in results.items():
@@ -96,6 +123,7 @@ def main():
     parser.add_argument("--grid",type=int,required=True)
     for name in ("atol","rtol","timeout"):
         parser.add_argument("--"+name,type=float,required=True)
+    parser.add_argument("--ddscat-tol",type=float,required=True)
     args = parser.parse_args()
     return 0 if run_crosscheck(**vars(args))["accepted"] else 1
 
