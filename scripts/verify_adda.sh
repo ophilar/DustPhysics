@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if (( $# != 1 )); then
+    echo 'Usage: scripts/verify_adda.sh <new-evidence-directory>' >&2
+    exit 2
+fi
+output=$1
+mkdir "$output"
+scripts/refresh_upstream.sh vendor/adda | tee "$output/source.txt"
+git -C vendor/adda rev-parse HEAD > "$output/adda-commit.txt"
+make -C vendor/adda/src seq 2>&1 | tee "$output/build.log"
+python -m benchmarks.sphere --adda "$PWD/vendor/adda/src/seq/adda" \
+    --radius-m 1e-7 --wavelength-m 5.5e-7 --n 1.5 --k 0.01 \
+    --grids 16 24 32 --residual-exponent 8 --timeout-seconds 120 \
+    --atol 0.002 --rtol 0.03 --output "$output/sphere"
