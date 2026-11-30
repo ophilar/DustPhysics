@@ -42,6 +42,15 @@ def mie_properties(case):
                                                2*pi*case.radius_m/case.wavelength_m)
     return Efficiencies(float(qext), float(qext-qsca), float(qsca)), float(g)
 
+def mie_cross_sections(case):
+    """Extinction, absorption, scattering (m²), and asymmetry from one Mie call."""
+    eff,g = mie_properties(case)
+    area = pi*case.radius_m**2
+    cross = (area*eff.extinction,area*eff.absorption,area*eff.scattering)
+    if not all(isfinite(v) and v>=0 for v in cross):
+        raise ValueError("Invalid sphere cross sections")
+    return cross,g
+
 def mie_sphere(case):
     return mie_properties(case)[0]
 

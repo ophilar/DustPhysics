@@ -7,7 +7,7 @@ Only the upstream tabphase/blendphase plugins evaluate and sample directions.
 from dataclasses import dataclass
 from math import fsum, isfinite, pi, prod
 from .coupling import cell_parcels, diameter_counts, BulkOptics
-from .scattering import SphereCase, mie_properties
+from .scattering import SphereCase, mie_cross_sections
 from .phase import phase_from_weights
 from .transport import make_volume, native_grid_volume, medium
 
@@ -37,11 +37,7 @@ def _prepare(parcels, grid, sample, initial_intervals, max_intervals,
     properties = {}
     for d in sizes:
         case = SphereCase(d/2,sample.wavelength_m,sample.n,sample.k)
-        eff,g = mie_properties(case)
-        area = pi*case.radius_m**2
-        cross = (area*eff.extinction,area*eff.absorption,area*eff.scattering)
-        if not all(isfinite(v) and v>=0 for v in cross):
-            raise ValueError("Invalid sphere cross sections")
+        cross,g = mie_cross_sections(case)
         properties[d] = (case,cross,g)
     sizes = [d for d in sizes if properties[d][1][2]>0]
     coefficients = {}
