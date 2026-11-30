@@ -16,3 +16,5 @@ python -m benchmarks.sphere --adda "$PWD/vendor/adda/src/seq/adda" \
     --atol 0.002 --rtol 0.03 --output "$output/sphere"
 
 python -m benchmarks.dda_geometry --adda "$PWD/vendor/adda/src/seq/adda" --output "$output/geometry"
+
+python -m benchmarks.cluster_reference --output "$output/cluster-reference.json"

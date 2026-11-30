@@ -10,6 +10,8 @@ on:
       - 'dustphysics/scattering.py'
       - 'dustphysics/dda_geometry.py'
       - 'dustphysics/pair_reference.py'
+      - 'dustphysics/cluster_reference.py'
+      - 'benchmarks/cluster_reference.py'
       - 'benchmarks/sphere.py'
       - 'benchmarks/dda_geometry.py'
       - 'scripts/refresh_upstream.sh'
