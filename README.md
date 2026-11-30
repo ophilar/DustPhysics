@@ -11,6 +11,17 @@ python -m pip install --upgrade sympy
 python replay_reference.py
 ```
 
+## Reusable physical kernels
+
+- `dustphysics.particles`: spherical-particle mass, slip-corrected Stokes relaxation, Brownian diffusion, buoyancy-corrected settling and separate limiting encounter kernels (SI, binary64 screening).
+- `dustphysics.population`: exact-rational conservative mass remapping and closed-grid binary coagulation step with explicit positivity and domain checks.
+
+These are restricted reference models. Their numerical and physical validity is separate from the historical witness checks. They do not constitute a validated continuum or electromagnetic simulator.
+
+```bash
+python -m unittest discover -s tests
+```
+
 ## Formal verification
 
 Install [elan](https://github.com/leanprover/elan) using its official instructions, with Git, curl, Bash and Python 3 available. Run:
