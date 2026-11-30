@@ -14,3 +14,5 @@ python -m benchmarks.sphere --adda "$PWD/vendor/adda/src/seq/adda" \
     --radius-m 1e-7 --wavelength-m 5.5e-7 --n 1.5 --k 0.01 \
     --grids 16 24 32 --residual-exponent 8 --timeout-seconds 120 \
     --atol 0.002 --rtol 0.03 --output "$output/sphere"
+
+python -m benchmarks.dda_geometry --adda "$PWD/vendor/adda/src/seq/adda" --output "$output/geometry"
