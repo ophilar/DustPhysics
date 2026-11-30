@@ -1,0 +1,112 @@
+"""Cross-solver benchmark for homogeneous spheres in a lossless host.
+
+Mie theory supplies a reference for discrete-dipole calculations. A passing
+comparison is evidence for this sphere only, not a general DDA error bound.
+"""
+from dataclasses import dataclass
+from importlib.metadata import version
+from math import isfinite, pi
+from pathlib import Path
+import hashlib
+import json
+import shutil
+import subprocess
+
+@dataclass(frozen=True)
+class SphereCase:
+    radius_m: float
+    wavelength_m: float  # wavelength in the host
+    n: float             # relative refractive index
+    k: float             # nonnegative relative absorption index
+
+    def __post_init__(self):
+        if not all(isfinite(v) and v > 0 for v in (self.radius_m, self.wavelength_m, self.n)):
+            raise ValueError("Radius, wavelength and real index must be positive and finite")
+        if not isfinite(self.k) or self.k < 0:
+            raise ValueError("Absorption index must be finite and nonnegative")
+
+@dataclass(frozen=True)
+class Efficiencies:
+    extinction: float
+    absorption: float
+    scattering: float
+
+    def __post_init__(self):
+        if not all(isfinite(v) for v in (self.extinction, self.absorption, self.scattering)):
+            raise ValueError("Nonfinite solver output")
+
+def mie_sphere(case):
+    import miepython
+    qext, qsca, _, _ = miepython.efficiencies_mx(complex(case.n, -case.k),
+                                                 2*pi*case.radius_m/case.wavelength_m)
+    return Efficiencies(float(qext), float(qext-qsca), float(qsca))
+
+def read_adda_efficiencies(path):
+    values = {}
+    for line in path.read_text().splitlines():
+        key, sep, value = line.partition("=")
+        if sep and key.strip() in {"Qext", "Qabs"}:
+            key = key.strip()
+            if key in values:
+                raise ValueError(f"Duplicate ADDA result {key}")
+            values[key] = float(value)
+    ext, absorption = values["Qext"], values["Qabs"]
+    return Efficiencies(ext, absorption, ext-absorption)
+
+def adda_sphere(case, grid, residual_exponent, executable, directory, timeout_seconds):
+    if grid < 2 or grid % 2 or not isfinite(residual_exponent) or residual_exponent <= 0:
+        raise ValueError("Supply even grid size and positive solver residual exponent")
+    directory = Path(directory).resolve()
+    directory.mkdir(parents=True, exist_ok=False)
+    binary = shutil.which(executable)
+    if binary is None:
+        raise FileNotFoundError(executable)
+    binary = str(Path(binary).resolve())
+    command = [binary, "-shape", "sphere", "-grid", str(grid),
+               "-eq_rad", str(case.radius_m*1e6), "-lambda", str(case.wavelength_m*1e6),
+               "-m", str(case.n), str(case.k), "-eps", str(residual_exponent),
+               "-dir", "result"]
+    (directory/"invocation.json").write_text(json.dumps({
+        "command": command, "executable_sha256": hashlib.sha256(Path(binary).read_bytes()).hexdigest()
+    }, indent=2))
+    with (directory/"stdout.log").open("w") as log:
+        subprocess.run(command, cwd=directory, stdout=log, stderr=subprocess.STDOUT,
+                       check=True, timeout=timeout_seconds)
+    return read_adda_efficiencies(directory/"result"/"CrossSec-Y")
+
+def discrepancy(actual, reference, atol, rtol):
+    """Componentwise absolute + relative error budget; no division by zero."""
+    if not all(isfinite(v) and v >= 0 for v in (atol, rtol)) or atol+rtol == 0:
+        raise ValueError("Specify a finite nonzero error budget")
+    errors = {key: abs(getattr(actual,key)-getattr(reference,key))
+              for key in ("extinction","absorption","scattering")}
+    passed = all(error <= atol+rtol*abs(getattr(reference,key)) for key,error in errors.items())
+    return errors, passed
+
+def benchmark(case, grids, residual_exponent, executable, directory, timeout_seconds, atol, rtol):
+    """Refine until two successive grids agree with Mie within the supplied budget.
+
+    Report every attempt. Agreement is empirical, not a convergence proof.
+    """
+    from dataclasses import asdict
+    grids = tuple(grids)
+    if len(grids) < 2 or any(g < 2 or g % 2 for g in grids) or any(a >= b for a,b in zip(grids, grids[1:])):
+        raise ValueError("Supply at least two strictly increasing even grid sizes")
+    directory = Path(directory).resolve()
+    directory.mkdir(parents=True, exist_ok=False)
+    ref = mie_sphere(case)
+    discrepancy(ref, ref, atol, rtol)
+    report = {"case": asdict(case), "miepython": version("miepython"), "mie": asdict(ref),
+              "atol": atol, "rtol": rtol, "attempts": [], "accepted": False}
+    prior = False
+    for grid in grids:
+        result = adda_sphere(case, grid, residual_exponent, executable, directory/f"grid-{grid}", timeout_seconds)
+        errors, passed = discrepancy(result, ref, atol, rtol)
+        report["attempts"].append({"grid": grid, "efficiencies": asdict(result),
+                                   "absolute_errors": errors, "passed": passed})
+        report["accepted"] = prior and passed
+        (directory/"comparison.json").write_text(json.dumps(report, indent=2, allow_nan=False))
+        if report["accepted"]:
+            break
+        prior = passed
+    return report
