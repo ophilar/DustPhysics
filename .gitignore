@@ -1,3 +1,6 @@
 .lake/
 evidence/
 __pycache__/
+lean-toolchain
+lake-manifest.json
+.venv/

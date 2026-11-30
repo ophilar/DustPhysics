@@ -3,13 +3,23 @@ set -euo pipefail
 cd "$(dirname "$0")"
 mkdir -p evidence
 rm -f evidence/PASS
-command -v lake >/dev/null || { echo 'Install elan first; see README.' >&2; exit 1; }
+command -v elan >/dev/null || { echo 'Install elan first; see README.' >&2; exit 1; }
+# Resolve the toolchain required by current upstream Mathlib, not an independent Lean release.
+url=https://github.com/leanprover-community/mathlib4.git
+revision=$(git ls-remote "$url" refs/heads/master | cut -f1)
+[[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+curl --fail --silent --show-error --location "https://raw.githubusercontent.com/leanprover-community/mathlib4/$revision/lean-toolchain" -o lean-toolchain
+elan toolchain install "$(cat lean-toolchain)"
 lake --version | tee evidence/lake-version.txt
-if [[ ! -f lake-manifest.json ]]; then lake update; fi
+# Always resolve the moving upstream dependency. Reject upstream races.
+lake update
+actual=$(git -C .lake/packages/mathlib rev-parse HEAD)
+[[ "$actual" == "$revision" ]] || { echo 'Mathlib moved during resolution; rerun verification.' >&2; exit 1; }
+cmp lean-toolchain .lake/packages/mathlib/lean-toolchain
 lake env lean --version | tee evidence/lean-version.txt
 lake exe cache get
-cp lake-manifest.json evidence/lake-manifest.json
-git -C .lake/packages/mathlib rev-parse HEAD | tee evidence/mathlib-commit.txt
+cp lake-manifest.json lean-toolchain evidence/
+printf '%s\n' "$actual" > evidence/mathlib-commit.txt
 sha256sum DustProofObligations.lean lean-toolchain lakefile.toml lake-manifest.json audit.py verify.sh > evidence/input-sha256.txt
 lake env lean DustProofObligations.lean 2>&1 | tee evidence/kernel.log
 python3 audit.py evidence/kernel.log | tee evidence/axioms.txt

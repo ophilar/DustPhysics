@@ -5,9 +5,7 @@ on:
     branches: [main]
     paths:
       - 'DustProofObligations.lean'
-      - 'lean-toolchain'
       - 'lakefile.toml'
-      - 'lake-manifest.json'
       - 'verify.sh'
       - 'audit.py'
       - 'tests/**'
@@ -19,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Check audit parser
         run: python3 -m unittest discover -s tests
       - name: Install elan
@@ -30,7 +28,7 @@ jobs:
         run: ./verify.sh
       - name: Preserve evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: lean-verification-evidence
           path: evidence/
