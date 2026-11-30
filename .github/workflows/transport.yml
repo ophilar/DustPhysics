@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - 'dustphysics/transport.py'
+      - 'dustphysics/phase.py'
+      - 'dustphysics/scattering.py'
       - 'dustphysics/coupling.py'
       - 'requirements-transport.txt'
       - 'integration/test_transport.py'

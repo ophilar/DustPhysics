@@ -64,3 +64,12 @@ class TransportTests(unittest.TestCase):
         expected = exp(-.5*(.2+1.4))
         print(f"Mitsuba absorbing slab: actual={actual.tolist()}, Beer-Lambert={expected}")
         self.assertTrue(np.all(np.abs(actual-expected)<0.015),actual)
+
+    def test_native_mie_phase(self):
+        from dustphysics.phase import mixture_phase
+        from dustphysics.coupling import Parcel, MaterialSample
+        table = mixture_phase([Parcel((0,0,0),(0,0,0),3e-7,1)],
+                              MaterialSample(self.w,1.5,0.01),16,1024,1e-3)
+        plugin = mi.load_dict(table.mitsuba_config())
+        self.assertIsNotNone(plugin)
+        self.assertIsNotNone(medium(make_volume(self.grid,self.w,self.cells),table.mitsuba_config()))
