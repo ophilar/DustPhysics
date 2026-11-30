@@ -18,16 +18,9 @@ class SpatialPhaseModel:
     component_count: int
     weight_bytes: int
 
-def spatial_phase_medium(parcels, grid, sample, *, initial_intervals,
-                         max_intervals, tolerance, max_components,
-                         max_weight_bytes):
-    """Construct a native medium configuration and its optical volume.
-
-    Explicit limits bound exact-size component count and dense float32 weight
-    field storage (not total renderer memory). No automatic diameter binning.
-    In non-scattering cells the phase is immaterial; zero-scattering clouds use
-    isotropic phase solely as the unused conditional distribution.
-    """
+def _prepare(parcels, grid, sample, initial_intervals, max_intervals,
+             tolerance, max_components, max_weight_bytes, *, exact):
+    """Shared physical cross sections and sparse scattering weights."""
     import numpy as np
     if type(max_components) is not int or max_components < 1:
         raise ValueError("max_components must be a positive integer")
@@ -39,7 +32,7 @@ def spatial_phase_medium(parcels, grid, sample, *, initial_intervals,
         raise ValueError("Require valid nested phase resolutions and tolerance")
     counts = {cell:diameter_counts(items) for cell,items in cell_parcels(parcels,grid).items()}
     sizes = sorted({d for row in counts.values() for d in row})
-    if len(sizes)>max_components:
+    if exact and len(sizes)>max_components:
         raise ValueError("Exact-size component budget exceeded")
     properties = {}
     for d in sizes:
@@ -51,9 +44,6 @@ def spatial_phase_medium(parcels, grid, sample, *, initial_intervals,
             raise ValueError("Invalid sphere cross sections")
         properties[d] = (case,cross,g)
     sizes = [d for d in sizes if properties[d][1][2]>0]
-    required = max(0,len(sizes)-1)*prod(grid.shape)*np.dtype(np.float32).itemsize
-    if required>max_weight_bytes:
-        raise ValueError("Dense phase weight budget exceeded")
     coefficients = {}
     # Sparse local scattering cross sections; aggregate extinction/albedo from
     # the very same upstream evaluations used to form the phase weights.
@@ -69,19 +59,26 @@ def spatial_phase_medium(parcels, grid, sample, *, initial_intervals,
                 if weight:
                     weights[d][cell] = weight
     volume = make_volume(grid,sample.wavelength_m,coefficients)
-    if not sizes:
-        return SpatialPhaseModel(volume,{"type":"isotropic"},0,0)
+    return volume, properties, weights
+
+def _weight_budget(grid, count, max_components, max_weight_bytes):
+    required = max(0,count-1)*prod(grid.shape)*4
+    if count>max_components:
+        raise ValueError("Phase component budget exceeded")
+    if required>max_weight_bytes:
+        raise ValueError("Dense phase weight budget exceeded")
+    return required
+
+def _blend(grid, leaves):
+    """Balanced tree of upstream blendphase plugins with native weight volumes."""
+    import numpy as np
     shape = tuple(reversed(grid.shape))+(1,)
-    def build(ds):
-        if len(ds)==1:
-            d = ds[0]
-            case,cross,g = properties[d]
-            table = phase_from_weights(sample.wavelength_m,[(case,1.0,g)],
-                                       initial_intervals,max_intervals,tolerance)
-            return table.mitsuba_config(),weights[d]
-        mid = len(ds)//2
-        left,lw = build(ds[:mid])
-        right,rw = build(ds[mid:])
+    def build(items):
+        if len(items)==1:
+            return items[0]
+        mid = len(items)//2
+        left,lw = build(items[:mid])
+        right,rw = build(items[mid:])
         field = np.zeros(shape,dtype=np.float32)
         merged = {}
         for cell in lw.keys() | rw.keys():
@@ -91,8 +88,88 @@ def spatial_phase_medium(parcels, grid, sample, *, initial_intervals,
             field[tuple(reversed(cell))+(0,)] = r/total
         return {"type":"blendphase","phase_0":left,"phase_1":right,
                 "weight":native_grid_volume(grid,field)},merged
-    config,_ = build(sizes)
-    return SpatialPhaseModel(volume,config,len(sizes),required)
+    return build(leaves)[0] if leaves else {"type":"isotropic"}
+
+def spatial_phase_medium(parcels, grid, sample, *, initial_intervals,
+                         max_intervals, tolerance, max_components,
+                         max_weight_bytes):
+    """Exact-size component representation, retained as an independent comparison."""
+    volume,properties,weights = _prepare(parcels,grid,sample,initial_intervals,
+        max_intervals,tolerance,max_components,max_weight_bytes,exact=True)
+    count = len(weights)
+    required = _weight_budget(grid,count,max_components,max_weight_bytes)
+    leaves = []
+    for d,local in weights.items():
+        case,cross,g = properties[d]
+        table = phase_from_weights(sample.wavelength_m,[(case,1.0,g)],
+                                   initial_intervals,max_intervals,tolerance)
+        leaves.append((table.mitsuba_config(),local))
+    return SpatialPhaseModel(volume,_blend(grid,leaves),count,required)
+
+def _add_table(previous, values, weight):
+    """Sum two piecewise-linear tables on the finer nested cosine grid."""
+    import numpy as np
+    values = np.asarray(values,dtype=np.float64)
+    if previous is None:
+        return weight*values
+    if len(previous)!=len(values):
+        n = max(len(previous),len(values))
+        if (n-1)%(min(len(previous),len(values))-1):
+            raise ValueError("Phase tables must have nested angular grids")
+        x = np.linspace(-1,1,n)
+        if len(previous)!=n:
+            previous = np.interp(x,np.linspace(-1,1,len(previous)),previous)
+        if len(values)!=n:
+            values = np.interp(x,np.linspace(-1,1,len(values)),values)
+    return previous+weight*values
+
+def compressed_spatial_phase_medium(parcels, grid, sample, *, initial_intervals,
+                                    max_intervals, tolerance, max_components,
+                                    max_weight_bytes):
+    """One mixture table per scattering cell, with exact-size input evaluation.
+
+    Piecewise-linear angular tables are combined algebraically on nested grids.
+    No diameter quantization or spatial homogenization is introduced. Each
+    unique sphere is evaluated once and then discarded. Local tables inherit
+    the empirical single-sphere angular refinement diagnostics; the blend uses
+    the same native plugins as the exact-size representation. The number of
+    renderer leaves is bounded by occupied scattering cells, not diameter count.
+    """
+    import numpy as np
+    from .phase import PhaseTable
+    volume,properties,weights = _prepare(parcels,grid,sample,initial_intervals,
+        max_intervals,tolerance,max_components,max_weight_bytes,exact=False)
+    totals = {}
+    for local in weights.values():
+        for cell,weight in local.items():
+            totals.setdefault(cell,[]).append(weight)
+    totals = {cell:fsum(values) for cell,values in totals.items()}
+    count = len(totals)
+    required = _weight_budget(grid,count,max_components,max_weight_bytes)
+    tables = {}
+    diagnostics = {}
+    for d,local in weights.items():
+        if not local:
+            continue
+        case,cross,g = properties[d]
+        table = phase_from_weights(sample.wavelength_m,[(case,1.0,g)],
+                                   initial_intervals,max_intervals,tolerance)
+        for cell,weight in local.items():
+            fraction = weight/totals[cell]
+            tables[cell] = _add_table(tables.get(cell),table.values,fraction)
+            diag = diagnostics.setdefault(cell,[0.,0.,0.,0.])
+            for i,value in enumerate((table.normalization_error,table.asymmetry_error,
+                                      table.refinement_l1,table.reference_asymmetry)):
+                diag[i] += fraction*value
+    leaves = []
+    for cell,values in sorted(tables.items()):
+        integral = float(2*pi*np.trapezoid(values,np.linspace(-1,1,len(values))))
+        if not isfinite(integral) or abs(integral-1)>1e-10:
+            raise ValueError("Compressed phase normalization lost")
+        table = PhaseTable(sample.wavelength_m,tuple(map(float,values/integral)),
+                           *diagnostics[cell])
+        leaves.append((table.mitsuba_config(),{cell:totals[cell]}))
+    return SpatialPhaseModel(volume,_blend(grid,leaves),count,required)
 
 def native_spatial_medium(*args,**kwargs):
     model = spatial_phase_medium(*args,**kwargs)

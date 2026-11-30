@@ -14,13 +14,15 @@ on:
       - 'dustphysics/coupling.py'
       - 'dustphysics/scattering.py'
       - 'dustphysics/transport.py'
+      - 'dustphysics/phase.py'
+      - 'dustphysics/spatial_phase.py'
 permissions:
   contents: read
   actions: read
 jobs:
   replay:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

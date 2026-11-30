@@ -5,7 +5,7 @@ import mitsuba as mi
 import miepython
 from dustphysics.coupling import Parcel, MaterialSample, UniformGrid, spatial_optics
 from dustphysics.scattering import SphereCase, mie_sphere
-from dustphysics.spatial_phase import spatial_phase_medium, native_spatial_medium
+from dustphysics.spatial_phase import spatial_phase_medium, native_spatial_medium, compressed_spatial_phase_medium
 
 class SpatialPhaseTests(unittest.TestCase):
     @classmethod
@@ -61,3 +61,27 @@ class SpatialPhaseTests(unittest.TestCase):
         self.assertEqual(model.component_count,0)
         self.assertEqual(float(np.sum(model.volume.extinction)),0)
         self.assertEqual(model.phase,{"type":"isotropic"})
+
+    def test_compressed_matches_exact_native_phase(self):
+        exact = spatial_phase_medium(self.parcels,self.grid,self.sample,**self.options)
+        compressed = compressed_spatial_phase_medium(self.parcels,self.grid,self.sample,
+                    **(self.options|{"max_components":2,"max_weight_bytes":12}))
+        self.assertEqual(compressed.component_count,2)
+        self.assertEqual(compressed.weight_bytes,12)
+        np.testing.assert_array_equal(exact.volume.extinction,compressed.volume.extinction)
+        np.testing.assert_array_equal(exact.volume.albedo,compressed.volume.albedo)
+        p0,p1 = mi.load_dict(exact.phase),mi.load_dict(compressed.phase)
+        for i in (0,1):
+            it = mi.MediumInteraction3f()
+            it.p = [11+2*i,21,31]
+            it.wi = [0,0,-1]
+            for mu in np.linspace(-1,1,101):
+                direction = [sqrt(max(0,1-mu*mu)),0,mu]
+                a = float(p0.eval_pdf(mi.PhaseFunctionContext(),it,direction)[1])
+                b = float(p1.eval_pdf(mi.PhaseFunctionContext(),it,direction)[1])
+                self.assertAlmostEqual(a,b,places=6)
+
+    def test_compressed_budget(self):
+        with self.assertRaisesRegex(ValueError,"component budget"):
+            compressed_spatial_phase_medium(self.parcels,self.grid,self.sample,
+                **(self.options|{"max_components":1}))
