@@ -19,7 +19,7 @@ jobs:
       - name: Install source build prerequisites
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake flex libopenmpi-dev zlib1g-dev libxt-dev libscotch-dev libptscotch-dev
+          sudo apt-get install -y build-essential cmake flex libfl-dev bison libopenmpi-dev zlib1g-dev libxt-dev libscotch-dev libptscotch-dev
       - name: Build current upstream OpenFOAM
         shell: bash
         run: scripts/build_openfoam.sh "$(nproc)" 2>&1 | tee openfoam-build.log

@@ -10,6 +10,7 @@ on:
       - 'dustphysics/**'
       - 'benchmarks/**'
       - 'scripts/run_openfoam_case.sh'
+      - 'scripts/fetch_ddscat.py'
       - 'tests/**'
       - '.github/workflows/numerics.yml'
 permissions:

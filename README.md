@@ -51,7 +51,7 @@ Install the latest benchmark tooling with `python -m pip install --upgrade -r re
 python -m benchmarks.dda_crosscheck --help
 ```
 
-The cross-check uses upstream dda-bench and ddscatcli for execution and extraction. Both engines must produce finite results and separately satisfy the explicit absolute/relative Mie budget. The selected sphere material comes from the upstream benchmark's dielectric table. Raw outputs, inputs, package versions and binary hashes are retained. This is not a reproduction of the paper's modified-engine floating-point equivalence experiment. DDSCAT source download/build and native cross-check have not yet been verified.
+The cross-check uses upstream dda-bench and ddscatcli for execution and extraction. Both engines must produce finite results and separately satisfy the explicit absolute/relative Mie budget. The selected sphere material comes from the upstream benchmark's dielectric table. Raw outputs, inputs, package versions and binary hashes are retained. This is not a reproduction of the paper's modified-engine floating-point equivalence experiment. Run `scripts/verify_ddscat.sh dda-evidence` to resolve the newest official source archive, compile DDSCAT and ADDA, and execute the native comparison. Download/build and cross-check execution remain pending.
 
 ## Formal verification
 
