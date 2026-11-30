@@ -150,6 +150,15 @@ class UniformGrid:
             indexes.append(i)
         return tuple(indexes)
 
+def cell_parcels(parcels, grid):
+    """Validate positions and group nonzero-multiplicity parcels exactly once."""
+    bins = {}
+    for parcel in parcels:
+        cell = grid.cell(parcel.position_m)
+        if parcel.multiplicity:
+            bins.setdefault(cell, []).append(parcel)
+    return dict(sorted(bins.items()))
+
 def spatial_optics(parcels, grid, spectrum):
     """Sparse map of occupied cell -> optical coefficients using existing closure.
 
@@ -161,11 +170,7 @@ def spatial_optics(parcels, grid, spectrum):
     spectrum = tuple(spectrum)
     # Validate even for an empty cloud using the same authoritative closure.
     bulk_optics((), grid.cell_volume_m3, spectrum)
-    bins = {}
-    for parcel in parcels:
-        cell = grid.cell(parcel.position_m)
-        if parcel.multiplicity:
-            bins.setdefault(cell, []).append(parcel)
+    bins = cell_parcels(parcels, grid)
     # Exact parameter keys only; one run owns the cache, without quantization.
     solve = cache(mie_sphere)
     return {cell: _bulk_optics(items, grid.cell_volume_m3, spectrum, solve)

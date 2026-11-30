@@ -6,10 +6,12 @@ on:
     paths:
       - 'dustphysics/transport.py'
       - 'dustphysics/phase.py'
+      - 'dustphysics/spatial_phase.py'
       - 'dustphysics/scattering.py'
       - 'dustphysics/coupling.py'
       - 'requirements-transport.txt'
       - 'integration/test_transport.py'
+      - 'integration/test_spatial_phase.py'
       - '.github/workflows/transport.yml'
 permissions:
   contents: read
@@ -22,4 +24,4 @@ jobs:
         with:
           python-version: '3.x'
       - run: python -m pip install --upgrade -r requirements-transport.txt
-      - run: python -m unittest discover -s integration -p test_transport.py
+      - run: python -m unittest discover -s integration

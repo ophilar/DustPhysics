@@ -65,6 +65,8 @@ This verifies the native volume/medium interface. A native volpath render of a t
 
 The `dustphysics.phase.mixture_phase` adapter supplies native `tabphase` dictionaries from scattering-cross-section-weighted Mie sphere mixtures. It refines a nested uniform cosine grid until normalization, first-moment and successive-table differences meet an explicit tolerance. These are empirical diagnostics; no rigorous interpolation certificate is implied. A single mixture table is appropriate only where the scattering-weighted population is spatially uniform; polarized and dependent scattering require distinct physical models.
 
+For spatially varying size populations, `dustphysics.spatial_phase.native_spatial_medium` couples each exact diameter's Mie phase to Mitsuba's native spatial blend weights. Supply explicit angular tolerance, nested resolution limits, maximum exact-size components and maximum dense weight bytes. This is scalar independent scattering; a dense weight field per internal tree node can be expensive for many unique diameters. The storage budget covers those fields, not total renderer memory.
+
 ## Formal verification
 
 Install [elan](https://github.com/leanprover/elan) using its official instructions, with Git, curl, Bash and Python 3 available. Run:
