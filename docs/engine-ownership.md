@@ -5,9 +5,9 @@ Upstream engines own their solvers. DustPhysics owns physical coupling, data con
 | Capability | Authoritative implementation | Status |
 |---|---|---|
 | Single-sphere scattering | miepython (Python package) | Executed by numerical tests |
-| Arbitrary particle scattering | ADDA (submodule) | Sphere benchmark; real build/run gate added |
+| Arbitrary particle scattering | ADDA (submodule) | Upstream build and Mie smoke benchmark passed |
 | Independent DDA comparator | DDSCAT (submodule) | Source tracked; adapter pending |
-| Fluid/particle transport | OpenFOAM-dev with matching ThirdParty-dev | Sources tracked; case and adapter pending |
+| Fluid/particle transport | OpenFOAM-dev with matching ThirdParty-dev | Upstream injectionChannel runner and legacy VTK parcel adapter implemented; CFD runtime pending |
 | Population dynamics | OpenFOAM models to be assessed; exact-rational local reference retained | Do not promote duplicate solver |
 | Full-wave propagation | Meep candidate | Defer dependency until defined benchmark |
 | Radiative transport | libRadtran/Eradiate candidates | Assess spectral scope and interfaces first |
@@ -20,7 +20,7 @@ ADDA and OpenFOAM upstream sources retain their own licensing; the repository do
 ## Acceptance sequence
 
 1. Build ADDA from refreshed source and reproduce Mie efficiencies with the recorded smoke case and explicit absolute/relative budgets. The smoke tolerance is an engineering integration threshold, not a physical accuracy requirement or convergence certificate.
-2. Use upstream OpenFOAM Lagrangian cases to establish transport, settling and conservation evidence before writing a coupling adapter.
+2. Run the upstream injectionChannel case and establish transport/conservation evidence; legacy parcel export adapter implemented from upstream writer and MomentumParcel field contract. Real case execution pending.
 3. Compare independent DDA results for shared geometry/material inputs; establish agreement across size/wavelength regimes before evaluating adaptive improvements.
 4. Define a common particle-state interface and spectral scattering/transport interface from observed engine inputs and outputs, preserving coherence/polarization where required.
 5. Compare proposed improvements against the unmodified upstream baseline on accuracy, conservation, runtime and memory; report regressions and uncertainty.
