@@ -75,6 +75,13 @@ class BulkOptics:
     absorption_m_inv: float
     scattering_m_inv: float
 
+def diameter_counts(parcels):
+    weights = {}
+    for p in parcels:
+        if p.multiplicity:
+            weights.setdefault(p.diameter_m, []).append(p.multiplicity)
+    return {d: fsum(values) for d, values in weights.items()}
+
 def bulk_optics(parcels, volume_m3, spectrum):
     """Number-weighted cross sections per supplied representative volume.
 
@@ -91,11 +98,7 @@ def _bulk_optics(parcels, volume_m3, spectrum, solve):
     spectrum = tuple(spectrum)
     if not spectrum or len({s.wavelength_m for s in spectrum}) != len(spectrum):
         raise ValueError("Provide distinct, explicit spectral samples")
-    weights = {}
-    for p in parcels:
-        if p.multiplicity:
-            weights.setdefault(p.diameter_m, []).append(p.multiplicity)
-    counts = {d: fsum(values) for d, values in weights.items()}
+    counts = diameter_counts(parcels)
     result = []
     for sample in spectrum:
         terms = []

@@ -35,11 +35,15 @@ class Efficiencies:
         if not all(isfinite(v) for v in (self.extinction, self.absorption, self.scattering)):
             raise ValueError("Nonfinite solver output")
 
-def mie_sphere(case):
+def mie_properties(case):
+    """Efficiencies and mean scattering-angle cosine from the same upstream call."""
     import miepython
-    qext, qsca, _, _ = miepython.efficiencies_mx(complex(case.n, -case.k),
-                                                 2*pi*case.radius_m/case.wavelength_m)
-    return Efficiencies(float(qext), float(qext-qsca), float(qsca))
+    qext, qsca, _, g = miepython.efficiencies_mx(complex(case.n, -case.k),
+                                               2*pi*case.radius_m/case.wavelength_m)
+    return Efficiencies(float(qext), float(qext-qsca), float(qsca)), float(g)
+
+def mie_sphere(case):
+    return mie_properties(case)[0]
 
 def read_adda_efficiencies(path):
     values = {}

@@ -63,6 +63,8 @@ python -m unittest discover -s integration -p test_transport.py
 
 This verifies the native volume/medium interface. A native volpath render of a two-layer absorbing slab passed its Beer–Lambert benchmark. Scattering observables, wavelength-dependent phase functions and polarized/coherent regimes require further verification.
 
+The `dustphysics.phase.mixture_phase` adapter supplies native `tabphase` dictionaries from scattering-cross-section-weighted Mie sphere mixtures. It refines a nested uniform cosine grid until normalization, first-moment and successive-table differences meet an explicit tolerance. These are empirical diagnostics; no rigorous interpolation certificate is implied. A single mixture table is appropriate only where the scattering-weighted population is spatially uniform; polarized and dependent scattering require distinct physical models.
+
 ## Formal verification
 
 Install [elan](https://github.com/leanprover/elan) using its official instructions, with Git, curl, Bash and Python 3 available. Run:
