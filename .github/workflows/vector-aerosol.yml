@@ -1,0 +1,41 @@
+name: Independent vector aerosol benchmark
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'benchmarks/vector_aerosol.py'
+      - '.github/workflows/vector-aerosol.yml'
+permissions:
+  contents: read
+jobs:
+  research-comparator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y gfortran libhdf5-dev liblapack-dev
+          python -m pip install --upgrade numpy
+      - name: Acquire current upstream research-only comparator
+        run: |
+          git clone --depth 1 https://github.com/aoog-umbc/rtsos "$RUNNER_TEMP/rtsos"
+          git -C "$RUNNER_TEMP/rtsos" rev-parse HEAD | tee rtsos-revision.txt
+      - name: Build native monochromatic solver
+        run: |
+          cmake -S "$RUNNER_TEMP/rtsos" -B "$RUNNER_TEMP/rtsos-build" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/rtsos-build" --target rtsos_rao_dg -j "$(nproc)"
+      - name: Compare independent published aerosol Stokes reference
+        run: |
+          python -m benchmarks.vector_aerosol --case "$RUNNER_TEMP/rtsos/validation/benchmark/Kokhanovsky_case/no_Ocean" --executable "$RUNNER_TEMP/rtsos-build/src/rtsos_rao_dg" --output vector-aerosol-evidence --intensity-rtol 0.03 --intensity-atol 0.0005 --dolp-atol 0.02 --timeout-s 1200
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: vector-aerosol-evidence
+          path: |
+            rtsos-revision.txt
+            vector-aerosol-evidence/
