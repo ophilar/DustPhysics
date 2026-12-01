@@ -12,6 +12,8 @@ on:
       - 'dustphysics/scattering.py'
       - 'requirements.txt'
       - 'scripts/refresh_upstream.sh'
+      - 'scripts/fetch_lwir_data.py'
+      - 'tests/test_lwir_data.py'
       - '.github/workflows/material-data.yml'
 permissions:
   contents: read
@@ -32,3 +34,19 @@ jobs:
         with:
           name: material-evidence
           path: material-evidence/
+
+  longwave-source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - run: python -m unittest discover -s tests -p test_lwir_data.py
+      - run: python -m scripts.fetch_lwir_data --output longwave-evidence --max-download-bytes 20000000 --max-uncompressed-bytes 100000000
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: longwave-evidence
+          path: longwave-evidence/
