@@ -57,7 +57,7 @@ class ClusterStatisticsTests(unittest.TestCase):
     def test_finite_size_screen_preserves_independent_batches(self):
         from benchmarks.cluster_statistics import finite_size_experiment
         options=dict(counts=(2,),fractions=(.05,),seeds=(1,2),replicates=2,
-                     max_attempts=1000,max_total_pairs=12,coarse_points=129,
+                     max_attempts=1000,max_total_pairs=12,coarse_points=129,max_points=257,
                      quadrature_tolerance=.01)
         report=finite_size_experiment(self.case,**options)
         self.assertEqual(report["pair_budget_charged"],12)
@@ -68,4 +68,26 @@ class ClusterStatisticsTests(unittest.TestCase):
             self.assertAlmostEqual(fine["total"],fine["mean_field"]+fine["diffuse"],places=11)
         options["max_total_pairs"]=11
         with self.assertRaisesRegex(ValueError,"pair budget"):
+            finite_size_experiment(self.case,**options)
+
+    def test_nested_refinement_matches_full_grid_and_exhaustion_fails(self):
+        from benchmarks.cluster_statistics import finite_size_experiment
+        from dustphysics.scattering import mie_cross_sections
+        options=dict(counts=(2,),fractions=(.05,),seeds=(1,2),replicates=2,
+                     max_attempts=1000,max_total_pairs=100,coarse_points=5,
+                     max_points=257,quadrature_tolerance=.002)
+        report=finite_size_experiment(self.case,**options)
+        for batch in report["results"][0]["batches"]:
+            self.assertGreater(len(batch["angular_history"]),2)
+            fine=batch["angular_history"][-1]
+            source=batch["source"]
+            centers=np.array([r["centers_m"] for r in source["replicates"]])-source["side_m"]/2
+            mu=np.linspace(-1,1,fine["angular_points"])
+            values=rotational_ensemble_moments(self.case,centers,mu,max_pairs=2)
+            norm=2*np.pi/(2*mie_cross_sections(self.case)[0][2])
+            expected=[norm*np.trapezoid(v,mu) for v in values]
+            np.testing.assert_allclose([fine[k] for k in ("incoherent","total","mean_field","diffuse")],
+                                       expected,rtol=1e-12,atol=1e-12)
+        options.update(max_points=9,quadrature_tolerance=1e-12)
+        with self.assertRaisesRegex(ArithmeticError,"Angular quadrature budget exceeded"):
             finite_size_experiment(self.case,**options)
