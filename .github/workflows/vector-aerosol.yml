@@ -11,7 +11,7 @@ permissions:
 jobs:
   research-comparator:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -32,6 +32,9 @@ jobs:
       - name: Compare independent published aerosol Stokes reference
         run: |
           python -m benchmarks.vector_aerosol --case "$RUNNER_TEMP/rtsos/validation/benchmark/Kokhanovsky_case/no_Ocean" --executable "$RUNNER_TEMP/rtsos-build/src/rtsos_rao_dg" --output vector-aerosol-evidence --intensity-rtol 0.03 --intensity-atol 0.0005 --dolp-atol 0.02 --timeout-s 1200
+      - name: Sweep reference aerosol optical depth and compare native resolutions
+        run: |
+          python -m benchmarks.vector_aerosol --case "$RUNNER_TEMP/rtsos/validation/benchmark/Kokhanovsky_case/no_Ocean" --executable "$RUNNER_TEMP/rtsos-build/src/rtsos_rao_dg" --output vector-depth-evidence --intensity-rtol 0.03 --intensity-atol 0.0005 --dolp-atol 0.02 --timeout-s 240 --depths 0.01 0.1 1 3 10
       - if: always()
         uses: actions/upload-artifact@v7
         with:
@@ -39,3 +42,4 @@ jobs:
           path: |
             rtsos-revision.txt
             vector-aerosol-evidence/
+            vector-depth-evidence/
