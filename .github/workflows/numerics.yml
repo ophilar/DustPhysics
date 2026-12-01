@@ -26,3 +26,9 @@ jobs:
       - run: python -m pip install --upgrade -r requirements.txt
       - run: python -m unittest discover -s tests
       - run: python replay_reference.py
+      - run: python -m benchmarks.natural_dust --source reference/data/di-biagio-2019-table4.json --output natural-dust-evidence.json --radii-m 1e-7 5e-7 2e-6 5e-6
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: natural-dust-evidence
+          path: natural-dust-evidence.json
