@@ -77,7 +77,7 @@ def read_adda_cross_sections(path):
     values = _read_adda_quantities(path, {"Cext","Cabs","Csca"})
     return tuple(values[key]*1e-12 for key in ("Cext","Cabs","Csca"))
 
-def run_adda(case, grid, residual_exponent, executable, directory, timeout_seconds, *, shape, options=(), dipole_spacing_m=None):
+def run_adda(case, grid, residual_exponent, executable, directory, timeout_seconds, *, shape, options=(), dipole_spacing_m=None, materials=None):
     """Run a native ADDA shape with explicit geometry and retain the complete output."""
     if not isfinite(residual_exponent) or residual_exponent <= 0:
         raise ValueError("Supply positive solver residual exponent")
@@ -95,8 +95,14 @@ def run_adda(case, grid, residual_exponent, executable, directory, timeout_secon
     if binary is None:
         raise FileNotFoundError(executable)
     binary = str(Path(binary).resolve())
+    materials = ((case.n,case.k),) if materials is None else tuple(materials)
+    if not materials or any(not isfinite(n) or n<=0 or not isfinite(k) or k<0 for n,k in materials):
+        raise ValueError("Require finite passive material indices")
+    if len(materials)>1 and shape[0]!="read":
+        raise ValueError("Multiple material domains require explicit file geometry")
+    material_args = [str(v) for pair in materials for v in pair]
     command = [binary, "-shape", *shape, *sizing, "-lambda", str(case.wavelength_m*1e6),
-               "-m", str(case.n), str(case.k), "-eps", str(residual_exponent),
+               "-m", *material_args, "-eps", str(residual_exponent),
                *options, "-dir", "result"]
     (directory/"invocation.json").write_text(json.dumps({
         "command": command, "executable_sha256": hashlib.sha256(Path(binary).read_bytes()).hexdigest()
