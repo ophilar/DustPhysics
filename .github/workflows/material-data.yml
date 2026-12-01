@@ -15,6 +15,8 @@ on:
       - 'scripts/fetch_lwir_data.py'
       - 'scripts/source_acquisition.py'
       - 'scripts/fetch_cesam_sources.py'
+      - 'scripts/resolve_cesam_datasets.py'
+      - 'reference/data/cesam-2023-datasets.json'
       - 'tests/test_cesam_sources.py'
       - 'tests/test_lwir_data.py'
       - 'dustphysics/longwave_data.py'
@@ -75,6 +77,8 @@ jobs:
       - run: python -m unittest discover -s tests -p test_cesam_sources.py
       - run: python -m scripts.fetch_cesam_sources --kind ${{ matrix.kind }} --output chamber-evidence --max-download-bytes 50000000 --max-uncompressed-bytes 200000000
       - if: matrix.kind == 'supplement'
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      - if: matrix.kind == 'supplement'
         run: |
           pdftotext -layout chamber-evidence/supplement.pdf chamber-evidence/supplement.txt
           test -s chamber-evidence/supplement.txt
@@ -83,3 +87,18 @@ jobs:
         with:
           name: cesam-${{ matrix.kind }}-evidence
           path: chamber-evidence/
+
+  chamber-datasets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - run: python -m scripts.resolve_cesam_datasets --inventory reference/data/cesam-2023-datasets.json --output cesam-datasets
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: cesam-dataset-metadata
+          path: cesam-datasets/

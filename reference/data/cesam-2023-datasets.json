@@ -1,0 +1,84 @@
+{
+  "source_doi": "10.1038/s41598-023-39336-7",
+  "source": "Supplementary Table 4, page 11",
+  "source_sha256": "acfd0581d77e4b631762c4bfa877f85ac78cda8bdd4eb260d483bf84e4a974d9",
+  "verification": "Extracted text and visually checked original publisher PDF",
+  "datasets": [
+    {
+      "sample": "Tunisia",
+      "doi": "10.25326/E7ND-QB44"
+    },
+    {
+      "sample": "Morocco",
+      "doi": "10.25326/PAVS-ZY18"
+    },
+    {
+      "sample": "Libya",
+      "doi": "10.25326/CQ3X-BY88"
+    },
+    {
+      "sample": "Algeria",
+      "doi": "10.25326/N01S-9P51"
+    },
+    {
+      "sample": "Mauritania",
+      "doi": "10.25326/ERXH-PA09"
+    },
+    {
+      "sample": "Niger",
+      "doi": "10.25326/FAJB-0944"
+    },
+    {
+      "sample": "Mali",
+      "doi": "10.25326/KKZY-ET15"
+    },
+    {
+      "sample": "Bodélé",
+      "doi": "10.25326/MMHQ-VW97"
+    },
+    {
+      "sample": "Ethiopia",
+      "doi": "10.25326/XA75-T171"
+    },
+    {
+      "sample": "Saudi Arabia",
+      "doi": "10.25326/4KY0-FZ61"
+    },
+    {
+      "sample": "Kuwait",
+      "doi": "10.25326/4XAB-6595"
+    },
+    {
+      "sample": "Gobi",
+      "doi": "10.25326/QEYS-Z786"
+    },
+    {
+      "sample": "Taklimakan",
+      "doi": "10.25326/H2T5-TW21"
+    },
+    {
+      "sample": "Arizona",
+      "doi": "10.25326/4PW7-PY36"
+    },
+    {
+      "sample": "Atacama",
+      "doi": "10.25326/JJ00-ZN44"
+    },
+    {
+      "sample": "Patagonia",
+      "doi": "10.25326/B2MX-P703"
+    },
+    {
+      "sample": "Namib-1",
+      "doi": "10.25326/4A3X-5E25"
+    },
+    {
+      "sample": "Namib-2",
+      "doi": "10.25326/M8M9-VT33"
+    },
+    {
+      "sample": "Australia",
+      "doi": "10.25326/9CYT-W088"
+    }
+  ]
+}
