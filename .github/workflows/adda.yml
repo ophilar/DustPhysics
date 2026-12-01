@@ -11,6 +11,8 @@ on:
       - 'dustphysics/dda_geometry.py'
       - 'dustphysics/pair_reference.py'
       - 'dustphysics/cluster_reference.py'
+      - 'dustphysics/dda_cluster.py'
+      - 'benchmarks/dda_cluster.py'
       - 'benchmarks/cluster_reference.py'
       - 'benchmarks/sphere.py'
       - 'benchmarks/dda_geometry.py'
@@ -22,7 +24,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

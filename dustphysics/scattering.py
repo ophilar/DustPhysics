@@ -54,30 +54,48 @@ def mie_cross_sections(case):
 def mie_sphere(case):
     return mie_properties(case)[0]
 
-def read_adda_efficiencies(path):
+def _read_adda_quantities(path, keys):
     values = {}
     for line in path.read_text().splitlines():
         key, sep, value = line.partition("=")
-        if sep and key.strip() in {"Qext", "Qabs"}:
+        if sep and key.strip() in keys:
             key = key.strip()
             if key in values:
                 raise ValueError(f"Duplicate ADDA result {key}")
             values[key] = float(value)
+    if set(values)!=set(keys) or not all(isfinite(v) for v in values.values()):
+        raise ValueError("Missing or nonfinite ADDA cross-section quantity")
+    return values
+
+def read_adda_efficiencies(path):
+    values = _read_adda_quantities(path, {"Qext","Qabs"})
     ext, absorption = values["Qext"], values["Qabs"]
     return Efficiencies(ext, absorption, ext-absorption)
 
-def run_adda(case, grid, residual_exponent, executable, directory, timeout_seconds, *, shape, options=()):
+def read_adda_cross_sections(path):
+    """Native ADDA Cext/Cabs/Csca are in µm²; return SI cross sections."""
+    values = _read_adda_quantities(path, {"Cext","Cabs","Csca"})
+    return tuple(values[key]*1e-12 for key in ("Cext","Cabs","Csca"))
+
+def run_adda(case, grid, residual_exponent, executable, directory, timeout_seconds, *, shape, options=(), dipole_spacing_m=None):
     """Run a native ADDA shape with explicit geometry and retain the complete output."""
-    if grid < 2 or grid % 2 or not isfinite(residual_exponent) or residual_exponent <= 0:
-        raise ValueError("Supply even grid size and positive solver residual exponent")
+    if not isfinite(residual_exponent) or residual_exponent <= 0:
+        raise ValueError("Supply positive solver residual exponent")
+    if dipole_spacing_m is None:
+        if type(grid) is not int or grid < 2 or grid % 2:
+            raise ValueError("Supply even grid size")
+        sizing = ["-grid",str(grid),"-eq_rad",str(case.radius_m*1e6)]
+    else:
+        if grid is not None or shape[0]!="read" or not isfinite(dipole_spacing_m) or dipole_spacing_m<=0:
+            raise ValueError("Explicit spacing requires file geometry and no additional grid sizing")
+        sizing = ["-dpl",str(case.wavelength_m/dipole_spacing_m)]
     directory = Path(directory).resolve()
     directory.mkdir(parents=True, exist_ok=False)
     binary = shutil.which(executable)
     if binary is None:
         raise FileNotFoundError(executable)
     binary = str(Path(binary).resolve())
-    command = [binary, "-shape", *shape, "-grid", str(grid),
-               "-eq_rad", str(case.radius_m*1e6), "-lambda", str(case.wavelength_m*1e6),
+    command = [binary, "-shape", *shape, *sizing, "-lambda", str(case.wavelength_m*1e6),
                "-m", str(case.n), str(case.k), "-eps", str(residual_exponent),
                *options, "-dir", "result"]
     (directory/"invocation.json").write_text(json.dumps({
