@@ -23,4 +23,4 @@ python -m benchmarks.dda_cluster --adda "$PWD/vendor/adda/src/seq/adda" --source
 
 python -m benchmarks.dda_ensemble --adda "$PWD/vendor/adda/src/seq/adda" --source "$output/cluster-reference.json" --output "$output/coupled-ensemble" --angular-input "$PWD/vendor/adda/input/alldir_params.dat"
 
-python -m benchmarks.dda_mixed --adda "$PWD/vendor/adda/src/seq/adda" --source "$output/cluster-reference.json" --output "$output/mixed-cluster" --angular-input "$PWD/vendor/adda/input/alldir_params.dat"
+python -m benchmarks.dda_mixed --adda "$PWD/vendor/adda/src/seq/adda" --source "$output/cluster-reference.json" --output "$output/mixed-cluster" --angular-input "$PWD/vendor/adda/input/alldir_params.dat" --spectrum benchmarks/mixed_spectrum.json
