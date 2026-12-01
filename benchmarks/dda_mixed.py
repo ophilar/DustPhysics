@@ -4,7 +4,7 @@ Refractive indices in the synthetic experiment are intentionally held constant
 across wavelengths. This isolates size-parameter and phase effects rather than
 claiming a physically measured dispersion law.
 """
-import argparse,json
+import argparse,json,hashlib
 from pathlib import Path
 from math import isfinite
 from dustphysics.scattering import SphereCase
@@ -17,7 +17,7 @@ def constituent_cases(base_radius_m,wavelength_m,materials):
     return tuple(SphereCase(base_radius_m*scale,wavelength_m,*materials[domain])
                  for scale,domain in ((.8,0),(1.,1),(.9,0),(1.,1)))
 
-def spectral_benchmark(executable,source,output,angular_input,*,samples):
+def spectral_benchmark(executable,source,output,angular_input,*,samples,material_provenance=None):
     source=Path(source)
     data=json.loads(source.read_text())
     base=SphereCase(**data["case"])
@@ -31,7 +31,8 @@ def spectral_benchmark(executable,source,output,angular_input,*,samples):
     output.mkdir(parents=True,exist_ok=False)
     report={"scope":"synthetic fixed geometry and fixed incidence; explicitly sampled optical indices",
             "source_solid_fraction":data["experiments"][2]["solid_fraction"],
-            "samples":list(samples),"results":[],"accepted":False}
+            "samples":list(samples),"material_provenance":material_provenance,
+            "results":[],"accepted":False}
     geometry_hashes=None
     for index,row in enumerate(samples):
         cases=constituent_cases(base.radius_m,row["wavelength_m"],row["materials"])
@@ -65,9 +66,18 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     for name in ("adda","source","output","angular-input","spectrum"):
         parser.add_argument("--"+name,required=True)
+    parser.add_argument("--material-provenance")
     a=parser.parse_args()
     samples=json.loads(Path(a.spectrum).read_text())
-    result=spectral_benchmark(a.adda,a.source,a.output,a.angular_input,samples=samples)
+    provenance=None
+    if a.material_provenance:
+        raw=Path(a.material_provenance).read_bytes()
+        provenance=json.loads(raw)
+        if provenance["samples"]!=samples:
+            raise ValueError("Material provenance does not match spectrum samples")
+        provenance["report_sha256"]=hashlib.sha256(raw).hexdigest()
+    result=spectral_benchmark(a.adda,a.source,a.output,a.angular_input,samples=samples,
+                              material_provenance=provenance)
     raise SystemExit(0 if result["accepted"] else 1)
 
 if __name__=="__main__":

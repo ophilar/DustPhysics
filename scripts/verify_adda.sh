@@ -24,3 +24,7 @@ python -m benchmarks.dda_cluster --adda "$PWD/vendor/adda/src/seq/adda" --source
 python -m benchmarks.dda_ensemble --adda "$PWD/vendor/adda/src/seq/adda" --source "$output/cluster-reference.json" --output "$output/coupled-ensemble" --angular-input "$PWD/vendor/adda/input/alldir_params.dat"
 
 python -m benchmarks.dda_mixed --adda "$PWD/vendor/adda/src/seq/adda" --source "$output/cluster-reference.json" --output "$output/mixed-cluster" --angular-input "$PWD/vendor/adda/input/alldir_params.dat" --spectrum benchmarks/mixed_spectrum.json
+
+scripts/refresh_upstream.sh vendor/refractiveindex.info-database | tee "$output/material-source.txt"
+python -m benchmarks.material_data --database vendor/refractiveindex.info-database --output "$output/material-evidence" --wavelengths-from benchmarks/mixed_spectrum.json
+python -m benchmarks.dda_mixed --adda "$PWD/vendor/adda/src/seq/adda" --source "$output/cluster-reference.json" --output "$output/published-material-cluster" --angular-input "$PWD/vendor/adda/input/alldir_params.dat" --spectrum "$output/material-evidence/spectrum.json" --material-provenance "$output/material-evidence/provenance.json"
