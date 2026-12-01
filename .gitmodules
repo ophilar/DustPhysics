@@ -10,3 +10,8 @@
 	path = vendor/ThirdParty-dev
 	url = https://github.com/OpenFOAM/ThirdParty-dev.git
 	branch = master
+
+[submodule "vendor/refractiveindex.info-database"]
+	path = vendor/refractiveindex.info-database
+	url = https://github.com/polyanskiy/refractiveindex.info-database.git
+	branch = main
