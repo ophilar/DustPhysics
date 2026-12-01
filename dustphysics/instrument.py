@@ -76,3 +76,32 @@ def ideal_dual_channel_detectability(background, target_present, *, angle_rad):
         "intensity_separation_squared": separation(off[...,0], on[...,0]),
         "polarized_separation_squared": np.sum(separation(*channels), axis=-1),
     }
+
+
+def linear_rejection(stokes, *, parallel, perpendicular, angle_rad):
+    """Radiance rejection at one wavelength and fixed sensor orientation.
+
+    Input is propagated Stokes radiance in a common sensor basis. Apply
+    separately to physically tagged dust-scattered, dust-emitted and
+    scene-originating components. Dark pixels have undefined fractional
+    rejection and DoLP, represented by NaN with an explicit valid mask.
+    The ideal orientation envelope is not a globally attainable filter
+    setting for a spatially varying polarization field.
+    """
+    s = np.asarray(stokes, dtype=np.float64)
+    transmitted = transmitted_intensity(s, parallel=parallel,
+                                        perpendicular=perpendicular,
+                                        angle_rad=angle_rad)
+    intensity = s[...,0]
+    valid = intensity > 0
+    def fraction(numerator):
+        return np.divide(numerator, intensity, out=np.full_like(intensity,np.nan),
+                         where=valid)
+    dolp = fraction(np.hypot(s[...,1],s[...,2]))
+    return {"incident_radiance": intensity,
+            "transmitted_radiance": transmitted,
+            "rejected_radiance": intensity-transmitted,
+            "rejected_fraction": fraction(intensity-transmitted),
+            "linear_polarization_fraction": dolp,
+            "ideal_max_rejected_fraction": (1+dolp)/2,
+            "valid": valid}

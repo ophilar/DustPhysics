@@ -95,3 +95,24 @@ class InstrumentTests(unittest.TestCase):
             print(f"Illustrative single-scatter acquisition: wavelength_m={sample.wavelength_m:g}, "
                   f"peak_gain={gain[peak]:.8f}, angle_deg={np.degrees(np.arccos(mu[peak])):.4f}, "
                   f"linear_polarization={abs(off[peak,1])/off[peak,0]:.8f}",flush=True)
+
+    def test_linear_rejection_fixed_orientation_and_ideal_envelope(self):
+        from dustphysics.instrument import linear_rejection
+        # Unpolarized, linearly polarized in opposing axes, circularly
+        # polarized, and zero radiance: one fixed analyzer orientation.
+        s=np.array([[10.,0.,0.,0.],[10.,8.,0.,0.],[10.,-8.,0.,0.],
+                    [10.,0.,0.,10.],[0.,0.,0.,0.]])
+        r=linear_rejection(s,parallel=1.,perpendicular=0.,angle_rad=0.)
+        np.testing.assert_allclose(r["rejected_fraction"][:4],[.5,.1,.9,.5],atol=2e-7)
+        np.testing.assert_allclose(r["ideal_max_rejected_fraction"][:4],[.5,.9,.9,.5])
+        np.testing.assert_array_equal(r["valid"],[True,True,True,True,False])
+        self.assertTrue(np.isnan(r["rejected_fraction"][-1]))
+        np.testing.assert_allclose(r["transmitted_radiance"]+r["rejected_radiance"],s[:,0])
+        # Components with equal but opposing linear polarization cancel
+        # before acquisition, even if each separately could be suppressed.
+        mixed=linear_rejection(s[1]+s[2],parallel=1.,perpendicular=0.,angle_rad=0.)
+        self.assertAlmostEqual(mixed["rejected_fraction"],.5)
+        self.assertAlmostEqual(mixed["ideal_max_rejected_fraction"],.5)
+        # Nonideal analyzer follows its measured intensity transmissions.
+        nonideal=linear_rejection(s[0],parallel=.8,perpendicular=.1,angle_rad=0.)
+        self.assertAlmostEqual(nonideal["rejected_fraction"],.55,places=6)
