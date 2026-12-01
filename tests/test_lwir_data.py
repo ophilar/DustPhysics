@@ -3,7 +3,7 @@ import io
 import unittest
 from zipfile import ZipFile, BadZipFile
 
-from scripts.fetch_lwir_data import inspect_archive
+from scripts.source_acquisition import inspect_archive
 
 
 def bundle(entries):
