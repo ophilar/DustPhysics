@@ -67,6 +67,10 @@ The `dustphysics.phase.mixture_phase` adapter supplies native `tabphase` diction
 
 For spatially varying size populations, `dustphysics.spatial_phase.native_spatial_medium` couples each exact diameter's Mie phase to Mitsuba's native spatial blend weights. Supply explicit angular tolerance, nested resolution limits, maximum exact-size components and maximum dense weight bytes. This is scalar independent scattering; a dense weight field per internal tree node can be expensive for many unique diameters. The storage budget covers those fields, not total renderer memory.
 
+## Macroscopic cloud scaling
+
+`dustphysics.cloud_scale` uses discrete mass fractions and diameter number densities, without allocating individual particles. `bulk_optics_from_counts` shares the parcel optical coefficient kernel. Run `python -m benchmarks.cloud_scale --output cloud-scale-evidence.json`. Optical thickness and microscopic crowding are distinct. Counts are expected populations; independent scattering and homogeneous paths are explicit assumptions.
+
 ## Formal verification
 
 Install [elan](https://github.com/leanprover/elan) using its official instructions, with Git, curl, Bash and Python 3 available. Run:
@@ -77,6 +81,6 @@ Install [elan](https://github.com/leanprover/elan) using its official instructio
 
 The runner always resolves current upstream Mathlib and its required Lean toolchain; these must be compatible. No fixed release is mandated. It records resolved commits, toolchain, manifest, source hashes, compiler output and axiom reports in evidence/ for replay. The original six scalar identities passed kernel and axiom checks. The expanded suite also checks the quadratic bias bound, finite aggregation of count/mass preservation, and sufficient positivity for explicit updates; consult the latest workflow for evidence. Historical reference checks are not general mathematical or physical validation.
 
-The next five proof obligations cover two-contribution coherent intensity, blend normalization, affine moments, weighted error propagation and aggregated optical balance. Kernel and axiom verification of these additions remains pending.
+All fifteen previous obligations passed Lean kernel and transitive axiom checks. Nine new macroscopic population and direct-transmission obligations are pending verification. See [consolidated evidence and restart](docs/engine-ownership.md#2026-12-01-consolidated-verification-and-restart).
 
 See [engine ownership](docs/engine-ownership.md) for native coupled-cluster evidence, empirical numerical budgets and physical limitations. Sensor models remain downstream.
