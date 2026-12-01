@@ -1,0 +1,47 @@
+name: Standalone mineral polarization simulation
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'benchmarks/vector_mineral.py'
+      - '.github/workflows/vector-mineral.yml'
+permissions:
+  contents: read
+jobs:
+  mineral:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        band: [visible, lwir]
+        tau: [0.01, 1, 3, 10]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y gfortran libhdf5-dev liblapack-dev
+          python -m pip install --upgrade -r requirements-transport.txt
+      - name: Acquire current research-only native comparator
+        run: |
+          git clone --depth 1 https://github.com/aoog-umbc/rtsos "$RUNNER_TEMP/rtsos"
+          git -C "$RUNNER_TEMP/rtsos" rev-parse HEAD | tee rtsos-revision.txt
+          cmake -S "$RUNNER_TEMP/rtsos" -B "$RUNNER_TEMP/rtsos-build" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/rtsos-build" --target rtsos_rao_dg -j "$(nproc)"
+      - name: Acquire original published optical data
+        run: python -m scripts.fetch_lwir_data --output longwave-evidence --max-download-bytes 20000000 --max-uncompressed-bytes 100000000
+      - name: Simulate mineral aerosol with polarized acquisition
+        run: |
+          python -m benchmarks.vector_mineral --shortwave reference/data/di-biagio-2019-table4.json --longwave longwave-evidence/source.zip --executable "$RUNNER_TEMP/rtsos-build/src/rtsos_rao_dg" --output mineral-evidence --band ${{ matrix.band }} --tau ${{ matrix.tau }} --timeout-s 420
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mineral-${{ matrix.band }}-tau-${{ matrix.tau }}
+          path: |
+            rtsos-revision.txt
+            longwave-evidence/source.json
+            mineral-evidence/
