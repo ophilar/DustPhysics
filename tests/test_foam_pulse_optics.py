@@ -41,3 +41,21 @@ class PulseOpticsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"density"):
             snapshot_optics([p],[1000.],grid,samples,mass)
         self.assertEqual(snapshot_optics([],[],grid,samples,0.)[0],{})
+
+    def test_selected_published_nodes_use_exact_decimal_conversion(self):
+        import json
+        from decimal import Decimal
+        from unittest.mock import patch
+        from dustphysics.longwave_data import GRID, DustIndexRow
+        from benchmarks.foam_pulse_optics import spectrum
+        rows=tuple(DustIndexRow(MaterialSample(float(w*Decimal("0.000001")),1.5,.01),.02,.003)
+                   for w in GRID)
+        with TemporaryDirectory() as directory:
+            short=Path(directory)/"short.json"
+            short.write_text(json.dumps({"doi":"fixture","wavelengths_nm":[470,520,660],
+                "samples":[{"name":"Niger","n_sw":1.5,"sigma_n_sw":.02,"k":[.01,.01,.01]}]}))
+            with patch("benchmarks.foam_pulse_optics.read_original_tables",
+                       return_value=({"archive_sha256":"fixture"},{"Niger":rows})):
+                samples,provenance=spectrum(short,Path(directory)/"unused.zip")
+            self.assertEqual([s.wavelength_m for s in samples[3:]],[8e-6,10e-6,12e-6,14e-6])
+            self.assertEqual(provenance["shortwave"]["status"],"provisional transcription, spectral mean n")
