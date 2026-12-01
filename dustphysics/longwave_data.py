@@ -49,7 +49,7 @@ def parse_table(raw):
 
 
 def read_original_tables(path, *, max_uncompressed_bytes):
-    from scripts.fetch_lwir_data import inspect_archive
+    from scripts.source_acquisition import inspect_archive
     raw = Path(path).read_bytes()
     members = inspect_archive(raw, max_uncompressed_bytes=max_uncompressed_bytes)
     expected = {f"Supplementary/CRI_results_{source}.txt": source for source in SOURCES}

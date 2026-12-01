@@ -13,6 +13,9 @@ on:
       - 'requirements.txt'
       - 'scripts/refresh_upstream.sh'
       - 'scripts/fetch_lwir_data.py'
+      - 'scripts/source_acquisition.py'
+      - 'scripts/fetch_cesam_sources.py'
+      - 'tests/test_cesam_sources.py'
       - 'tests/test_lwir_data.py'
       - 'dustphysics/longwave_data.py'
       - 'benchmarks/lwir_cloud.py'
@@ -56,3 +59,27 @@ jobs:
         with:
           name: longwave-evidence
           path: longwave-evidence/
+
+  chamber-source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [supplement, cad]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - run: python -m unittest discover -s tests -p test_cesam_sources.py
+      - run: python -m scripts.fetch_cesam_sources --kind ${{ matrix.kind }} --output chamber-evidence --max-download-bytes 50000000 --max-uncompressed-bytes 200000000
+      - if: matrix.kind == 'supplement'
+        run: |
+          pdftotext -layout chamber-evidence/supplement.pdf chamber-evidence/supplement.txt
+          test -s chamber-evidence/supplement.txt
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: cesam-${{ matrix.kind }}-evidence
+          path: chamber-evidence/
