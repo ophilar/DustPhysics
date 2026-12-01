@@ -18,3 +18,5 @@ python -m benchmarks.sphere --adda "$PWD/vendor/adda/src/seq/adda" \
 python -m benchmarks.dda_geometry --adda "$PWD/vendor/adda/src/seq/adda" --output "$output/geometry"
 
 python -m benchmarks.cluster_reference --output "$output/cluster-reference.json"
+
+python -m benchmarks.dda_cluster --adda "$PWD/vendor/adda/src/seq/adda" --source "$output/cluster-reference.json" --output "$output/coupled-cluster"

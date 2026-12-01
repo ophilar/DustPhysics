@@ -1,0 +1,64 @@
+"""Compare one exact finite cluster with native coupled Maxwell scattering."""
+import argparse,json,hashlib
+from pathlib import Path
+from math import pi
+from dataclasses import asdict
+import numpy as np
+from dustphysics.scattering import SphereCase
+from dustphysics.cluster_reference import cluster_reference
+from dustphysics.dda_cluster import write_cluster_geometry,solve_cluster
+
+def benchmark(executable,source,output):
+    source=Path(source)
+    data=json.loads(source.read_text())
+    case=SphereCase(**data["case"])
+    # Reuse the first realization of the verified 5% synthetic ensemble.
+    row=data["experiments"][-1]
+    centers=row["replicates"][0]["centers_m"]
+    output=Path(output)
+    output.mkdir(parents=True,exist_ok=False)
+    z,w=np.polynomial.legendre.leggauss(48)
+    phi=np.arange(96)*2*pi/96
+    mu,az=np.meshgrid(z,phi,indexing="ij")
+    inc,coh=cluster_reference(case,centers,mu.ravel(),az.ravel(),
+                             max_pairs=len(centers)*(len(centers)-1)//2)
+    integrate=lambda v:float(2*pi*np.sum(w*v.reshape(mu.shape).mean(axis=1)))
+    reference=integrate(coh)
+    report={"scope":"fixed orientation; single synthetic 16-sphere realization; not calibrated dust",
+            "source_sha256":hashlib.sha256(source.read_bytes()).hexdigest(),
+            "case":asdict(case),"centers_m":centers,"solid_fraction":row["solid_fraction"],
+            "incoherent_scattering_m2":integrate(inc),"coherent_uncoupled_scattering_m2":reference,
+            "attempts":[],"accepted":False}
+    prior=None
+    for resolution in (8,12,16):
+        spacing=2*case.radius_m/resolution
+        path=output/f"geometry-{resolution}.dat"
+        geometry=write_cluster_geometry(path,case,centers,spacing,
+                                       max_voxels=100000,max_box_voxels=3000000)
+        ext,absorption,sca=solve_cluster(case,path,spacing,executable,
+                                       output/f"run-{resolution}",timeout_seconds=600)
+        current=np.array([ext,absorption,sca])
+        evidence={"resolution":resolution,"geometry":geometry,
+                  "geometry_sha256":hashlib.sha256(path.read_bytes()).hexdigest(),
+                  "cross_sections_m2":dict(zip(("extinction","absorption","scattering"),current.tolist())),
+                  "energy_balance_relative":abs(ext-absorption-sca)/ext,
+                  "relative_to_coherent":sca/reference-1}
+        if prior is not None:
+            evidence["successive_relative_errors"]=(np.abs(current-prior)/current).tolist()
+        prior=current
+        report["attempts"].append(evidence)
+        (output/"comparison.json").write_text(json.dumps(report,indent=2,allow_nan=False))
+    final=report["attempts"][-1]
+    report["accepted"]=(final["geometry"]["volume_relative_error"]<=.03
+        and final["energy_balance_relative"]<=.01
+        and max(final["successive_relative_errors"])<=.05)
+    (output/"comparison.json").write_text(json.dumps(report,indent=2,allow_nan=False))
+    print(json.dumps({"accepted":report["accepted"],"final":final},indent=2))
+    return report
+
+if __name__=="__main__":
+    p=argparse.ArgumentParser(description=__doc__)
+    for name in ("adda","source","output"):
+        p.add_argument("--"+name,required=True)
+    a=p.parse_args()
+    raise SystemExit(0 if benchmark(a.adda,a.source,a.output)["accepted"] else 1)
