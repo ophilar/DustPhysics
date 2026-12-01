@@ -1,5 +1,5 @@
 import unittest
-from benchmarks.foam_mass_history import parse_history
+from benchmarks.foam_mass_history import parse_history, main
 from dustphysics.mass_history import audit_mass_history
 
 
@@ -62,3 +62,29 @@ class FoamMassHistoryTests(unittest.TestCase):
         for bad in (raw.replace("patch wall","patch unknown"),raw.replace("- stick = 0, 0.004","- stick = 0, 0.016"),raw.replace("patch ground","patch freestream")):
             with self.assertRaises(ValueError):
                 parse_history(bad,vehicle_source_count=2)
+
+
+    def test_legacy_and_vehicle_cli(self):
+        import contextlib
+        import io
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            root=Path(tmp)
+            log=root/"native.log"
+            log.write_text(self.text)
+            args=["--source",str(log),"--absolute-kg","1e-12","--relative","1e-9"]
+            out=root/"legacy.json"
+            with self.assertRaises(SystemExit) as result:
+                main(args+["--output",str(out)])
+            self.assertEqual(result.exception.code,0)
+            self.assertTrue(json.loads(out.read_text())["passed"])
+            log.write_text(self.text.replace("patch walls","patch ground").replace("patch lowerInlet","patch inlet").replace("patch upperInlet","patch wall").replace("patch outlet","patch freestream"))
+            source=root/"source.json"
+            source.write_text(json.dumps({"sources":[{},{}]}))
+            out=root/"vehicle.json"
+            with self.assertRaises(SystemExit) as result:
+                main(args+["--output",str(out),"--vehicle-source",str(source)])
+            self.assertEqual(result.exception.code,0)
+            self.assertEqual(json.loads(out.read_text())["scope"],"vehicle retained-stick inventory, rounded native log counters")

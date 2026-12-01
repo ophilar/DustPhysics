@@ -111,14 +111,15 @@ def parse_history(text, *, allow_inlet_escape=False, vehicle_source_count=None):
     return (MassState(0.,0.,0.,0.,0.,0.),*states)
 
 
-def main():
+def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--source",type=Path,required=True)
     p.add_argument("--output",type=Path,required=True)
     p.add_argument("--absolute-kg",type=float,required=True)
     p.add_argument("--relative",type=float,required=True)
     p.add_argument("--allow-inlet-escape",action="store_true")
-    a=p.parse_args()
+    p.add_argument("--vehicle-source",type=Path,help="Explicit vehicle replay source JSON")
+    a=p.parse_args(argv)
     raw=a.source.read_bytes()
     vehicle_count=None if a.vehicle_source is None else len(json.loads(a.vehicle_source.read_text())["sources"])
     states=parse_history(raw.decode(), allow_inlet_escape=a.allow_inlet_escape,vehicle_source_count=vehicle_count)
