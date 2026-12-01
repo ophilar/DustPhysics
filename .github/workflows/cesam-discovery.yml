@@ -11,6 +11,9 @@ on:
     branches: [main]
     paths:
       - 'scripts/discover_cesam_files.py'
+      - 'scripts/acquire_cesam_measurements.py'
+      - 'scripts/source_acquisition.py'
+      - 'tests/test_cesam_acquisition.py'
       - 'tests/test_cesam_discovery.py'
       - '.github/workflows/cesam-discovery.yml'
 permissions:
@@ -41,3 +44,24 @@ jobs:
           path: |
             dvas-install.json
             cesam-discovery.json
+
+  acquire:
+    needs: discover
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - uses: actions/download-artifact@v8
+        with:
+          name: cesam-discovery-evidence
+          path: cesam-discovery
+      - run: python -m unittest discover -s tests -p test_cesam_acquisition.py
+      - run: python -m scripts.acquire_cesam_measurements --discovery cesam-discovery/cesam-discovery.json --output cesam-measurements --doi 10.25326/FAJB-0944
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: cesam-measurement-evidence
+          path: cesam-measurements/
