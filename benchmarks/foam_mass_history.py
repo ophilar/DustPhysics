@@ -1,9 +1,4 @@
-"""Replay native injectionChannel mass counters, without rebuilding OpenFOAM.
-
-This adapter deliberately covers the recorded upstream two-injector/four-patch
-case, whose stick mass is zero throughout. A different cloud or a case retaining
-stuck parcels in suspended inventory requires an explicitly verified adapter.
-"""
+"""Replay native OpenFOAM mass counters with explicit boundary/inventory semantics."""
 import argparse
 import hashlib
 import json
@@ -23,34 +18,57 @@ FATE = re.compile(r"^\s*- (escape|stick)\s*=\s*\d+,\s*("+NUMBER+r")\s*$")
 PATCHES = {"walls", "lowerInlet", "upperInlet", "outlet"}
 
 
-def parse_history(text, *, allow_inlet_escape=False):
+def parse_history(text, *, allow_inlet_escape=False, vehicle_source_count=None):
     """Require complete per-step reports and reject unsupported loss channels."""
+    vehicle = vehicle_source_count is not None
+    if vehicle and (type(vehicle_source_count) is not int or vehicle_source_count<=0 or allow_inlet_escape):
+        raise ValueError("Require explicit positive vehicle source count and vehicle boundary policy")
     time = None
     record = None
     patch = None
     states = []
     previous = None
+    previous_patches = None
 
     def close():
-        nonlocal record, previous
+        nonlocal record, previous, previous_patches
         if record is None:
             return
         introduced, fates, suspended = record
-        if len(introduced)!=2 or set(fates)!=PATCHES or any(
-                set(v)!={"escape","stick"} for v in fates.values()):
-            raise ValueError("Incomplete or unsupported native cloud counters")
-        if any(v["stick"]!=0 for v in fates.values()):
-            raise ValueError("Nonzero stuck inventory requires verified fate semantics")
-        exhaust_patches = ("lowerInlet","upperInlet","outlet") if allow_inlet_escape else ("outlet",)
-        if any(v["escape"]!=0 for name,v in fates.items() if name not in exhaust_patches):
-            raise ValueError("Unexpected non-outlet escape in reference case")
-        counters = (*introduced, *(fates[name]["escape"] for name in exhaust_patches))
-        if previous is not None and any(a<b for a,b in zip(counters,previous)):
+        if any(set(v)!={"escape","stick"} for v in fates.values()):
+            raise ValueError("Incomplete native patch fate counters")
+        if vehicle:
+            # Native momentumCloud massInSystem includes retained stuck parcels.
+            # LocalInteraction keeps stuck parcels, disables moving, removes escapes.
+            expected_open={"inlet","freestream"}
+            solid=set(fates)-expected_open
+            if len(introduced)!=vehicle_source_count or not expected_open<=set(fates) or "ground" not in solid or not solid<= {"ground","wall","body","frontWheels","rearWheels"}:
+                raise ValueError("Incomplete or unsupported vehicle cloud counters")
+            if any(fates[name]["stick"]!=0 for name in expected_open) or any(fates[name]["escape"]!=0 for name in solid):
+                raise ValueError("Vehicle patch fate violates configured boundary policy")
+            exhaust_patches=tuple(sorted(expected_open))
+            deposited=fsum(fates[name]["stick"] for name in solid)
+            airborne=fsum((suspended,-deposited))
+            if airborne<0:
+                raise ValueError("Deposited inventory exceeds total native mass")
+        else:
+            if len(introduced)!=2 or set(fates)!=PATCHES:
+                raise ValueError("Incomplete or unsupported native cloud counters")
+            if any(v["stick"]!=0 for v in fates.values()):
+                raise ValueError("Nonzero stuck inventory requires verified fate semantics")
+            exhaust_patches = ("lowerInlet","upperInlet","outlet") if allow_inlet_escape else ("outlet",)
+            if any(v["escape"]!=0 for name,v in fates.items() if name not in exhaust_patches):
+                raise ValueError("Unexpected non-outlet escape in reference case")
+            deposited=0.
+            airborne=suspended
+        counters = (*introduced, *(fates[name][kind] for name in sorted(fates) for kind in ("escape","stick")))
+        if previous is not None and (set(fates)!=previous_patches or any(a<b for a,b in zip(counters,previous))):
             raise ValueError("Native cumulative counter decreased")
         if states and time<=states[-1].time_s:
             raise ValueError("Native time is not strictly increasing")
-        states.append(MassState(time,suspended,fsum(introduced),0.,fsum(counters[2:]),0.))
+        states.append(MassState(time,airborne,fsum(introduced),deposited,fsum(fates[name]["escape"] for name in exhaust_patches),0.))
         previous = counters
+        previous_patches=set(fates)
         record = None
 
     for line in text.splitlines():
@@ -102,9 +120,10 @@ def main():
     p.add_argument("--allow-inlet-escape",action="store_true")
     a=p.parse_args()
     raw=a.source.read_bytes()
-    states=parse_history(raw.decode(), allow_inlet_escape=a.allow_inlet_escape)
+    vehicle_count=None if a.vehicle_source is None else len(json.loads(a.vehicle_source.read_text())["sources"])
+    states=parse_history(raw.decode(), allow_inlet_escape=a.allow_inlet_escape,vehicle_source_count=vehicle_count)
     report=audit_mass_history(states,absolute_kg=a.absolute_kg,relative=a.relative)
-    report.update(scope=("mineral-pulse injectionChannel, rounded native log counters" if a.allow_inlet_escape
+    report.update(scope=("vehicle retained-stick inventory, rounded native log counters" if vehicle_count is not None else "mineral-pulse injectionChannel, rounded native log counters" if a.allow_inlet_escape
                          else "unchanged upstream injectionChannel, rounded native log counters"),
                   source_sha256=hashlib.sha256(raw).hexdigest(),
                   absolute_kg=a.absolute_kg,relative=a.relative,

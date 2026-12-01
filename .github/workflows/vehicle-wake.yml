@@ -39,6 +39,7 @@ jobs:
             vehicle-wake-evidence/postProcessing/
             vehicle-wake-evidence-dust/*.txt
             vehicle-wake-evidence-dust/dust-source.json
+            vehicle-wake-evidence-dust/mass-audit.json
             vehicle-wake-evidence-dust/log.*
             vehicle-wake-evidence-dust/constant/cloudProperties
             vehicle-wake-evidence-dust/constant/g

@@ -89,6 +89,9 @@ if [[ -n "$source_config" ]]; then
     python3 -m benchmarks.vehicle_dust --case "$dust_case" --source "$source_config" --carrier-time "$carrier_time" 2>&1 | tee "$dust_case/log.dustConfig"
     cd "$dust_case"
     foamRun 2>&1 | tee log.foamRun
+    cd "$root"
+    python3 -m benchmarks.foam_mass_history --source "$dust_case/log.foamRun" --vehicle-source "$source_config" --output "$dust_case/mass-audit.json" --absolute-kg 5e-12 --relative 1e-5
+    cd "$dust_case"
     # Explicit replay time range excludes the frozen carrier's iteration label.
     foamToVTK -time "0:$replay_end" -ascii -noInternal -fields '(d nParticle U rho active)' 2>&1 | tee log.foamToVTK
     [[ -n "$(find VTK/lagrangian -type f -name '*.vtk' -print -quit)" ]]
