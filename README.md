@@ -51,7 +51,7 @@ Install the latest benchmark tooling with `python -m pip install --upgrade -r re
 python -m benchmarks.dda_crosscheck --help
 ```
 
-The cross-check uses upstream dda-bench and ddscatcli for execution and extraction. Both engines must produce finite results and separately satisfy the explicit absolute/relative Mie budget. The selected sphere material comes from the upstream benchmark's dielectric table. Raw outputs, inputs, package versions and binary hashes are retained. This is not a reproduction of the paper's modified-engine floating-point equivalence experiment. Run `scripts/verify_ddscat.sh dda-evidence` to resolve the newest official source archive, compile DDSCAT and ADDA, and execute the native comparison. Download/build and cross-check execution remain pending.
+The cross-check uses upstream dda-bench and ddscatcli for execution and extraction. Both engines must produce finite results and separately satisfy the explicit absolute/relative Mie budget. The selected sphere material comes from the upstream benchmark's dielectric table. Raw outputs, inputs, package versions and binary hashes are retained. This is not a reproduction of the paper's modified-engine floating-point equivalence experiment. Run `scripts/verify_ddscat.sh dda-evidence` to resolve the newest official source archive, compile DDSCAT and ADDA, and execute the native comparison. Native DDSCAT build and ADDA–DDSCAT–Mie comparison passed ([evidence](https://github.com/ophilar/DustPhysics/actions/runs/46485440030)).
 
 ## Radiative-transport interface
 
@@ -61,7 +61,7 @@ Install the latest Mitsuba package with `python -m pip install --upgrade -r requ
 python -m unittest discover -s integration -p test_transport.py
 ```
 
-This verifies the native volume/medium interface. A native volpath render of a two-layer absorbing slab passed its Beer–Lambert benchmark. Scattering observables, wavelength-dependent phase functions and polarized/coherent regimes require further verification.
+This verifies the native volume/medium interface. A native volpath render of a two-layer absorbing slab passed its Beer–Lambert benchmark. Scalar spatial Mie phases and real-cloud replay passed. Polarized Mie Mueller matrices passed physical admissibility checks; polarized propagation remains separate.
 
 The `dustphysics.phase.mixture_phase` adapter supplies native `tabphase` dictionaries from scattering-cross-section-weighted Mie sphere mixtures. It refines a nested uniform cosine grid until normalization, first-moment and successive-table differences meet an explicit tolerance. These are empirical diagnostics; no rigorous interpolation certificate is implied. A single mixture table is appropriate only where the scattering-weighted population is spatially uniform; polarized and dependent scattering require distinct physical models.
 
@@ -77,4 +77,6 @@ Install [elan](https://github.com/leanprover/elan) using its official instructio
 
 The runner always resolves current upstream Mathlib and its required Lean toolchain; these must be compatible. No fixed release is mandated. It records resolved commits, toolchain, manifest, source hashes, compiler output and axiom reports in evidence/ for replay. The original six scalar identities passed kernel and axiom checks. The expanded suite also checks the quadratic bias bound, finite aggregation of count/mass preservation, and sufficient positivity for explicit updates; consult the latest workflow for evidence. Historical reference checks are not general mathematical or physical validation.
 
-Next: finite-grid invariants and residual estimates, foundational assumptions, then numerical formulation and physical validation before sensor models.
+The next five proof obligations cover two-contribution coherent intensity, blend normalization, affine moments, weighted error propagation and aggregated optical balance. Kernel and axiom verification of these additions remains pending.
+
+See [engine ownership](docs/engine-ownership.md) for native coupled-cluster evidence, empirical numerical budgets and physical limitations. Sensor models remain downstream.
