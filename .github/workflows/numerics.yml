@@ -32,3 +32,9 @@ jobs:
         with:
           name: natural-dust-evidence
           path: natural-dust-evidence.json
+      - run: python -m benchmarks.cloud_scale --output cloud-scale-evidence.json
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: cloud-scale-evidence
+          path: cloud-scale-evidence.json
