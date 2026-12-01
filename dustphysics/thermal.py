@@ -1,0 +1,85 @@
+"""Thermal source adapter for supplied dust temperature fields.
+
+Assumes local thermal equilibrium for each isotropic cell population.
+Temperature is a required external input, not an inferred radiative
+equilibrium or a heat-transfer simulation. SI spectral quantities are per
+metre of vacuum wavelength, not per micrometre or frequency.
+"""
+from math import exp, expm1, isfinite, log
+from scipy.constants import h, c, k
+
+
+def planck_wavelength(wavelength_m, temperature_k):
+    """Blackbody spectral radiance (W m^-3 sr^-1), both polarizations."""
+    if not all(isfinite(v) and v>0 for v in (wavelength_m, temperature_k)):
+        raise ValueError("Require positive finite wavelength and temperature")
+    # Evaluate in log space to avoid overflowing the Wien denominator.
+    x = (h*c/k)/wavelength_m/temperature_k
+    if x == float("inf"):
+        return 0.
+    if x <= 0:
+        raise ArithmeticError("Planck exponent outside representable range")
+    denominator = x + log(-expm1(-x)) if x > 50 else log(expm1(x))
+    value = exp(log(2*h*c*c)-5*log(wavelength_m)-denominator)
+    if not isfinite(value):
+        raise ArithmeticError("Spectral radiance outside representable range")
+    return value
+
+
+def thermal_sources(grid, cells, temperatures_k):
+    """Return cell -> wavelength -> j_lambda (W m^-4 sr^-1).
+
+    j_lambda = beta_abs B_lambda(T); scattering contributes to extinction
+    but is not thermal absorption. Require an explicit temperature for each
+    populated optical cell, even if its absorption is zero.
+    """
+    from .coupling import BulkOptics
+    if set(cells)!=set(temperatures_k):
+        raise ValueError("Temperature field must match optical cells exactly")
+    result = {}
+    for index, rows in cells.items():
+        if len(index)!=3 or not all(type(i) is int and 0<=i<n for i,n in zip(index,grid.shape)):
+            raise ValueError("Invalid thermal cell index")
+        t=temperatures_k[index]
+        if not isfinite(t) or t<=0:
+            raise ValueError("Require positive finite cell temperature")
+        values={}
+        for row in rows:
+            if not isinstance(row,BulkOptics):
+                raise TypeError("Require BulkOptics coefficients")
+            w=row.wavelength_m
+            a=row.absorption_m_inv
+            if w in values or not isfinite(a) or a<0:
+                raise ValueError("Duplicate wavelength or invalid absorption")
+            value=a*planck_wavelength(w,t)
+            if not isfinite(value):
+                raise ArithmeticError("Thermal source outside representable range")
+            values[w]=value
+        if not values:
+            raise ValueError("Require nonempty optical spectrum")
+        result[index]=values
+    return result
+
+
+def native_source_volume(grid, sources, wavelength_m):
+    """Store emissivity in a native grid volume; not a Mitsuba emitter.
+
+    Queries are float32, with explicit rejection of over/underflow. No
+    native transport emission support or polarized propagation is implied.
+    """
+    import numpy as np
+    from .transport import native_grid_volume
+    if not isfinite(wavelength_m) or wavelength_m<=0:
+        raise ValueError("Require positive finite wavelength")
+    array=np.zeros(tuple(reversed(grid.shape))+(1,),dtype=np.float32)
+    info=np.finfo(np.float32)
+    for index, values in sources.items():
+        if len(index)!=3 or not all(type(i) is int and 0<=i<n for i,n in zip(index,grid.shape)):
+            raise ValueError("Invalid thermal cell index")
+        if wavelength_m not in values:
+            raise ValueError("Missing thermal wavelength")
+        value=values[wavelength_m]
+        if not isfinite(value) or value<0 or value>info.max or (value and value<info.smallest_subnormal):
+            raise ValueError("Thermal source outside native float32 range")
+        array[tuple(reversed(index))+(0,)]=value
+    return native_grid_volume(grid,array)

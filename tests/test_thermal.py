@@ -1,0 +1,33 @@
+import unittest
+from math import pi
+from scipy.integrate import quad
+from scipy.constants import Stefan_Boltzmann
+from dustphysics.coupling import UniformGrid, BulkOptics
+from dustphysics.thermal import planck_wavelength, thermal_sources
+
+
+class ThermalSourceTests(unittest.TestCase):
+    def test_blackbody_integral_against_stefan_boltzmann(self):
+        # Integrate in micrometres only for well-conditioned quadrature;
+        # the integrand converts the per-metre spectral radiance to per-µm.
+        for t in (250.,300.,450.):
+            flux,error=quad(lambda u: pi*1e-6*planck_wavelength(u*1e-6,t),
+                            1e-4,1e5,epsabs=1e-5,points=[1,5,10,20,50,100,1000])
+            self.assertAlmostEqual(flux/(Stefan_Boltzmann*t**4),1.,places=7)
+
+    def test_absorption_not_extinction(self):
+        grid=UniformGrid((0,0,0),(1,1,1),(2,1,1))
+        w=10e-6
+        cells={(0,0,0):[BulkOptics(w,5,2,3)],(1,0,0):[BulkOptics(w,5,0,5)]}
+        result=thermal_sources(grid,cells,{(0,0,0):300.,(1,0,0):300.})
+        self.assertEqual(result[(0,0,0)][w],2*planck_wavelength(w,300.))
+        self.assertEqual(result[(1,0,0)][w],0.)
+        with self.assertRaisesRegex(ValueError,"match"):
+            thermal_sources(grid,cells,{(0,0,0):300.})
+
+    def test_wien_limit_and_invalid_inputs(self):
+        self.assertEqual(planck_wavelength(1e-9,300.),0.)
+        self.assertGreater(planck_wavelength(10e-6,350.),planck_wavelength(10e-6,300.))
+        for w,t in ((0.,300.),(1e-5,0.),(1e-5,float("nan"))):
+            with self.assertRaises(ValueError):
+                planck_wavelength(w,t)
