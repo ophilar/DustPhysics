@@ -63,6 +63,46 @@ theorem positive_population_step (n loss gain : ℝ)
     (h : loss ≤ n) (hg : 0 ≤ gain) : 0 ≤ n-loss+gain := by
   linarith
 
+/-- Two equal-amplitude coherent contributions: Cartesian complex representation.
+The bound does not depend on a choice of trigonometric parametrization. -/
+theorem coherent_pair_bound (c s : ℝ) (h : c^2+s^2=1) :
+    0 ≤ (1+c)^2+s^2 ∧ (1+c)^2+s^2 ≤ 4 := by
+  have hc : c ≤ 1 := by nlinarith [sq_nonneg s]
+  constructor
+  · positivity
+  · nlinarith
+
+/-- The conditional cross-section blend preserves normalization when each
+component is normalized. Abstract scalar identity used by the phase tree. -/
+theorem blend_normalization (a b : ℝ) (ha : 0 ≤ a) (hb : 0 ≤ b)
+    (h : 0 < a+b) : a/(a+b)+b/(a+b)=1 := by
+  field_simp [ne_of_gt h] <;> ring
+
+/-- Convex phase compression preserves any affine angular moment. -/
+theorem blend_moment (w p q a b : ℝ) :
+    (1-w)*(a*p)+w*(a*q)+b = a*((1-w)*p+w*q)+b := by ring
+
+/-- Local error is controlled by the scattering-weighted component errors. -/
+theorem blend_error_bound (w x y ex ey : ℝ)
+    (hw : 0 ≤ w) (hw1 : w ≤ 1)
+    (hx : |x| ≤ ex) (hy : |y| ≤ ey) :
+    |(1-w)*x+w*y| ≤ (1-w)*ex+w*ey := by
+  have hw0 : 0 ≤ 1-w := sub_nonneg.mpr hw1
+  calc
+    |(1-w)*x+w*y| ≤ |(1-w)*x|+|w*y| := abs_add_le _ _
+    _ = (1-w)*|x|+w*|y| := by rw [abs_mul, abs_mul, abs_of_nonneg hw0, abs_of_nonneg hw]
+    _ ≤ (1-w)*ex+w*ey :=
+      add_le_add (mul_le_mul_of_nonneg_left hx hw0) (mul_le_mul_of_nonneg_left hy hw)
+
+/-- Weighted optical coefficients retain the single-particle energy identity. -/
+theorem aggregate_optical_balance {ι : Type*} [Fintype ι]
+    (w e a s : ι → ℝ) (h : ∀ i, e i = a i+s i) :
+    (∑ i : ι, w i*e i) = (∑ i : ι, w i*a i)+(∑ i : ι, w i*s i) := by
+  rw [← Finset.sum_add_distrib]
+  apply Finset.sum_congr rfl
+  intro i _
+  rw [h i, mul_add]
+
 end DustProofObligations
 #print axioms DustProofObligations.pivot_weights_nonnegative
 #print axioms DustProofObligations.pivot_count
@@ -74,3 +114,9 @@ end DustProofObligations
 #print axioms DustProofObligations.aggregate_count
 #print axioms DustProofObligations.aggregate_mass
 #print axioms DustProofObligations.positive_population_step
+
+#print axioms DustProofObligations.coherent_pair_bound
+#print axioms DustProofObligations.blend_normalization
+#print axioms DustProofObligations.blend_moment
+#print axioms DustProofObligations.blend_error_bound
+#print axioms DustProofObligations.aggregate_optical_balance
