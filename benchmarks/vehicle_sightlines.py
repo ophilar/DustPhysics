@@ -8,7 +8,7 @@ import argparse
 from dataclasses import asdict
 from hashlib import sha256
 import json
-from math import fsum, pi
+from math import fsum, pi, isclose
 from pathlib import Path
 
 from benchmarks.foam_pulse_optics import spectrum
@@ -24,6 +24,15 @@ def run(args):
     moving,moving_rhos=read_foam_cloud_with_density(args.snapshot,moving_only=True)
     def mass(ps,ds):
         return fsum(p.multiplicity*pi/6*p.diameter_m**3*rho for p,rho in zip(ps,ds))
+    exported=mass(parcels,rhos)
+    airborne=mass(moving,moving_rhos)
+    audit=json.loads(args.mass_audit.read_text())
+    if not audit["passed"] or audit["scope"]!="vehicle retained-stick inventory, rounded native log counters" or audit["source_sha256"]!=sha256(args.native_log.read_bytes()).hexdigest():
+        raise ValueError("Require passed mass audit for this exact native log")
+    state,= (s for s in audit["states"] if s["time_s"]==args.time_s)
+    for measured,expected in ((airborne,state["suspended_kg"]),(exported,state["suspended_kg"]+state["deposited_kg"]),(exported-airborne,state["deposited_kg"])):
+        if not isclose(measured,expected,rel_tol=1e-4,abs_tol=5e-12):
+            raise ValueError(f"Snapshot inventory disagrees with audited native mass: {measured} vs {expected}")
     cells=spatial_optics(moving,grid,samples)
     rays=[]
     for view in config["views"]:
@@ -38,8 +47,9 @@ def run(args):
             "snapshot_sha256":sha256(args.snapshot.read_bytes()).hexdigest(),
             "config":config,"material_provenance":provenance,
             "material":[asdict(s) for s in samples],
-            "exported_mass_kg":mass(parcels,rhos),"airborne_mass_kg":mass(moving,moving_rhos),
-            "mass_audit":"exported inventory only; native mass-history reconciliation required separately",
+            "exported_mass_kg":exported,"airborne_mass_kg":airborne,
+            "deposited_mass_kg":exported-airborne,"time_s":args.time_s,
+            "mass_audit_sha256":sha256(args.mass_audit.read_bytes()).hexdigest(),
             "occupied_cells":len(cells),"views":rays}
     with args.output.open("x") as stream:
         json.dump(report,stream,indent=2,allow_nan=False)
@@ -48,6 +58,7 @@ def run(args):
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
-    for name in ("snapshot","config","shortwave","longwave","output"):
+    for name in ("snapshot","config","shortwave","longwave","output","mass-audit","native-log"):
         p.add_argument("--"+name,type=Path,required=True)
+    p.add_argument("--time-s",type=float,required=True)
     run(p.parse_args())

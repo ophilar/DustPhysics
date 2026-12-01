@@ -42,3 +42,23 @@ class FoamMassHistoryTests(unittest.TestCase):
             parse_history(text)
         states=parse_history(text,allow_inlet_escape=True)
         self.assertAlmostEqual(states[-1].exhausted_kg,.016)
+
+
+    def test_vehicle_retained_deposition_not_double_counted(self):
+        def vehicle(t,total,added,stick,escape):
+            lines=[f"Time = {t}s",f"Current mass in system = {total}",
+                   f"mass introduced = {added/2}",f"mass introduced = {added/2}"]
+            for patch in ("ground","wall","inlet","freestream"):
+                lines.extend([f"Parcel fate (number, mass) : patch {patch}",
+                              f"- escape = 0, {escape if patch=='freestream' else 0}",
+                              f"- stick = 0, {stick if patch=='ground' else 0}"])
+            return "\n".join(lines)
+        raw=vehicle(.1,.009,.01,.002,.001)+"\n"+vehicle(.2,.015,.02,.004,.005)
+        states=parse_history(raw,vehicle_source_count=2)
+        self.assertAlmostEqual(states[-1].suspended_kg,.011)
+        self.assertAlmostEqual(states[-1].deposited_kg,.004)
+        self.assertAlmostEqual(states[-1].exhausted_kg,.005)
+        self.assertTrue(audit_mass_history(states,absolute_kg=1e-12,relative=1e-9)["passed"])
+        for bad in (raw.replace("patch wall","patch unknown"),raw.replace("- stick = 0, 0.004","- stick = 0, 0.016"),raw.replace("patch ground","patch freestream")):
+            with self.assertRaises(ValueError):
+                parse_history(bad,vehicle_source_count=2)
