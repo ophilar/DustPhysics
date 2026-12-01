@@ -10,16 +10,15 @@ set_entry() {
 }
 cloud=constant/cloudProperties
 set_entry "$cloud" constantProperties/rho0 2650
-# Edit both injectors explicitly: foamDictionary expands model inheritance.
+# model2 uses $model1 inheritance; foamDictionary cannot descend into its
+# absent local sizeDistribution. Set the complete native distribution in each.
+distribution='{ type normal; Q 0; min 1e-6; max 20e-6; mu 10e-6; sigma 3e-6; }'
 for model in model1 model2; do
     base=subModels/injectionModels/$model
     set_entry "$cloud" "$base/nParticle" 100
     set_entry "$cloud" "$base/parcelsPerSecond" 20000
     set_entry "$cloud" "$base/duration" 0.02
-    set_entry "$cloud" "$base/sizeDistribution/min" 1e-6
-    set_entry "$cloud" "$base/sizeDistribution/max" 20e-6
-    set_entry "$cloud" "$base/sizeDistribution/mu" 10e-6
-    set_entry "$cloud" "$base/sizeDistribution/sigma" 3e-6
+    set_entry "$cloud" "$base/sizeDistribution" "$distribution"
 done
 # The upstream channel has zero gravity; include the native buoyancy force.
 set_entry constant/g value '(0 -9.81 0)'
