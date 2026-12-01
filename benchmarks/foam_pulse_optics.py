@@ -10,6 +10,7 @@ import hashlib
 import json
 import re
 from dataclasses import asdict
+from decimal import Decimal
 from importlib.metadata import version
 from math import fsum, isclose, pi, prod
 from pathlib import Path
@@ -17,7 +18,7 @@ from pathlib import Path
 from benchmarks.foam_mass_history import parse_history
 from dustphysics.coupling import (MaterialSample, UniformGrid, bulk_optics,
     cell_parcels, read_foam_cloud_with_density, spatial_optics)
-from dustphysics.longwave_data import read_original_tables
+from dustphysics.longwave_data import GRID, read_original_tables
 
 TIMES = (.01, .02, .05, .1)
 VISIBLE_NM = (470, 520, 660)
@@ -65,8 +66,8 @@ def spectrum(shortwave, longwave):
         raise ValueError("Invalid shortwave source grid")
     visible=[MaterialSample(w*1e-9,row["n_sw"],row["k"][waves.index(w)]) for w in VISIBLE_NM]
     provenance, tables=read_original_tables(longwave,max_uncompressed_bytes=100000000)
-    longrows=[tables[SOURCE][round((w-3)/.02)] for w in LWIR_UM]
-    if [row.material.wavelength_m for row in longrows] != [w*1e-6 for w in LWIR_UM]:
+    longrows=[tables[SOURCE][GRID.index(Decimal(w))] for w in LWIR_UM]
+    if [row.material.wavelength_m for row in longrows] != [float(Decimal(w)*Decimal('0.000001')) for w in LWIR_UM]:
         raise ValueError("LWIR nodes not on original grid")
     return (*visible,*(r.material for r in longrows)),{
         "source_name":SOURCE,"shortwave":{"doi":short["doi"],"sha256":hashlib.sha256(short_raw).hexdigest(),
