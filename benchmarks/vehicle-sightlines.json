@@ -1,0 +1,48 @@
+{
+  "scope": "Illustrative diagnostic plane behind the vehicle, x=5 m; not a surface-validated rear target. Cameras at 30 and 50 m from that plane; height 1.5 m. Initial voxel screening, not grid converged.",
+  "grid": {
+    "origin_m": [
+      -10,
+      -5,
+      0
+    ],
+    "spacing_m": [
+      0.5,
+      0.5,
+      0.5
+    ],
+    "shape": [
+      160,
+      20,
+      16
+    ]
+  },
+  "views": [
+    {
+      "name": "30m from diagnostic plane",
+      "camera_m": [
+        35,
+        0,
+        1.5
+      ],
+      "target_m": [
+        5,
+        0,
+        1.5
+      ]
+    },
+    {
+      "name": "50m from diagnostic plane",
+      "camera_m": [
+        55,
+        0,
+        1.5
+      ],
+      "target_m": [
+        5,
+        0,
+        1.5
+      ]
+    }
+  ]
+}

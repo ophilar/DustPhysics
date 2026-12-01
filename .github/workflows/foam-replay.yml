@@ -1,11 +1,15 @@
 name: OpenFOAM artifact optical replay
 on:
   workflow_run:
-    workflows: [OpenFOAM upstream integration]
+    workflows: [OpenFOAM upstream integration, Native vehicle wake simulation]
     types: [completed]
     branches: [main]
   workflow_dispatch:
     inputs:
+      vehicle_run_id:
+        description: Native vehicle dust workflow run ID (optional)
+        required: false
+        type: string
       pulse_run_id:
         description: Successful mineral-pulse integration run ID (optional)
         required: false
@@ -31,7 +35,7 @@ permissions:
   actions: read
 jobs:
   replay:
-    if: github.event_name != 'workflow_run' && !inputs.pulse_run_id
+    if: github.event_name != 'workflow_run' && !inputs.pulse_run_id && !inputs.vehicle_run_id
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -65,7 +69,7 @@ jobs:
             foam-mass-history.json
 
   pulse-optics:
-    if: (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.pulse_run_id != '')
+    if: (github.event_name == 'workflow_run' && github.event.workflow_run.name == 'OpenFOAM upstream integration' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.pulse_run_id != '')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -94,3 +98,56 @@ jobs:
         with:
           name: pulse-optics-evidence
           path: pulse-optics.json
+
+
+  vehicle-optics:
+    if: (github.event_name == 'workflow_run' && github.event.workflow_run.name == 'Native vehicle wake simulation' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.vehicle_run_id != '')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - name: Resolve native vehicle evidence
+        id: source
+        env:
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.vehicle_run_id }}
+        run: |
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          echo "run_id=$RUN_ID" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v8
+        with:
+          name: vehicle-wake-evidence
+          run-id: ${{ steps.source.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: vehicle-artifact
+      - name: Identify available particle replay
+        id: replay
+        run: |
+          if test -f vehicle-artifact/vehicle-wake-evidence-dust/dust-source.json; then
+            echo 'dust=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'dust=false' >> "$GITHUB_OUTPUT"
+            echo '::notice::Carrier-only artifact: no dust replay to analyze.'
+          fi
+      - if: steps.replay.outputs.dust == 'true'
+        run: python -m pip install --upgrade -r requirements-transport.txt
+      - if: steps.replay.outputs.dust == 'true'
+        run: python -m scripts.fetch_lwir_data --output longwave-evidence --max-download-bytes 20000000 --max-uncompressed-bytes 100000000
+      - if: steps.replay.outputs.dust == 'true'
+        name: Audit actual native dust inventory
+        run: |
+          base=vehicle-artifact/vehicle-wake-evidence-dust
+          python -m benchmarks.foam_mass_history --source "$base/log.foamRun" --vehicle-source "$base/dust-source.json" --output vehicle-mass-audit.json --absolute-kg 5e-12 --relative 1e-5
+      - if: steps.replay.outputs.dust == 'true'
+        name: Evaluate the diagnostic sightlines on the last native snapshot
+        run: |
+          python -m benchmarks.vehicle_sightlines --artifact vehicle-artifact/vehicle-wake-evidence-dust --config benchmarks/vehicle-sightlines.json --shortwave reference/data/di-biagio-2019-table4.json --longwave longwave-evidence/source.zip --mass-audit vehicle-mass-audit.json --output vehicle-sightlines.json
+      - if: always() && steps.replay.outputs.dust == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: vehicle-optical-replay-evidence
+          path: |
+            vehicle-mass-audit.json
+            vehicle-sightlines.json
