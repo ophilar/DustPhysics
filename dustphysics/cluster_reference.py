@@ -6,7 +6,7 @@ A rotational average is exact for this reference, not for coupled Maxwell
 scattering. Positions are microscopic sphere centers, never CFD parcels.
 """
 from math import isfinite,pi
-from .scattering import mie_cross_sections
+from .scattering import SphereCase,mie_cross_sections
 
 def _validated_geometry(radii_m, centers_m, max_pairs):
     import numpy as np
@@ -28,8 +28,16 @@ def _validated_geometry(radii_m, centers_m, max_pairs):
         raise ValueError("Require non-overlapping spheres with finite separations")
     return centers,distances
 
+def sphere_cases(constituent, count):
+    """Resolve one homogeneous case or one explicit case per microscopic center."""
+    cases=(constituent,)*count if isinstance(constituent,SphereCase) else tuple(constituent)
+    if len(cases)!=count or not cases or len({c.wavelength_m for c in cases})!=1:
+        raise ValueError("Require one sphere case per center at a common host wavelength")
+    return cases
+
 def _geometry(constituent, centers_m, max_pairs):
-    return _validated_geometry([constituent.radius_m]*len(centers_m),centers_m,max_pairs)
+    cases=sphere_cases(constituent,len(centers_m))
+    return _validated_geometry([c.radius_m for c in cases],centers_m,max_pairs)
 
 def _cosine(cosine):
     import numpy as np
@@ -106,8 +114,10 @@ def integrated_cluster_reference(constituent, centers_m, *, max_pairs,
             or not isfinite(relative_tolerance) or not 0<relative_tolerance<1):
         raise ValueError("Require explicit quadrature refinement limits and tolerance")
     centers,_=_geometry(constituent,centers_m,max_pairs)
-    cross,_=mie_cross_sections(constituent)
-    exact=len(centers)*cross[2]
+    cases=sphere_cases(constituent,len(centers))
+    from math import fsum
+    cross={c:mie_cross_sections(c)[0][2] for c in dict.fromkeys(cases)}
+    exact=fsum(cross[c] for c in cases)
     if not isfinite(exact) or exact<=0:
         raise ValueError("Positive finite scattering required")
     prior=None
@@ -117,7 +127,7 @@ def integrated_cluster_reference(constituent, centers_m, *, max_pairs,
         z,w=np.polynomial.legendre.leggauss(order)
         phi=np.arange(2*order)*pi/order
         mu,az=np.meshgrid(z,phi,indexing="ij")
-        inc,coh=cluster_reference(constituent,centers,mu.ravel(),az.ravel(),
+        inc,coh=polydisperse_reference(cases,centers,mu.ravel(),az.ravel(),
                                    max_pairs=max_pairs)
         integrate=lambda values:float(2*pi*np.sum(w*values.reshape(mu.shape).mean(axis=1)))
         incoherent,coherent=integrate(inc),integrate(coh)

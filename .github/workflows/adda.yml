@@ -13,6 +13,7 @@ on:
       - 'dustphysics/cluster_reference.py'
       - 'dustphysics/dda_cluster.py'
       - 'benchmarks/dda_cluster.py'
+      - 'benchmarks/dda_mixed.py'
       - 'benchmarks/dda_ensemble.py'
       - 'benchmarks/cluster_reference.py'
       - 'benchmarks/sphere.py'

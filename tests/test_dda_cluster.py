@@ -15,3 +15,16 @@ class VoxelGeometryTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"Bounding lattice budget"):
                 write_cluster_geometry(Path(tmp)/"too-large",case,[(0,0,0),(2.5e-7,0,0)],1.25e-8,
                                        max_voxels=10000,max_box_voxels=10)
+
+    def test_mixed_material_geometry(self):
+        a=SphereCase(8e-8,5.5e-7,1.5,.01)
+        b=SphereCase(1e-7,5.5e-7,1.7,.04)
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"mixed.dat"
+            result=write_cluster_geometry(path,[a,b],[(0,0,0),(2.5e-7,0,0)],8e-9,
+                                  max_voxels=40000,max_box_voxels=100000)
+            lines=path.read_text().splitlines()
+            self.assertEqual(lines[0],"Nmat=2")
+            self.assertEqual({line.split()[-1] for line in lines[1:]},{"1","2"})
+            self.assertEqual(sum(m["voxels"] for m in result["materials"]),result["voxels"])
+            self.assertLess(max(m["volume_relative_error"] for m in result["materials"]),.03)

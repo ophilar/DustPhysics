@@ -9,7 +9,7 @@ from dustphysics.dda_cluster import write_cluster_geometry,solve_cluster
 
 def benchmark(executable,source,output,angular_input, *, experiment_index=-1,
               replicate_index=0, incident_axis=2, resolutions=(8,12,16),
-              max_box_voxels=3000000):
+              max_box_voxels=3000000, constituent_cases=None):
     angular_input=Path(angular_input).resolve()
     source=Path(source)
     data=json.loads(source.read_text())
@@ -18,11 +18,16 @@ def benchmark(executable,source,output,angular_input, *, experiment_index=-1,
         raise ValueError("Require explicit incident axis and increasing resolutions")
     row=data["experiments"][experiment_index]
     centers=np.asarray(row["replicates"][replicate_index]["centers_m"])
+    cases=(case,)*len(centers) if constituent_cases is None else tuple(constituent_cases)
+    if not cases or len(cases)>len(centers):
+        raise ValueError("Require a nonempty explicit subset of sphere cases")
+    centers=centers[:len(cases)]
+    materials=tuple(dict.fromkeys((c.n,c.k) for c in cases))
     # Cyclic axis permutations preserve handedness and all pair distances.
     centers=np.roll(centers,2-incident_axis,axis=1).tolist()
     output=Path(output)
     output.mkdir(parents=True,exist_ok=False)
-    quadrature=integrated_cluster_reference(case,centers,
+    quadrature=integrated_cluster_reference(cases,centers,
           max_pairs=len(centers)*(len(centers)-1)//2,
           initial_order=24,max_order=192,relative_tolerance=1e-5)
     reference=quadrature["coherent_uncoupled_scattering_m2"]
@@ -31,19 +36,21 @@ def benchmark(executable,source,output,angular_input, *, experiment_index=-1,
             "incident_axis_original":incident_axis,"resolutions":list(resolutions),
             "source_sha256":hashlib.sha256(source.read_bytes()).hexdigest(),
             "angular_input_sha256":hashlib.sha256(angular_input.read_bytes()).hexdigest(),
-            "case":asdict(case),"centers_m":centers,"solid_fraction":row["solid_fraction"],
+            "case":asdict(case),"constituent_cases":[asdict(c) for c in cases],
+            "centers_m":centers,"solid_fraction":row["solid_fraction"] if constituent_cases is None else None,
+            "source_solid_fraction":row["solid_fraction"],
             **quadrature,
             "attempts":[],"accepted":False}
     prior=None
     prior_polarizations=None
     for resolution in resolutions:
-        spacing=2*case.radius_m/resolution
+        spacing=2*min(c.radius_m for c in cases)/resolution
         path=output/f"geometry-{resolution}.dat"
-        geometry=write_cluster_geometry(path,case,centers,spacing,
+        geometry=write_cluster_geometry(path,cases,centers,spacing,
                                        max_voxels=100000,max_box_voxels=max_box_voxels)
-        cross,polarizations=solve_cluster(case,path,spacing,executable,
+        cross,polarizations=solve_cluster(cases[0],path,spacing,executable,
              output/f"run-{resolution}",timeout_seconds=600,angular_input=angular_input,
-             return_polarizations=True)
+             return_polarizations=True,materials=materials)
         ext,absorption,sca=cross
         polarization_errors={name:abs(e-a-s)/e for name,(e,a,s) in polarizations.items()}
         current=np.array([ext,absorption,sca])
@@ -66,6 +73,7 @@ def benchmark(executable,source,output,angular_input, *, experiment_index=-1,
         (output/"comparison.json").write_text(json.dumps(report,indent=2,allow_nan=False))
     final=report["attempts"][-1]
     report["accepted"]=(final["geometry"]["volume_relative_error"]<=.03
+        and max(m["volume_relative_error"] for m in final["geometry"]["materials"])<=.03
         and final["energy_balance_relative"]<=.01
         and max(final["polarization_energy_balance_relative"].values())<=.01
         and max(final["successive_relative_errors"])<=.05
