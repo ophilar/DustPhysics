@@ -63,13 +63,23 @@ def read_foam_cloud(path):
     """Read legacy OpenFOAM parcels; require explicit diameter, multiplicity and velocity."""
     return _parcels_from_fields(*_read_foam_fields(path, _PARCEL_FIELDS))
 
-def read_foam_cloud_with_density(path):
-    """Read parcels and the aligned density field (kg/m³) for mass audits."""
-    cloud, fields = _read_foam_fields(path, (*_PARCEL_FIELDS, ("rho", 1)))
+def read_foam_cloud_with_density(path, *, moving_only=False):
+    """Read aligned density; optionally require native active flags for airborne optics."""
+    specs = (*_PARCEL_FIELDS, ("rho", 1))
+    if moving_only:
+        specs += (("active", 1),)
+    cloud, fields = _read_foam_fields(path, specs)
     densities = tuple(fields["rho"].GetTuple1(i) for i in range(cloud.GetNumberOfPoints()))
     if not all(isfinite(rho) and rho > 0 for rho in densities):
         raise ValueError("Invalid parcel density")
-    return _parcels_from_fields(cloud, fields), densities
+    parcels = _parcels_from_fields(cloud, fields)
+    if moving_only:
+        flags = tuple(fields["active"].GetTuple1(i) for i in range(cloud.GetNumberOfPoints()))
+        if any(flag not in (0, 1) for flag in flags):
+            raise ValueError("Invalid native active flag")
+        pairs = [(p,rho) for p,rho,flag in zip(parcels,densities,flags) if flag == 1]
+        return tuple(p for p,_ in pairs), tuple(rho for _,rho in pairs)
+    return parcels, densities
 
 @dataclass(frozen=True)
 class MaterialSample:
