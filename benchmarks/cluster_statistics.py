@@ -48,3 +48,109 @@ def rotational_ensemble_moments(case, configurations_m, cosine, *, max_pairs):
     if (not np.all(np.isfinite(diffuse)) or np.any(diffuse < -allowance)):
         raise ArithmeticError("Finite-ensemble intensity violates variance nonnegativity")
     return incoherent,total,mean_field,np.maximum(diffuse,0)
+
+
+def finite_size_experiment(case, *, counts, fractions, seeds, replicates,
+                           max_attempts, max_total_pairs, coarse_points,
+                           quadrature_tolerance):
+    """Bounded sensitivity screen, with independent seed batches and two grids.
+
+    The existing hard-wall sequential-rejection sampler also reports a
+    legacy total-scattering integral; retain it as a cross-check. The
+    estimands for each seed are separate finite-ensemble moments, not
+    independent particle samples or a converged bulk closure.
+    """
+    from time import perf_counter
+    from dataclasses import asdict
+    from importlib.metadata import version
+    from benchmarks.cluster_reference import experiment
+    from dustphysics.scattering import mie_cross_sections
+
+    counts,fractions,seeds=tuple(counts),tuple(fractions),tuple(seeds)
+    if (not counts or not fractions or len(seeds)<2 or len(set(seeds))!=len(seeds)
+            or any(type(n) is not int or n<2 for n in counts)
+            or type(replicates) is not int or replicates<2
+            or type(coarse_points) is not int or coarse_points<3
+            or coarse_points%2!=1 or not 0<quadrature_tolerance<1):
+        raise ValueError("Invalid finite-size experiment configuration")
+    # Budget all geometry pairs, including the existing sampler's reference
+    # and the two nested-grid evaluations. Each evaluation uses one distance
+    # vector per configuration, not a dense angle-by-pair array.
+    pair_cost=3*len(seeds)*len(fractions)*replicates*sum(n*(n-1)//2 for n in counts)
+    if type(max_total_pairs) is not int or pair_cost>max_total_pairs:
+        raise ValueError("Total experiment pair budget exceeded")
+    exact_single=mie_cross_sections(case)[0][2]
+    if not np.isfinite(exact_single) or exact_single<=0:
+        raise ValueError("Positive finite isolated scattering required")
+    started=perf_counter()
+    results=[]
+    for fraction in fractions:
+        for count in counts:
+            batches=[]
+            for seed in seeds:
+                raw=experiment(case,count,fraction,seed,replicates,max_attempts)
+                # All cubes are centered at the same physical rotation origin.
+                centers=np.array([row["centers_m"] for row in raw["replicates"]])
+                centers-=raw["side_m"]/2
+                rows=[]
+                for points in (coarse_points,2*coarse_points-1):
+                    mu=np.linspace(-1,1,points)
+                    values=rotational_ensemble_moments(case,centers,mu,
+                        max_pairs=replicates*count*(count-1)//2)
+                    ratios=[float(2*pi*np.trapezoid(v,mu)/(count*exact_single)) for v in values]
+                    rows.append(dict(zip(("incoherent","total","mean_field","diffuse"),ratios),
+                                     angular_points=points))
+                errors={k:abs(rows[1][k]-rows[0][k]) for k in ("incoherent","total","mean_field","diffuse")}
+                # All errors are in units of the summed isolated cross section,
+                # not relative to a possibly vanishing diffuse or coherent part.
+                if max(*errors.values(),abs(rows[1]["incoherent"]-1))>quadrature_tolerance:
+                    raise ArithmeticError(f"Angular quadrature budget exceeded: {errors}")
+                if coarse_points==1025:
+                    legacy_error=abs(rows[0]["total"]/rows[0]["incoherent"]-raw["mean_scattering_ratio"])
+                    if legacy_error>1e-11:
+                        raise ArithmeticError(f"Legacy total scattering mismatch: {legacy_error}")
+                else:
+                    legacy_error=None
+                batches.append({"seed":seed,"source":raw,"angular_history":rows,
+                                "successive_absolute_errors":errors,
+                                "legacy_ratio_absolute_error":legacy_error})
+            keys=("total","mean_field","diffuse")
+            fine=[b["angular_history"][-1] for b in batches]
+            results.append({"count":count,"solid_fraction":fraction,"batches":batches,
+                            "batch_mean":{k:float(np.mean([v[k] for v in fine])) for k in keys},
+                            "batch_range":{k:float(np.ptp([v[k] for v in fine])) for k in keys}})
+    return {"scope":"finite-window uncoupled Mie, sequential hard-wall sampling; not a bulk closure",
+            "case":asdict(case),"configuration":{"counts":counts,"fractions":fractions,
+             "seeds":seeds,"replicates":replicates,"max_attempts":max_attempts,
+             "max_total_pairs":max_total_pairs,"coarse_points":coarse_points,
+             "quadrature_tolerance":quadrature_tolerance},
+            "pair_budget_charged":pair_cost,
+            "packages":{name:version(name) for name in ("numpy","scipy","miepython")},
+            "elapsed_seconds":perf_counter()-started,"results":results}
+
+
+def main():
+    import argparse
+    import hashlib
+    import json
+    from pathlib import Path
+    from dustphysics.scattering import SphereCase
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output",type=Path,required=True)
+    args=parser.parse_args()
+    # Predeclared pilot, not a claimed representative mineral-dust sample.
+    report=finite_size_experiment(SphereCase(1e-7,5.5e-7,1.5,.01),
+        counts=(16,32,64),fractions=(.01,.05),seeds=(42,43),replicates=4,
+        max_attempts=100000,max_total_pairs=130000,coarse_points=1025,
+        quadrature_tolerance=.002)
+    root=Path(__file__).resolve().parents[1]
+    sources=("benchmarks/cluster_statistics.py","benchmarks/cluster_reference.py",
+             "dustphysics/cluster_reference.py","dustphysics/scattering.py")
+    report["source_sha256"]={name:hashlib.sha256((root/name).read_bytes()).hexdigest() for name in sources}
+    with args.output.open("x") as stream:
+        json.dump(report,stream,indent=2,allow_nan=False)
+    print(json.dumps([{k:v for k,v in row.items() if k!="batches"} for row in report["results"]],indent=2))
+
+
+if __name__=="__main__":
+    main()

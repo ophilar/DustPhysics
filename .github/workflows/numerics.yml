@@ -38,3 +38,9 @@ jobs:
         with:
           name: cloud-scale-evidence
           path: cloud-scale-evidence.json
+      - run: python -m benchmarks.cluster_statistics --output cluster-statistics-evidence.json
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: cluster-statistics-evidence
+          path: cluster-statistics-evidence.json
