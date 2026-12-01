@@ -53,3 +53,19 @@ class ClusterStatisticsTests(unittest.TestCase):
         invalid[1,1]=invalid[1,0]
         with self.assertRaisesRegex(ValueError,"non-overlapping"):
             rotational_ensemble_moments(self.case,invalid,[0.],max_pairs=6)
+
+    def test_finite_size_screen_preserves_independent_batches(self):
+        from benchmarks.cluster_statistics import finite_size_experiment
+        options=dict(counts=(2,),fractions=(.05,),seeds=(1,2),replicates=2,
+                     max_attempts=1000,max_total_pairs=12,coarse_points=129,
+                     quadrature_tolerance=.01)
+        report=finite_size_experiment(self.case,**options)
+        self.assertEqual(report["pair_budget_charged"],12)
+        row=report["results"][0]
+        self.assertEqual([b["seed"] for b in row["batches"]],[1,2])
+        for batch in row["batches"]:
+            fine=batch["angular_history"][-1]
+            self.assertAlmostEqual(fine["total"],fine["mean_field"]+fine["diffuse"],places=11)
+        options["max_total_pairs"]=11
+        with self.assertRaisesRegex(ValueError,"pair budget"):
+            finite_size_experiment(self.case,**options)
