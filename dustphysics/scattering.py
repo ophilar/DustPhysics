@@ -5,7 +5,7 @@ comparison is evidence for this sphere only, not a general DDA error bound.
 """
 from dataclasses import dataclass
 from importlib.metadata import version
-from math import isfinite, pi
+from math import isfinite, pi, ulp
 from pathlib import Path
 import hashlib
 import json
@@ -40,7 +40,17 @@ def mie_properties(case):
     import miepython
     qext, qsca, _, g = miepython.efficiencies_mx(complex(case.n, -case.k),
                                                2*pi*case.radius_m/case.wavelength_m)
-    return Efficiencies(float(qext), float(qext-qsca), float(qsca)), float(g)
+    qext,qsca=float(qext),float(qsca)
+    if not all(isfinite(v) and v>=0 for v in (qext,qsca)):
+        raise ValueError("Invalid native Mie efficiencies")
+    # Absorption is a subtraction of two upstream binary64 results.
+    # At zero/near-zero loss, allow only a bounded representational
+    # correction; reject larger passive-energy violations.
+    if qext<qsca:
+        if qsca-qext>8*ulp(max(qext,qsca)):
+            raise ArithmeticError("Native Mie extinction smaller than scattering beyond roundoff")
+        qext=qsca
+    return Efficiencies(qext,qext-qsca,qsca),float(g)
 
 def mie_cross_sections(case):
     """Extinction, absorption, scattering (m²), and asymmetry from one Mie call."""

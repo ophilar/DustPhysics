@@ -6,6 +6,9 @@ on:
     paths:
       - '.gitmodules'
       - 'vendor/adda'
+      - 'vendor/refractiveindex.info-database'
+      - 'dustphysics/material_data.py'
+      - 'benchmarks/material_data.py'
       - 'requirements.txt'
       - 'dustphysics/scattering.py'
       - 'dustphysics/dda_geometry.py'

@@ -7,6 +7,24 @@ from dustphysics.scattering import SphereCase
 from dustphysics.cluster_reference import integrated_cluster_reference
 from dustphysics.dda_cluster import write_cluster_geometry,solve_cluster
 
+def cross_section_grid_errors(current,prior,*,absorption_floor_fraction):
+    """Relative errors, with an explicit extinction-scaled absorption floor.
+
+    For absorption, denominator=max(|Cabs|, floor*Cext). Extinction and
+    scattering retain their relative criterion. The floor is a numerical
+    comparison scale, not an assumed physical absorption.
+    """
+    from math import isfinite
+    current=np.asarray(current,dtype=float)
+    prior=np.asarray(prior,dtype=float)
+    if (current.shape!=(3,) or prior.shape!=(3,) or not np.all(np.isfinite(current))
+        or not np.all(np.isfinite(prior)) or current[0]<=0 or current[2]<=0
+        or not isfinite(absorption_floor_fraction) or absorption_floor_fraction<=0):
+        raise ValueError("Invalid cross-section comparison")
+    scale=np.abs(current)
+    scale[1]=max(scale[1],absorption_floor_fraction*current[0])
+    return (np.abs(current-prior)/scale).tolist()
+
 def benchmark(executable,source,output,angular_input, *, experiment_index=-1,
               replicate_index=0, incident_axis=2, resolutions=(8,12,16),
               max_box_voxels=3000000, constituent_cases=None):
@@ -41,6 +59,12 @@ def benchmark(executable,source,output,angular_input, *, experiment_index=-1,
             "source_solid_fraction":row["solid_fraction"],
             **quadrature,
             "attempts":[],"accepted":False}
+    # Fixed declared numerical policy; a 5% grid gate at this floor
+    # corresponds to absolute absorption variation <= 1e-8 Cext.
+    absorption_floor_fraction=2e-7
+    absorption_roundoff_fraction=1e-8
+    report["absorption_floor_fraction"]=absorption_floor_fraction
+    report["absorption_roundoff_fraction"]=absorption_roundoff_fraction
     prior=None
     prior_polarizations=None
     for resolution in resolutions:
@@ -50,7 +74,8 @@ def benchmark(executable,source,output,angular_input, *, experiment_index=-1,
                                        max_voxels=100000,max_box_voxels=max_box_voxels)
         cross,polarizations=solve_cluster(cases[0],path,spacing,executable,
              output/f"run-{resolution}",timeout_seconds=600,angular_input=angular_input,
-             return_polarizations=True,materials=materials)
+             return_polarizations=True,materials=materials,
+             absorption_roundoff_fraction=absorption_roundoff_fraction)
         ext,absorption,sca=cross
         polarization_errors={name:abs(e-a-s)/e for name,(e,a,s) in polarizations.items()}
         current=np.array([ext,absorption,sca])
@@ -62,11 +87,14 @@ def benchmark(executable,source,output,angular_input, *, experiment_index=-1,
                   "polarization_energy_balance_relative":polarization_errors,
                   "relative_to_coherent":sca/reference-1}
         if prior is not None:
-            evidence["successive_relative_errors"]=(np.abs(current-prior)/current).tolist()
+            evidence["successive_relative_errors"]=cross_section_grid_errors(
+                current,prior,absorption_floor_fraction=absorption_floor_fraction)
             evidence["polarization_successive_relative_errors"]={
-                name:(np.abs(np.asarray(values)-np.asarray(prior_polarizations[name]))/
-                      np.maximum(np.asarray(values),np.finfo(float).tiny)).tolist()
+                name:cross_section_grid_errors(values,prior_polarizations[name],
+                                     absorption_floor_fraction=absorption_floor_fraction)
                 for name,values in polarizations.items()}
+        if all(c.k==0 for c in cases):
+            evidence["lossless_absorption_residual"]=max(abs(a)/e for e,a,s in polarizations.values())
         prior=current
         prior_polarizations=polarizations
         report["attempts"].append(evidence)
@@ -77,7 +105,9 @@ def benchmark(executable,source,output,angular_input, *, experiment_index=-1,
         and final["energy_balance_relative"]<=.01
         and max(final["polarization_energy_balance_relative"].values())<=.01
         and max(final["successive_relative_errors"])<=.05
-        and max(max(v) for v in final["polarization_successive_relative_errors"].values())<=.05)
+        and max(max(v) for v in final["polarization_successive_relative_errors"].values())<=.05
+        and ("lossless_absorption_residual" not in final or
+             final["lossless_absorption_residual"]<=absorption_roundoff_fraction))
     (output/"comparison.json").write_text(json.dumps(report,indent=2,allow_nan=False))
     print(json.dumps({"accepted":report["accepted"],"final":final},indent=2))
     return report

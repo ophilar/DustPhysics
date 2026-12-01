@@ -43,8 +43,11 @@ if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--database",required=True)
     p.add_argument("--output",required=True)
-    p.add_argument("--wavelengths",nargs="+",type=float,required=True)
+    group=p.add_mutually_exclusive_group(required=True)
+    group.add_argument("--wavelengths",nargs="+",type=float)
+    group.add_argument("--wavelengths-from",type=Path)
     a=p.parse_args()
-    if len(set(a.wavelengths))!=len(a.wavelengths):
+    wavelengths=a.wavelengths if a.wavelengths is not None else [row["wavelength_m"] for row in json.loads(a.wavelengths_from.read_text())]
+    if not wavelengths or len(set(wavelengths))!=len(wavelengths):
         raise ValueError("Distinct wavelength samples required")
-    run(a.database,a.output,a.wavelengths)
+    run(a.database,a.output,wavelengths)

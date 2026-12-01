@@ -65,7 +65,9 @@ def write_cluster_geometry(path, constituent, centers_m, spacing_m, *, max_voxel
             "voxel_volume_m3":actual,"intended_volume_m3":intended,
             "volume_relative_error":abs(actual/intended-1),"materials":by_material}
 
-def solve_cluster(constituent,geometry_path,spacing_m,executable,directory,*,timeout_seconds,angular_input,return_polarizations=False,materials=None):
+def solve_cluster(constituent,geometry_path,spacing_m,executable,directory,*,timeout_seconds,angular_input,return_polarizations=False,materials=None,absorption_roundoff_fraction=0.0):
+    if not isfinite(absorption_roundoff_fraction) or not 0<=absorption_roundoff_fraction<1:
+        raise ValueError("Invalid absorption roundoff budget")
     angular_input=angular_input.resolve()
     if not angular_input.is_file():
         raise FileNotFoundError(angular_input)
@@ -76,6 +78,8 @@ def solve_cluster(constituent,geometry_path,spacing_m,executable,directory,*,tim
     x=read_adda_cross_sections(result/"CrossSec-X")
     y=read_adda_cross_sections(result/"CrossSec-Y")
     cross=tuple((a+b)/2 for a,b in zip(x,y))
-    if not all(isfinite(v) and v>=0 for v in (*x,*y,*cross)):
-        raise ValueError("Nonphysical integrated cross sections")
+    for e,a,s in (x,y,cross):
+        if not all(isfinite(v) for v in (e,a,s)) or e<=0 or s<0 or a < -absorption_roundoff_fraction*e:
+            raise ValueError("Native cross sections violate passivity budget")
+    # Preserve signed native absorption in evidence, including roundoff.
     return (cross, {"X":x,"Y":y}) if return_polarizations else cross
