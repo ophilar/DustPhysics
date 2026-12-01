@@ -53,3 +53,45 @@ class InstrumentTests(unittest.TestCase):
                 transmitted_intensity(state,parallel=1.,perpendicular=0.,angle_rad=0.)
         with self.assertRaises(ValueError):
             transmitted_intensity([1.,0.,0.,0.],parallel=1.1,perpendicular=0.,angle_rad=0.)
+
+    def test_ideal_dual_channel_detectability(self):
+        from dustphysics.instrument import ideal_dual_channel_detectability
+        result=ideal_dual_channel_detectability([100.,80.,0.,0.],
+                                              [110.,80.,0.,0.],angle_rad=0.)
+        np.testing.assert_allclose(result["background_channels"],[90.,10.],rtol=2e-6)
+        np.testing.assert_allclose(result["target_present_channels"],[95.,15.],rtol=2e-6)
+        self.assertAlmostEqual(result["intensity_separation_squared"],100/105)
+        self.assertAlmostEqual(result["polarized_separation_squared"],25/92.5+25/12.5,places=5)
+        diagonal=ideal_dual_channel_detectability([100.,80.,0.,0.],
+                                                [110.,80.,0.,0.],angle_rad=pi/4)
+        self.assertAlmostEqual(diagonal["polarized_separation_squared"],100/105,places=5)
+        different=ideal_dual_channel_detectability([100.,0.,0.,0.],
+                                                  [100.,40.,0.,0.],angle_rad=0.)
+        self.assertEqual(different["intensity_separation_squared"],0.)
+        self.assertGreater(different["polarized_separation_squared"],0.)
+        zero=ideal_dual_channel_detectability([0.,0.,0.,0.],[0.,0.,0.,0.],angle_rad=0.)
+        self.assertEqual(zero["polarized_separation_squared"],0.)
+
+    def test_single_scattered_dust_acquisition_screen(self):
+        from dustphysics.instrument import ideal_dual_channel_detectability
+        from dustphysics.coupling import Parcel, MaterialSample
+        from dustphysics.polarization import mueller_mixture
+        # Synthetic population. Normalize each angle to 100 background photons,
+        # add 10 unpolarized target photons; isolate polarization from intensity.
+        parcels=[Parcel((0.,0.,0.),(0.,0.,0.),1e-6,30.),
+                 Parcel((0.,0.,0.),(0.,0.,0.),5e-6,20.)]
+        mu=np.linspace(-1.,1.,181)
+        for sample in (MaterialSample(520e-9,1.5,.01),MaterialSample(10e-6,1.7,.1)):
+            m=mueller_mixture(parcels,sample,mu,time_convention="+")
+            states=m.phase_matrix_sr_inv[:,0,:].T
+            off=100*states/states[:,0,None]
+            on=off+np.array([10.,0.,0.,0.])
+            result=ideal_dual_channel_detectability(off,on,angle_rad=0.)
+            gain=np.sqrt(result["polarized_separation_squared"]/
+                         result["intensity_separation_squared"])
+            self.assertTrue(np.all(np.isfinite(gain)))
+            self.assertTrue(np.all(gain>=1-2e-6))
+            peak=int(np.argmax(gain))
+            print(f"Illustrative single-scatter acquisition: wavelength_m={sample.wavelength_m:g}, "
+                  f"peak_gain={gain[peak]:.8f}, angle_deg={np.degrees(np.arccos(mu[peak])):.4f}, "
+                  f"linear_polarization={abs(off[peak,1])/off[peak,0]:.8f}",flush=True)

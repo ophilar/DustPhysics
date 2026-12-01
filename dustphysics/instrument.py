@@ -43,3 +43,36 @@ def transmitted_intensity(stokes, *, parallel, perpendicular, angle_rad):
     if not np.all(np.isfinite(result)) or np.any(result < -budget) or np.any(result-intensity>budget):
         raise ArithmeticError("Native analyzer violates passive intensity bounds")
     return np.clip(result,0,intensity)
+
+
+def ideal_dual_channel_detectability(background, target_present, *, angle_rad):
+    """Equal-exposure ideal intensity vs polarization-resolved acquisition.
+
+    Inputs are expected incident photon counts in a shared sensor Stokes
+    basis, after propagation and common throughput. Complementary channels
+    partition the same photons. Independent Poisson counts only; no detector
+    noise, filter emission or propagation model is inferred. Squared mean
+    separation with pooled Poisson variance is a proxy, not detection probability.
+    """
+    from math import pi
+    off, on = (np.asarray(s, dtype=np.float64)
+               for s in (background, target_present))
+    if off.shape != on.shape:
+        raise ValueError("Require matching background and target-present shapes")
+    channels = tuple(np.stack([
+        transmitted_intensity(s, parallel=1., perpendicular=0., angle_rad=angle_rad),
+        transmitted_intensity(s, parallel=1., perpendicular=0., angle_rad=angle_rad + pi/2)
+    ], axis=-1) for s in (off, on))
+
+    def separation(a, b):
+        variance = a/2 + b/2
+        standardized = np.divide(b-a, np.sqrt(variance),
+                                 out=np.zeros_like(variance), where=variance>0)
+        return standardized**2
+
+    return {
+        "background_channels": channels[0],
+        "target_present_channels": channels[1],
+        "intensity_separation_squared": separation(off[...,0], on[...,0]),
+        "polarized_separation_squared": np.sum(separation(*channels), axis=-1),
+    }
