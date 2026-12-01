@@ -3,24 +3,44 @@
 # This is the clean-air carrier-flow prerequisite, not a dust source model.
 set -eo pipefail
 cd "$(dirname "$0")/.."
-if (( $# != 3 )) || [[ "$2" != prepare && "$2" != run ]] || [[ ! "$3" =~ ^[1-9][0-9]*$ ]] || (( $3 < 2 )); then
-    echo 'Usage: bash scripts/run_vehicle_wake.sh <new-case-directory> <prepare|run> <cores>=2 or greater' >&2
+if (( $# != 4 )) || [[ "$2" != prepare && "$2" != run ]] || [[ ! "$3" =~ ^[1-9][0-9]*$ ]] || (( $3 < 2 )); then
+    echo 'Usage: bash scripts/run_vehicle_wake.sh <new-case-directory> <prepare|run> <cores>=2 or greater <source|packaged>' >&2
     exit 2
 fi
 destination=$1
 mode=$2
 cores=$3
+backend=$4
 root=$PWD
-source scripts/openfoam_environment.sh
-load_openfoam
+case "$backend" in
+    source)
+        source scripts/openfoam_environment.sh
+        load_openfoam
+        ;;
+    packaged)
+        # Official Foundation dev package, not an unrelated OpenCFD fork.
+        test -f /opt/openfoam-dev/etc/bashrc
+        set +e
+        source /opt/openfoam-dev/etc/bashrc
+        set -e
+        test "$WM_PROJECT_DIR" = /opt/openfoam-dev
+        test -n "$FOAM_APPBIN"
+        ;;
+    *) echo "Unknown explicit backend: $backend" >&2; exit 2 ;;
+esac
 for binary in foamDictionary blockMesh decomposePar snappyHexMesh checkMesh foamRun reconstructPar; do
     [[ -x "$FOAM_APPBIN/$binary" ]] || { echo "Missing native binary: $binary" >&2; exit 1; }
 done
 mkdir "$destination"
 case_dir=$(realpath "$destination")
 cp -a "$WM_PROJECT_DIR/tutorials/incompressibleFluid/drivaerFastback/." "$case_dir/"
-git -C "$WM_PROJECT_DIR" rev-parse HEAD > "$case_dir/openfoam-commit.txt"
-git -C "$root/vendor/ThirdParty-dev" rev-parse HEAD > "$case_dir/thirdparty-commit.txt"
+if [[ "$backend" == source ]]; then
+    git -C "$WM_PROJECT_DIR" rev-parse HEAD > "$case_dir/openfoam-commit.txt"
+    git -C "$root/vendor/ThirdParty-dev" rev-parse HEAD > "$case_dir/thirdparty-commit.txt"
+else
+    dpkg-query -W openfoam-dev > "$case_dir/openfoam-package.txt"
+fi
+printf '%s\n' "$backend" > "$case_dir/backend.txt"
 cd "$case_dir"
 # Upstream stores these three dictionaries as .orig.
 for name in controlDict decomposeParDict snappyHexMeshDict; do
