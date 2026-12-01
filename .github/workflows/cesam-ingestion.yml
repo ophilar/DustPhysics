@@ -1,0 +1,38 @@
+name: CESAM measured-data ingestion
+on:
+  workflow_dispatch:
+    inputs:
+      acquisition_run_id:
+        description: Verified acquisition run
+        default: '46647888311'
+        type: string
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/ingest_cesam_measurements.py'
+      - 'tests/test_cesam_ingestion.py'
+      - '.github/workflows/cesam-ingestion.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - uses: actions/download-artifact@v8
+        with:
+          name: cesam-measurement-evidence
+          run-id: ${{ inputs.acquisition_run_id || '46647888311' }}
+          github-token: ${{ github.token }}
+          path: cesam-measurements
+      - run: python -m unittest discover -s tests -p test_cesam_ingestion.py
+      - run: python -m scripts.ingest_cesam_measurements --source cesam-measurements --output cesam-observations.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cesam-observation-evidence
+          path: cesam-observations.json
