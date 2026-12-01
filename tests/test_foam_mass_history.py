@@ -34,3 +34,11 @@ class FoamMassHistoryTests(unittest.TestCase):
     def test_counter_reset(self):
         with self.assertRaisesRegex(ValueError,"decreased"):
             parse_history(report(.1,.01,.01,0)+"\n"+report(.2,.005,.005,0))
+
+    def test_explicit_pulse_inlet_escape(self):
+        text=self.text.replace("patch lowerInlet\n      - escape = 0, 0",
+                               "patch lowerInlet\n      - escape = 0, 0.001")
+        with self.assertRaisesRegex(ValueError,"non-outlet"):
+            parse_history(text)
+        states=parse_history(text,allow_inlet_escape=True)
+        self.assertAlmostEqual(states[-1].exhausted_kg,.016)
