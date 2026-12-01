@@ -9,14 +9,34 @@ from dataclasses import asdict
 from hashlib import sha256
 import json
 from math import fsum, pi, isclose
+from decimal import Decimal
 from pathlib import Path
 
-from benchmarks.foam_pulse_optics import spectrum
+from benchmarks.foam_pulse_optics import spectrum, snapshot_paths
 from dustphysics.coupling import UniformGrid, read_foam_cloud_with_density, spatial_optics
 from dustphysics.transport import direct_spectral_sightline
 
 
+def resolve_snapshot(args):
+    if args.artifact is not None:
+        if args.snapshot is not None or args.time_s is not None or args.native_log is not None:
+            raise ValueError("Artifact and explicit snapshot inputs are mutually exclusive")
+        source=json.loads((args.artifact/"dust-source.json").read_text())
+        end=Decimal(str(source["end_time_s"]))
+        step=Decimal(str(source["write_interval_s"]))
+        if step<=0 or end<=0 or end%step:
+            raise ValueError("Replay end must lie on the native write grid")
+        times=[float(step*i) for i in range(1,int(end/step)+1)]
+        paths=snapshot_paths(args.artifact,times)
+        args.time_s=float(end)
+        args.snapshot=paths[args.time_s]
+        args.native_log=args.artifact/"log.foamRun"
+    elif args.snapshot is None or args.time_s is None or args.native_log is None:
+        raise ValueError("Require artifact or explicit snapshot, time and native log")
+
+
 def run(args):
+    resolve_snapshot(args)
     config=json.loads(args.config.read_text())
     grid=UniformGrid(**config["grid"])
     samples,provenance=spectrum(args.shortwave,args.longwave)
@@ -58,7 +78,10 @@ def run(args):
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
-    for name in ("snapshot","config","shortwave","longwave","output","mass-audit","native-log"):
+    for name in ("config","shortwave","longwave","output","mass-audit"):
         p.add_argument("--"+name,type=Path,required=True)
-    p.add_argument("--time-s",type=float,required=True)
+    p.add_argument("--artifact",type=Path)
+    p.add_argument("--snapshot",type=Path)
+    p.add_argument("--native-log",type=Path)
+    p.add_argument("--time-s",type=float)
     run(p.parse_args())
