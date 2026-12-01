@@ -81,6 +81,6 @@ Install [elan](https://github.com/leanprover/elan) using its official instructio
 
 The runner always resolves current upstream Mathlib and its required Lean toolchain; these must be compatible. No fixed release is mandated. It records resolved commits, toolchain, manifest, source hashes, compiler output and axiom reports in evidence/ for replay. The original six scalar identities passed kernel and axiom checks. The expanded suite also checks the quadratic bias bound, finite aggregation of count/mass preservation, and sufficient positivity for explicit updates; consult the latest workflow for evidence. Historical reference checks are not general mathematical or physical validation.
 
-All fifteen previous obligations passed Lean kernel and transitive axiom checks. Nine new macroscopic population and direct-transmission obligations are pending verification. See [consolidated evidence and restart](docs/engine-ownership.md#2026-12-01-consolidated-verification-and-restart).
+All fifteen previous obligations passed Lean kernel and transitive axiom checks. Nine additional macroscopic population and direct-transmission obligations passed ([24 total](https://github.com/ophilar/DustPhysics/actions/runs/46616325375)). See [consolidated evidence and restart](docs/engine-ownership.md#2026-12-01-consolidated-verification-and-restart).
 
 See [engine ownership](docs/engine-ownership.md) for native coupled-cluster evidence, empirical numerical budgets and physical limitations. Sensor models remain downstream.
