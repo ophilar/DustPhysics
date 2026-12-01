@@ -8,7 +8,8 @@ from dustphysics.scattering import SphereCase
 from dustphysics.cluster_reference import cluster_reference
 from dustphysics.dda_cluster import write_cluster_geometry,solve_cluster
 
-def benchmark(executable,source,output):
+def benchmark(executable,source,output,angular_input):
+    angular_input=Path(angular_input).resolve()
     source=Path(source)
     data=json.loads(source.read_text())
     case=SphereCase(**data["case"])
@@ -26,6 +27,7 @@ def benchmark(executable,source,output):
     reference=integrate(coh)
     report={"scope":"fixed orientation; single synthetic 16-sphere realization; not calibrated dust",
             "source_sha256":hashlib.sha256(source.read_bytes()).hexdigest(),
+            "angular_input_sha256":hashlib.sha256(angular_input.read_bytes()).hexdigest(),
             "case":asdict(case),"centers_m":centers,"solid_fraction":row["solid_fraction"],
             "incoherent_scattering_m2":integrate(inc),"coherent_uncoupled_scattering_m2":reference,
             "attempts":[],"accepted":False}
@@ -36,7 +38,7 @@ def benchmark(executable,source,output):
         geometry=write_cluster_geometry(path,case,centers,spacing,
                                        max_voxels=100000,max_box_voxels=3000000)
         ext,absorption,sca=solve_cluster(case,path,spacing,executable,
-                                       output/f"run-{resolution}",timeout_seconds=600)
+                                       output/f"run-{resolution}",timeout_seconds=600,angular_input=angular_input)
         current=np.array([ext,absorption,sca])
         evidence={"resolution":resolution,"geometry":geometry,
                   "geometry_sha256":hashlib.sha256(path.read_bytes()).hexdigest(),
@@ -58,7 +60,7 @@ def benchmark(executable,source,output):
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
-    for name in ("adda","source","output"):
+    for name in ("adda","source","output","angular-input"):
         p.add_argument("--"+name,required=True)
     a=p.parse_args()
-    raise SystemExit(0 if benchmark(a.adda,a.source,a.output)["accepted"] else 1)
+    raise SystemExit(0 if benchmark(a.adda,a.source,a.output,a.angular_input)["accepted"] else 1)
