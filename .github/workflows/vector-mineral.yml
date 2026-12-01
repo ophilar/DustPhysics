@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'benchmarks/vector_mineral.py'
+      - 'scripts/fetch_solar_spectrum.py'
       - '.github/workflows/vector-mineral.yml'
 permissions:
   contents: read
@@ -34,9 +35,21 @@ jobs:
           cmake --build "$RUNNER_TEMP/rtsos-build" --target rtsos_rao_dg -j "$(nproc)"
       - name: Acquire original published optical data
         run: python -m scripts.fetch_lwir_data --output longwave-evidence --max-download-bytes 20000000 --max-uncompressed-bytes 100000000
+      - name: Acquire original solar reference for native LWIR solver
+        if: matrix.band == 'lwir'
+        run: python -m scripts.fetch_solar_spectrum --output solar-evidence
       - name: Simulate mineral aerosol with polarized acquisition
         run: |
-          python -m benchmarks.vector_mineral --shortwave reference/data/di-biagio-2019-table4.json --longwave longwave-evidence/source.zip --executable "$RUNNER_TEMP/rtsos-build/src/rtsos_rao_dg" --output mineral-evidence --band ${{ matrix.band }} --tau ${{ matrix.tau }} --timeout-s 420
+          solar_args=()
+          if [[ '${{ matrix.band }}' == lwir ]]; then
+            solar_args=(--solar-spectrum solar-evidence/tsis1_hsrs_binned_fs.csv)
+          fi
+          python -m benchmarks.vector_mineral --shortwave reference/data/di-biagio-2019-table4.json --longwave longwave-evidence/source.zip --executable "$RUNNER_TEMP/rtsos-build/src/rtsos_rao_dg" --output mineral-evidence --band ${{ matrix.band }} --tau ${{ matrix.tau }} --timeout-s 420 "${solar_args[@]}"
+      - if: failure()
+        run: |
+          if test -d mineral-evidence; then
+            find mineral-evidence -name solver.log -print -exec tail -n 80 {} \;
+          fi
       - if: always()
         uses: actions/upload-artifact@v7
         with:
@@ -45,3 +58,4 @@ jobs:
             rtsos-revision.txt
             longwave-evidence/source.json
             mineral-evidence/
+            solar-evidence/source.json

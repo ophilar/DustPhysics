@@ -63,8 +63,12 @@ def export_matrix(path, parcels, sample):
 
 
 def native_case(directory, executable, phase_path, tau, albedo, wavelength_um,
-                temperature, resolution, timeout):
+                temperature, resolution, timeout, solar_spectrum=None):
     directory.mkdir()
+    if wavelength_um > 3.0:
+        if solar_spectrum is None or solar_spectrum.name != "tsis1_hsrs_binned_fs.csv" or not solar_spectrum.is_file():
+            raise ValueError("Require original native TSIS-1 spectrum for LWIR")
+        (directory/"auxiliary_directory").write_text(str(solar_spectrum.resolve().parent)+"\n")
     # Explicitly preserve the validated black boundary and illumination geometry.
     # Detector 1/2 are at opposite slab boundaries. Native sun zenith is 120
     # degrees measured in propagation coordinates (60 degrees from nadir).
@@ -126,11 +130,15 @@ def run(args):
             "temperature_convention":"0 K is an explicit emission-off comparator; warm dust is illustrative 293.15 K",
             "thresholds":{"relative_intensity_difference":.03,"absolute_dolp_difference":.02,
                           "absolute_fixed_rejection_difference":.01},"cases":[]}
+    if args.band=="lwir":
+        if args.solar_spectrum is None:
+            raise ValueError("LWIR requires explicit solar spectrum")
+        report["solar_spectrum_sha256"]=sha256(args.solar_spectrum.read_bytes()).hexdigest()
     by_temperature={}
     for temperature in temperatures:
         levels=[native_case(output/f"T{temperature:g}-level{i}",args.executable.resolve(),phase,
                             args.tau,metadata["single_scattering_albedo"],sample.wavelength_m*1e6,
-                            temperature,res,args.timeout_s)
+                            temperature,res,args.timeout_s,args.solar_spectrum)
                 for i,res in enumerate(((40,120,160,40),(80,180,200,60)))]
         if levels[0].keys()!=levels[1].keys():
             raise ValueError("Different native direction grids")
@@ -175,6 +183,7 @@ if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for name in ("shortwave","longwave","executable","output"):
         p.add_argument("--"+name,type=Path,required=True)
+    p.add_argument("--solar-spectrum",type=Path)
     p.add_argument("--band",choices=("visible","lwir"),required=True)
     p.add_argument("--tau",type=float,required=True)
     p.add_argument("--timeout-s",type=float,required=True)
