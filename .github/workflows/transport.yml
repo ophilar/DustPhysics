@@ -6,6 +6,8 @@ on:
     paths:
       - 'dustphysics/transport.py'
       - 'dustphysics/thermal.py'
+      - 'dustphysics/instrument.py'
+      - 'dustphysics/polarization.py'
       - 'dustphysics/phase.py'
       - 'dustphysics/spatial_phase.py'
       - 'dustphysics/scattering.py'
@@ -13,6 +15,7 @@ on:
       - 'requirements-transport.txt'
       - 'integration/test_transport.py'
       - 'integration/test_thermal_volume.py'
+      - 'integration/test_instrument.py'
       - 'integration/test_spatial_phase.py'
       - '.github/workflows/transport.yml'
 permissions:
