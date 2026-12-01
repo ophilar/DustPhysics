@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Prepare or run the existing native DrivAer vehicle wake case.
+# This is the clean-air carrier-flow prerequisite, not a dust source model.
+set -eo pipefail
+cd "$(dirname "$0")/.."
+if (( $# != 3 )) || [[ "$2" != prepare && "$2" != run ]] || [[ ! "$3" =~ ^[1-9][0-9]*$ ]] || (( $3 < 2 )); then
+    echo 'Usage: bash scripts/run_vehicle_wake.sh <new-case-directory> <prepare|run> <cores>=2 or greater' >&2
+    exit 2
+fi
+destination=$1
+mode=$2
+cores=$3
+root=$PWD
+source scripts/openfoam_environment.sh
+load_openfoam
+for binary in foamDictionary blockMesh decomposePar snappyHexMesh checkMesh foamRun reconstructPar; do
+    [[ -x "$FOAM_APPBIN/$binary" ]] || { echo "Missing native binary: $binary" >&2; exit 1; }
+done
+mkdir "$destination"
+case_dir=$(realpath "$destination")
+cp -a "$WM_PROJECT_DIR/tutorials/incompressibleFluid/drivaerFastback/." "$case_dir/"
+git -C "$WM_PROJECT_DIR" rev-parse HEAD > "$case_dir/openfoam-commit.txt"
+git -C "$root/vendor/ThirdParty-dev" rev-parse HEAD > "$case_dir/thirdparty-commit.txt"
+cd "$case_dir"
+# Upstream stores these three dictionaries as .orig.
+for name in controlDict decomposeParDict snappyHexMeshDict; do
+    cp "system/$name.orig" "system/$name"
+done
+# Vehicle-fixed native x axis follows the wake downstream. Extend the
+# original [-10,30] m domain to [-10,70] m at the original 1 m base spacing.
+# Extend the existing downstream refinement box without inventing a new mesh.
+# 70 m gives downstream margin beyond a 50 m rear-target standoff.
+foamDictionary -entry xMax -set 70 system/blockMeshDict
+foamDictionary -entry xCells -set 80 system/blockMeshDict
+foamDictionary -entry geometry/downstream/max -set '(65 1.5 1.8)' system/snappyHexMeshDict
+foamDictionary -entry numberOfSubdomains -set "$cores" system/decomposeParDict
+# Retain the native moving-ground/rotating-wheel boundary and 16 m/s inlet.
+# Mesh size S is an initial screening level, not a convergence claim.
+if [[ "$mode" == prepare ]]; then
+    exit 0
+fi
+./Allrun -m S -c "$cores" 2>&1 | tee log.vehicleWake
+reconstructPar -latestTime 2>&1 | tee log.reconstructPar
