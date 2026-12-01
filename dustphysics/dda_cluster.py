@@ -43,10 +43,13 @@ def write_cluster_geometry(path, constituent, centers_m, spacing_m, *, max_voxel
             "voxel_volume_m3":actual,"intended_volume_m3":intended,
             "volume_relative_error":abs(actual/intended-1)}
 
-def solve_cluster(constituent,geometry_path,spacing_m,executable,directory,*,timeout_seconds):
+def solve_cluster(constituent,geometry_path,spacing_m,executable,directory,*,timeout_seconds,angular_input):
+    angular_input=angular_input.resolve()
+    if not angular_input.is_file():
+        raise FileNotFoundError(angular_input)
     result=run_adda(constituent,None,8,executable,directory,timeout_seconds,
                     shape=("read",str(geometry_path.resolve())),dipole_spacing_m=spacing_m,
-                    options=("-sym","no","-Csca","-scat_matr","none"))
+                    options=("-sym","no","-Csca","-alldir_inp",str(angular_input),"-scat_matr","none"))
     # Arbitrary geometry requires both orthogonal incident polarizations.
     x=read_adda_cross_sections(result/"CrossSec-X")
     y=read_adda_cross_sections(result/"CrossSec-Y")
