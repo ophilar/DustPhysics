@@ -106,16 +106,30 @@ def bulk_optics(parcels, volume_m3, spectrum):
     return _bulk_optics(parcels, volume_m3, spectrum, mie_sphere)
 
 def _bulk_optics(parcels, volume_m3, spectrum, solve):
+    return _bulk_from_counts(diameter_counts(parcels),volume_m3,spectrum,solve)
+
+def bulk_optics_from_counts(counts,volume_m3,spectrum):
+    """Exact diameter populations with real-valued statistical multiplicities.
+
+    No particle positions are constructed. Same independent-sphere closure
+    used by the parcel adapter; fractional counts are population expectations.
+    """
+    return _bulk_from_counts(counts,volume_m3,spectrum,mie_sphere)
+
+def _bulk_from_counts(counts,volume_m3,spectrum,solve):
     if not isfinite(volume_m3) or volume_m3 <= 0:
         raise ValueError("Representative volume must be finite and positive")
     spectrum = tuple(spectrum)
     if not spectrum or len({s.wavelength_m for s in spectrum}) != len(spectrum):
         raise ValueError("Provide distinct, explicit spectral samples")
-    counts = diameter_counts(parcels)
+    if any(not isfinite(d) or d<=0 or not isfinite(n) or n<0 for d,n in counts.items()):
+        raise ValueError("Invalid diameter population")
     result = []
     for sample in spectrum:
         terms = []
         for diameter, number in counts.items():
+            if number==0:
+                continue
             radius = diameter/2
             eff = solve(SphereCase(radius, sample.wavelength_m, sample.n, sample.k))
             area_density = number*pi*radius**2/volume_m3
