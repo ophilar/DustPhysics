@@ -1,11 +1,10 @@
 """Compare one exact finite cluster with native coupled Maxwell scattering."""
 import argparse,json,hashlib
 from pathlib import Path
-from math import pi
 from dataclasses import asdict
 import numpy as np
 from dustphysics.scattering import SphereCase
-from dustphysics.cluster_reference import cluster_reference
+from dustphysics.cluster_reference import integrated_cluster_reference
 from dustphysics.dda_cluster import write_cluster_geometry,solve_cluster
 
 def benchmark(executable,source,output,angular_input, *, experiment_index=-1,
@@ -23,22 +22,20 @@ def benchmark(executable,source,output,angular_input, *, experiment_index=-1,
     centers=np.roll(centers,2-incident_axis,axis=1).tolist()
     output=Path(output)
     output.mkdir(parents=True,exist_ok=False)
-    z,w=np.polynomial.legendre.leggauss(48)
-    phi=np.arange(96)*2*pi/96
-    mu,az=np.meshgrid(z,phi,indexing="ij")
-    inc,coh=cluster_reference(case,centers,mu.ravel(),az.ravel(),
-                             max_pairs=len(centers)*(len(centers)-1)//2)
-    integrate=lambda v:float(2*pi*np.sum(w*v.reshape(mu.shape).mean(axis=1)))
-    reference=integrate(coh)
+    quadrature=integrated_cluster_reference(case,centers,
+          max_pairs=len(centers)*(len(centers)-1)//2,
+          initial_order=24,max_order=192,relative_tolerance=1e-5)
+    reference=quadrature["coherent_uncoupled_scattering_m2"]
     report={"scope":"fixed orientation; synthetic finite cluster; not calibrated dust",
             "experiment_index":experiment_index,"replicate_index":replicate_index,
             "incident_axis_original":incident_axis,"resolutions":list(resolutions),
             "source_sha256":hashlib.sha256(source.read_bytes()).hexdigest(),
             "angular_input_sha256":hashlib.sha256(angular_input.read_bytes()).hexdigest(),
             "case":asdict(case),"centers_m":centers,"solid_fraction":row["solid_fraction"],
-            "incoherent_scattering_m2":integrate(inc),"coherent_uncoupled_scattering_m2":reference,
+            **quadrature,
             "attempts":[],"accepted":False}
     prior=None
+    prior_polarizations=None
     for resolution in resolutions:
         spacing=2*case.radius_m/resolution
         path=output/f"geometry-{resolution}.dat"
@@ -59,14 +56,20 @@ def benchmark(executable,source,output,angular_input, *, experiment_index=-1,
                   "relative_to_coherent":sca/reference-1}
         if prior is not None:
             evidence["successive_relative_errors"]=(np.abs(current-prior)/current).tolist()
+            evidence["polarization_successive_relative_errors"]={
+                name:(np.abs(np.asarray(values)-np.asarray(prior_polarizations[name]))/
+                      np.maximum(np.asarray(values),np.finfo(float).tiny)).tolist()
+                for name,values in polarizations.items()}
         prior=current
+        prior_polarizations=polarizations
         report["attempts"].append(evidence)
         (output/"comparison.json").write_text(json.dumps(report,indent=2,allow_nan=False))
     final=report["attempts"][-1]
     report["accepted"]=(final["geometry"]["volume_relative_error"]<=.03
         and final["energy_balance_relative"]<=.01
         and max(final["polarization_energy_balance_relative"].values())<=.01
-        and max(final["successive_relative_errors"])<=.05)
+        and max(final["successive_relative_errors"])<=.05
+        and max(max(v) for v in final["polarization_successive_relative_errors"].values())<=.05)
     (output/"comparison.json").write_text(json.dumps(report,indent=2,allow_nan=False))
     print(json.dumps({"accepted":report["accepted"],"final":final},indent=2))
     return report
