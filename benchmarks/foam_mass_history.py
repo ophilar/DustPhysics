@@ -23,7 +23,7 @@ FATE = re.compile(r"^\s*- (escape|stick)\s*=\s*\d+,\s*("+NUMBER+r")\s*$")
 PATCHES = {"walls", "lowerInlet", "upperInlet", "outlet"}
 
 
-def parse_history(text):
+def parse_history(text, *, allow_inlet_escape=False):
     """Require complete per-step reports and reject unsupported loss channels."""
     time = None
     record = None
@@ -41,14 +41,15 @@ def parse_history(text):
             raise ValueError("Incomplete or unsupported native cloud counters")
         if any(v["stick"]!=0 for v in fates.values()):
             raise ValueError("Nonzero stuck inventory requires verified fate semantics")
-        if any(v["escape"]!=0 for name,v in fates.items() if name!="outlet"):
+        exhaust_patches = ("lowerInlet","upperInlet","outlet") if allow_inlet_escape else ("outlet",)
+        if any(v["escape"]!=0 for name,v in fates.items() if name not in exhaust_patches):
             raise ValueError("Unexpected non-outlet escape in reference case")
-        counters = (*introduced, fates["outlet"]["escape"])
+        counters = (*introduced, *(fates[name]["escape"] for name in exhaust_patches))
         if previous is not None and any(a<b for a,b in zip(counters,previous)):
             raise ValueError("Native cumulative counter decreased")
         if states and time<=states[-1].time_s:
             raise ValueError("Native time is not strictly increasing")
-        states.append(MassState(time,suspended,fsum(introduced),0.,counters[-1],0.))
+        states.append(MassState(time,suspended,fsum(introduced),0.,fsum(counters[2:]),0.))
         previous = counters
         record = None
 
@@ -98,11 +99,13 @@ def main():
     p.add_argument("--output",type=Path,required=True)
     p.add_argument("--absolute-kg",type=float,required=True)
     p.add_argument("--relative",type=float,required=True)
+    p.add_argument("--allow-inlet-escape",action="store_true")
     a=p.parse_args()
     raw=a.source.read_bytes()
-    states=parse_history(raw.decode())
+    states=parse_history(raw.decode(), allow_inlet_escape=a.allow_inlet_escape)
     report=audit_mass_history(states,absolute_kg=a.absolute_kg,relative=a.relative)
-    report.update(scope="unchanged upstream injectionChannel, rounded native log counters",
+    report.update(scope=("mineral-pulse injectionChannel, rounded native log counters" if a.allow_inlet_escape
+                         else "unchanged upstream injectionChannel, rounded native log counters"),
                   source_sha256=hashlib.sha256(raw).hexdigest(),
                   absolute_kg=a.absolute_kg,relative=a.relative,
                   states=[asdict(s) for s in states])

@@ -7,6 +7,7 @@ on:
       - '.github/workflows/openfoam.yml'
       - 'scripts/build_openfoam.sh'
       - 'scripts/run_openfoam_case.sh'
+      - 'scripts/configure_mineral_pulse.sh'
       - 'scripts/openfoam_environment.sh'
 permissions:
   contents: read
@@ -25,6 +26,10 @@ jobs:
         run: scripts/build_openfoam.sh "$(nproc)" 2>&1 | tee openfoam-build.log
       - name: Run unchanged upstream transport case
         run: scripts/run_openfoam_case.sh openfoam-evidence
+      - name: Run prescribed mineral dust pulse
+        run: scripts/run_openfoam_case.sh mineral-pulse-evidence mineral-pulse
+      - name: Audit mineral pulse mass history
+        run: python3 -m benchmarks.foam_mass_history --source mineral-pulse-evidence/log.foamRun --output mineral-pulse-mass.json --absolute-kg 5e-12 --relative 1e-5 --allow-inlet-escape
       - if: always()
         uses: actions/upload-artifact@v7
         with:
@@ -34,3 +39,11 @@ jobs:
             openfoam-evidence/*commit.txt
             openfoam-evidence/log.*
             openfoam-evidence/VTK/lagrangian/**
+            mineral-pulse-evidence/*commit.txt
+            mineral-pulse-evidence/log.*
+            mineral-pulse-evidence/constant/cloudProperties
+            mineral-pulse-evidence/constant/g
+            mineral-pulse-evidence/constant/physicalProperties
+            mineral-pulse-evidence/system/controlDict
+            mineral-pulse-evidence/VTK/lagrangian/**
+            mineral-pulse-mass.json
