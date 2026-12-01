@@ -79,3 +79,49 @@ def rotational_average(constituent, centers_m, cosine, *, max_pairs):
         raise ArithmeticError("Unphysical rotationally averaged structure factor")
     single=_single(constituent,mu)
     return n*single,np.clip(factors,0,n*n)*single
+
+
+def integrated_cluster_reference(constituent, centers_m, *, max_pairs,
+                                 initial_order, max_order, relative_tolerance):
+    """Refine Gauss-Legendre/polar and periodic azimuth quadrature together.
+
+    Successive agreement is an empirical diagnostic, not a rigorous bound.
+    The incoherent integral has an independent exact Mie cross-section
+    reference, so its quadrature error must also meet the budget.
+    """
+    import numpy as np
+    if (type(initial_order) is not int or type(max_order) is not int
+            or initial_order<2 or max_order<2*initial_order
+            or not isfinite(relative_tolerance) or not 0<relative_tolerance<1):
+        raise ValueError("Require explicit quadrature refinement limits and tolerance")
+    centers,_=_geometry(constituent,centers_m,max_pairs)
+    cross,_=mie_cross_sections(constituent)
+    exact=len(centers)*cross[2]
+    if not isfinite(exact) or exact<=0:
+        raise ValueError("Positive finite scattering required")
+    prior=None
+    history=[]
+    order=initial_order
+    while order<=max_order:
+        z,w=np.polynomial.legendre.leggauss(order)
+        phi=np.arange(2*order)*pi/order
+        mu,az=np.meshgrid(z,phi,indexing="ij")
+        inc,coh=cluster_reference(constituent,centers,mu.ravel(),az.ravel(),
+                                   max_pairs=max_pairs)
+        integrate=lambda values:float(2*pi*np.sum(w*values.reshape(mu.shape).mean(axis=1)))
+        incoherent,coherent=integrate(inc),integrate(coh)
+        if not all(isfinite(v) and v>0 for v in (incoherent,coherent)):
+            raise ArithmeticError("Invalid integrated scattering")
+        inc_error=abs(incoherent/exact-1)
+        successive=None if prior is None else abs(coherent-prior)/coherent
+        history.append({"polar_order":order,"azimuth_count":2*order,
+                        "incoherent_relative_error":inc_error,
+                        "coherent_successive_relative_error":successive})
+        if successive is not None and max(inc_error,successive)<=relative_tolerance:
+            return {"incoherent_scattering_m2":exact,
+                    "coherent_uncoupled_scattering_m2":coherent,
+                    "quadrature_tolerance":relative_tolerance,
+                    "quadrature_history":history}
+        prior=coherent
+        order*=2
+    raise ArithmeticError(f"Cluster angular quadrature failed tolerance: {history}")

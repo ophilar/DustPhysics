@@ -1,7 +1,7 @@
 import unittest
 import numpy as np
 from dustphysics.scattering import SphereCase
-from dustphysics.cluster_reference import cluster_reference,rotational_average
+from dustphysics.cluster_reference import cluster_reference,rotational_average,integrated_cluster_reference
 
 class ClusterReferenceTests(unittest.TestCase):
     def setUp(self):
@@ -41,3 +41,25 @@ class ClusterReferenceTests(unittest.TestCase):
             rotational_average(self.sphere,self.centers,[0.],max_pairs=5)
         with self.assertRaisesRegex(ValueError,"non-overlapping"):
             rotational_average(self.sphere,[[0,0,0],[1e-7,0,0]],[0.],max_pairs=1)
+
+    def test_integrated_single_sphere_exact_cross_section(self):
+        from dustphysics.scattering import mie_cross_sections
+        cross,_=mie_cross_sections(self.sphere)
+        result=integrated_cluster_reference(self.sphere,[[0,0,0]],max_pairs=0,
+                         initial_order=8,max_order=64,relative_tolerance=1e-8)
+        self.assertAlmostEqual(result["incoherent_scattering_m2"]/cross[2],1,places=12)
+        self.assertAlmostEqual(result["coherent_uncoupled_scattering_m2"]/cross[2],1,places=8)
+        self.assertGreaterEqual(len(result["quadrature_history"]),2)
+
+    def test_integrated_cluster_rotation_about_incidence(self):
+        rotation=np.array([[0,-1,0],[1,0,0],[0,0,1]])
+        options=dict(max_pairs=6,initial_order=12,max_order=96,relative_tolerance=1e-7)
+        a=integrated_cluster_reference(self.sphere,self.centers,**options)
+        b=integrated_cluster_reference(self.sphere,self.centers@rotation.T,**options)
+        self.assertAlmostEqual(a["coherent_uncoupled_scattering_m2"]/
+                               b["coherent_uncoupled_scattering_m2"],1,places=7)
+
+    def test_exhausted_angular_budget_fails(self):
+        with self.assertRaisesRegex(ArithmeticError,"failed tolerance"):
+            integrated_cluster_reference(self.sphere,self.centers,max_pairs=6,
+                 initial_order=2,max_order=4,relative_tolerance=1e-12)

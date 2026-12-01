@@ -5,7 +5,6 @@ The sample size is a pilot, not a statistically converged population estimate.
 """
 import argparse,json
 from pathlib import Path
-from math import fsum
 from statistics import mean,stdev
 from .dda_cluster import benchmark
 
@@ -28,7 +27,9 @@ def run(executable,source,output,angular_input):
           "native_to_coherent":1+final["relative_to_coherent"],
           "coherent_to_incoherent":result["coherent_uncoupled_scattering_m2"]/result["incoherent_scattering_m2"],
           "max_polarization_energy_residual":max(final["polarization_energy_balance_relative"].values()),
-          "max_grid_difference":max(final["successive_relative_errors"])})
+          "max_grid_difference":max(final["successive_relative_errors"]),
+          "max_polarization_grid_difference":max(max(v) for v in final["polarization_successive_relative_errors"].values()),
+          "reference_quadrature_error":result["quadrature_history"][-1]["coherent_successive_relative_error"]})
         (output/"ensemble.json").write_text(json.dumps(report,indent=2,allow_nan=False))
     report["summaries"]=[]
     for experiment in (1,2):
