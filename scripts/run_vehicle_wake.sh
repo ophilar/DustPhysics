@@ -3,8 +3,8 @@
 # This is the clean-air carrier-flow prerequisite, not a dust source model.
 set -eo pipefail
 cd "$(dirname "$0")/.."
-if (( $# != 4 )) || [[ "$2" != prepare && "$2" != run ]] || [[ ! "$3" =~ ^[1-9][0-9]*$ ]] || (( $3 < 2 )); then
-    echo 'Usage: bash scripts/run_vehicle_wake.sh <new-case-directory> <prepare|run> <cores>=2 or greater <source|packaged>' >&2
+if (( $# < 4 || $# > 5 )) || [[ "$2" != prepare && "$2" != run ]] || [[ ! "$3" =~ ^[1-9][0-9]*$ ]] || (( $3 < 2 )); then
+    echo 'Usage: bash scripts/run_vehicle_wake.sh <new-case-directory> <prepare|run> <cores>=2 or greater <source|packaged> [prescribed-dust-source.json]' >&2
     exit 2
 fi
 destination=$1
@@ -12,6 +12,11 @@ mode=$2
 cores=$3
 backend=$4
 root=$PWD
+source_config=
+if (( $# == 5 )); then
+    [[ "$mode" == run ]]
+    source_config=$(realpath -e "$5")
+fi
 case "$backend" in
     source)
         source scripts/openfoam_environment.sh
@@ -28,7 +33,7 @@ case "$backend" in
         ;;
     *) echo "Unknown explicit backend: $backend" >&2; exit 2 ;;
 esac
-for binary in foamDictionary blockMesh decomposePar snappyHexMesh checkMesh foamRun reconstructPar; do
+for binary in foamDictionary blockMesh decomposePar snappyHexMesh checkMesh foamRun reconstructPar foamListTimes foamToVTK; do
     [[ -x "$FOAM_APPBIN/$binary" ]] || { echo "Missing native binary: $binary" >&2; exit 1; }
 done
 mkdir "$destination"
@@ -61,3 +66,30 @@ if [[ "$mode" == prepare ]]; then
 fi
 ./Allrun -m S -c "$cores" 2>&1 | tee log.vehicleWake
 reconstructPar -latestTime 2>&1 | tee log.reconstructPar
+
+# Preserve the exact reconstructed native carrier time, not a guessed step.
+carrier_time=$(foamListTimes -latestTime)
+[[ "$carrier_time" =~ ^[0-9]+([.][0-9]+)?([eE][+-]?[0-9]+)?$ && -d "$carrier_time" ]]
+printf '%s\n' "$carrier_time" > carrier-time.txt
+if [[ -n "$source_config" ]]; then
+    # Separate disposable replay from the original clean carrier case.
+    # Reuse the reconstructed mesh and exact field time without processors.
+    dust_case="${case_dir}-dust"
+    mkdir "$dust_case"
+    cp -a constant system 0 "$carrier_time" "$dust_case/"
+    if [[ "$backend" == source ]]; then
+        cp openfoam-commit.txt thirdparty-commit.txt "$dust_case/"
+    else
+        cp openfoam-package.txt "$dust_case/"
+    fi
+    cp carrier-time.txt backend.txt "$dust_case/"
+    replay_end=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["end_time_s"])' "$source_config")
+    python3 -c 'import sys; assert float(sys.argv[1]) < float(sys.argv[2]), "Carrier time overlaps replay interval"' "$replay_end" "$carrier_time"
+    cd "$root"
+    python3 -m benchmarks.vehicle_dust --case "$dust_case" --source "$source_config" --carrier-time "$carrier_time" 2>&1 | tee "$dust_case/log.dustConfig"
+    cd "$dust_case"
+    foamRun 2>&1 | tee log.foamRun
+    # Explicit replay time range excludes the frozen carrier's iteration label.
+    foamToVTK -time "0:$replay_end" -ascii -noInternal -fields '(d nParticle U rho active)' 2>&1 | tee log.foamToVTK
+    [[ -n "$(find VTK/lagrangian -type f -name '*.vtk' -print -quit)" ]]
+fi

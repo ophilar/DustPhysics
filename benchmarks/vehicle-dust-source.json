@@ -1,0 +1,78 @@
+{
+  "scope": "Illustrative prescribed source sensitivity, not calibrated wheel entrainment",
+  "end_time_s": 6,
+  "delta_t_s": 0.01,
+  "write_interval_s": 0.5,
+  "air_density_kg_m3": 1.2,
+  "particle_density_kg_m3": 2650,
+  "sources": [
+    {
+      "position_m": [
+        4.5,
+        -0.8,
+        0.15
+      ],
+      "velocity_m_s": [
+        3,
+        0,
+        4
+      ],
+      "start_s": 0,
+      "duration_s": 6,
+      "diameter_m": 0.000001,
+      "mass_flux_kg_s": 0.000011857707509881423,
+      "parcels_per_second": 1000
+    },
+    {
+      "position_m": [
+        4.5,
+        -0.8,
+        0.15
+      ],
+      "velocity_m_s": [
+        3,
+        0,
+        4
+      ],
+      "start_s": 0,
+      "duration_s": 6,
+      "diameter_m": 0.000005,
+      "mass_flux_kg_s": 0.0009881422924901185,
+      "parcels_per_second": 1000
+    },
+    {
+      "position_m": [
+        4.5,
+        0.8,
+        0.15
+      ],
+      "velocity_m_s": [
+        3,
+        0,
+        4
+      ],
+      "start_s": 0,
+      "duration_s": 6,
+      "diameter_m": 0.000001,
+      "mass_flux_kg_s": 0.000011857707509881423,
+      "parcels_per_second": 1000
+    },
+    {
+      "position_m": [
+        4.5,
+        0.8,
+        0.15
+      ],
+      "velocity_m_s": [
+        3,
+        0,
+        4
+      ],
+      "start_s": 0,
+      "duration_s": 6,
+      "diameter_m": 0.000005,
+      "mass_flux_kg_s": 0.0009881422924901185,
+      "parcels_per_second": 1000
+    }
+  ]
+}

@@ -5,24 +5,26 @@ on:
     branches: [main]
     paths:
       - 'scripts/run_vehicle_wake.sh'
+      - 'benchmarks/vehicle_dust.py'
+      - 'benchmarks/vehicle-dust-source.json'
       - '.github/workflows/vehicle-wake.yml'
 permissions:
   contents: read
 jobs:
   wake:
     runs-on: ubuntu-24.04
-    timeout-minutes: 80
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
       - name: Install current signed Foundation OpenFOAM-dev package
         run: |
           curl --fail --show-error --location https://dl.openfoam.org/gpg.key | sudo tee /etc/apt/trusted.gpg.d/openfoam.asc >/dev/null
           echo 'deb http://dl.openfoam.org/ubuntu noble main dev' | sudo tee /etc/apt/sources.list.d/openfoam-dev.list
-          sudo apt-get update
-          sudo apt-get install -y openfoam-dev
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=45 update
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=45 install -y openfoam-dev
           dpkg-query -W openfoam-dev
-      - name: Run extended DrivAer carrier wake
-        run: bash scripts/run_vehicle_wake.sh vehicle-wake-evidence run 2 packaged
+      - name: Run extended DrivAer carrier wake and prescribed dust replay
+        run: bash scripts/run_vehicle_wake.sh vehicle-wake-evidence run 2 packaged benchmarks/vehicle-dust-source.json
       - if: always()
         uses: actions/upload-artifact@v7
         with:
@@ -35,3 +37,15 @@ jobs:
             vehicle-wake-evidence/constant/physicalProperties
             vehicle-wake-evidence/constant/momentumTransport
             vehicle-wake-evidence/postProcessing/
+            vehicle-wake-evidence-dust/*.txt
+            vehicle-wake-evidence-dust/dust-source.json
+            vehicle-wake-evidence-dust/log.*
+            vehicle-wake-evidence-dust/constant/cloudProperties
+            vehicle-wake-evidence-dust/constant/g
+            vehicle-wake-evidence-dust/system/controlDict
+            vehicle-wake-evidence-dust/VTK/lagrangian/**
+            vehicle-wake-evidence/[0-9]*/U*
+            vehicle-wake-evidence/[0-9]*/p*
+            vehicle-wake-evidence/[0-9]*/k*
+            vehicle-wake-evidence/[0-9]*/omega*
+            vehicle-wake-evidence/[0-9]*/nut*
