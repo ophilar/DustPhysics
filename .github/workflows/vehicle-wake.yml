@@ -1,0 +1,37 @@
+name: Native vehicle wake simulation
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/run_vehicle_wake.sh'
+      - '.github/workflows/vehicle-wake.yml'
+permissions:
+  contents: read
+jobs:
+  wake:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install current signed Foundation OpenFOAM-dev package
+        run: |
+          curl --fail --show-error --location https://dl.openfoam.org/gpg.key | sudo tee /etc/apt/trusted.gpg.d/openfoam.asc >/dev/null
+          echo 'deb http://dl.openfoam.org/ubuntu noble main dev' | sudo tee /etc/apt/sources.list.d/openfoam-dev.list
+          sudo apt-get update
+          sudo apt-get install -y openfoam-dev
+          dpkg-query -W openfoam-dev
+      - name: Run extended DrivAer carrier wake
+        run: bash scripts/run_vehicle_wake.sh vehicle-wake-evidence run 2 packaged
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: vehicle-wake-evidence
+          path: |
+            vehicle-wake-evidence/*.txt
+            vehicle-wake-evidence/log.*
+            vehicle-wake-evidence/system/
+            vehicle-wake-evidence/constant/polyMesh/
+            vehicle-wake-evidence/constant/physicalProperties
+            vehicle-wake-evidence/constant/momentumTransport
+            vehicle-wake-evidence/postProcessing/
