@@ -79,3 +79,76 @@ def medium(volume, phase):
     if not isinstance(phase,dict) or "type" not in phase:
         raise ValueError("Provide an explicit Mitsuba phase function")
     return mi.load_dict({"type":"heterogeneous",**mitsuba_volumes(volume),"phase":phase})
+
+
+def sightline_segments(grid, occupied_indices, start_m, end_m):
+    """Native VTK segment/voxel intersections for a finite optical sightline.
+
+    Endpoints must be inside the explicitly modeled domain. Cells are
+    half-open, including when a ray lies along a shared cell boundary.
+    Return (entry parameter, exit parameter, cell index, length in m).
+    This computes geometry only, not scattered radiance.
+    """
+    from math import dist
+    from vtkmodules.vtkCommonCore import reference
+    from vtkmodules.vtkCommonDataModel import vtkBox
+    p, q = tuple(start_m), tuple(end_m)
+    if len(p)!=3 or len(q)!=3 or not all(isfinite(x) for x in (*p,*q)):
+        raise ValueError("Require finite 3D sightline endpoints")
+    length = dist(p,q)
+    if not isfinite(length) or length<=0:
+        raise ValueError("Require positive sightline length")
+    for point in (p,q):
+        if not all(a<=x<=a+n*h for x,a,h,n in zip(point,grid.origin_m,grid.spacing_m,grid.shape)):
+            raise ValueError("Sightline leaves modeled domain")
+    if any(x==y==a+n*h for x,y,a,h,n in zip(p,q,grid.origin_m,grid.spacing_m,grid.shape)):
+        raise ValueError("Sightline lies on excluded upper domain boundary")
+    segments=[]
+    for index in occupied_indices:
+        if len(index)!=3 or not all(type(i) is int and 0<=i<n for i,n in zip(index,grid.shape)):
+            raise ValueError("Invalid occupied cell")
+        bounds=tuple(v for a,h,i in zip(grid.origin_m,grid.spacing_m,index)
+                     for v in (a+i*h,a+(i+1)*h))
+        if any(x==y and not bounds[2*j]<=x<bounds[2*j+1] for j,(x,y) in enumerate(zip(p,q))):
+            continue
+        t0,t1=reference(0.),reference(0.)
+        plane0,plane1=reference(0),reference(0)
+        x0,x1=[0.,0.,0.],[0.,0.,0.]
+        if vtkBox.IntersectWithLine(bounds,p,q,t0,t1,x0,x1,plane0,plane1):
+            a,b=float(t0),float(t1)
+            if not 0<=a<=b<=1:
+                raise ArithmeticError("Invalid native segment parameters")
+            if b>a:
+                segments.append((a,b,index,(b-a)*length))
+    segments.sort()
+    if any(b>c+1e-12 for (_,b,_,_), (c,_,_,_) in zip(segments,segments[1:])):
+        raise ArithmeticError("Overlapping cell intersections")
+    return tuple(segments)
+
+
+def direct_spectral_sightline(grid, cells, wavelengths_m, start_m, end_m):
+    """Uncollided scene throughput; no scattered or thermal path radiance."""
+    from math import exp, fsum, dist, isclose
+    wavelengths=tuple(wavelengths_m)
+    if not wavelengths or len(set(wavelengths))!=len(wavelengths) or any(not isfinite(w) or w<=0 for w in wavelengths):
+        raise ValueError("Require distinct positive spectral nodes")
+    segments=sightline_segments(grid,cells,start_m,end_m)
+    rows=[]
+    for w in wavelengths:
+        tau_terms=[]
+        for _,_,index,length in segments:
+            matches=[r for r in cells[index] if r.wavelength_m==w]
+            if len(matches)!=1:
+                raise ValueError("Require unique optical coefficient at each crossed cell")
+            r=matches[0]
+            e,a,s=r.extinction_m_inv,r.absorption_m_inv,r.scattering_m_inv
+            if not all(isfinite(v) and v>=0 for v in (e,a,s)) or not isclose(e,a+s,rel_tol=1e-12,abs_tol=0):
+                raise ValueError("Nonphysical optical coefficient")
+            tau_terms.append(e*length)
+        tau=fsum(tau_terms)
+        if not isfinite(tau):
+            raise ArithmeticError("Optical depth outside representable range")
+        rows.append({"wavelength_m":w,"optical_depth":tau,"direct_transmittance":exp(-tau)})
+    return {"distance_m":dist(start_m,end_m),
+            "occupied_path_m":fsum(s[3] for s in segments),
+            "crossed_cells":len(segments),"spectrum":rows}
