@@ -51,9 +51,9 @@ def rotational_ensemble_moments(case, configurations_m, cosine, *, max_pairs):
 
 
 def finite_size_experiment(case, *, counts, fractions, seeds, replicates,
-                           max_attempts, max_total_pairs, coarse_points,
+                           max_attempts, max_total_pairs, coarse_points, max_points,
                            quadrature_tolerance):
-    """Bounded sensitivity screen, with independent seed batches and two grids.
+    """Bounded sensitivity screen, with independent seed batches and bounded nested quadrature.
 
     The existing hard-wall sequential-rejection sampler also reports a
     legacy total-scattering integral; retain it as a cross-check. The
@@ -71,12 +71,17 @@ def finite_size_experiment(case, *, counts, fractions, seeds, replicates,
             or any(type(n) is not int or n<2 for n in counts)
             or type(replicates) is not int or replicates<2
             or type(coarse_points) is not int or coarse_points<3
-            or coarse_points%2!=1 or not 0<quadrature_tolerance<1):
+            or coarse_points%2!=1 or type(max_points) is not int
+            or max_points<2*coarse_points-1 or not 0<quadrature_tolerance<1):
         raise ValueError("Invalid finite-size experiment configuration")
-    # Budget all geometry pairs, including the existing sampler's reference
-    # and the two nested-grid evaluations. Each evaluation uses one distance
-    # vector per configuration, not a dense angle-by-pair array.
-    pair_cost=3*len(seeds)*len(fractions)*replicates*sum(n*(n-1)//2 for n in counts)
+    # Worst-case geometry work includes the existing sampler and each
+    # permitted refinement. Only new midpoints are evaluated after level one.
+    levels=1
+    points=coarse_points
+    while 2*points-1<=max_points:
+        points=2*points-1
+        levels+=1
+    pair_cost=(1+levels)*len(seeds)*len(fractions)*replicates*sum(n*(n-1)//2 for n in counts)
     if type(max_total_pairs) is not int or pair_cost>max_total_pairs:
         raise ValueError("Total experiment pair budget exceeded")
     exact_single=mie_cross_sections(case)[0][2]
@@ -84,6 +89,7 @@ def finite_size_experiment(case, *, counts, fractions, seeds, replicates,
         raise ValueError("Positive finite isolated scattering required")
     started=perf_counter()
     results=[]
+    actual_pair_cost=0
     for fraction in fractions:
         for count in counts:
             batches=[]
@@ -93,18 +99,35 @@ def finite_size_experiment(case, *, counts, fractions, seeds, replicates,
                 centers=np.array([row["centers_m"] for row in raw["replicates"]])
                 centers-=raw["side_m"]/2
                 rows=[]
-                for points in (coarse_points,2*coarse_points-1):
-                    mu=np.linspace(-1,1,points)
-                    values=rotational_ensemble_moments(case,centers,mu,
-                        max_pairs=replicates*count*(count-1)//2)
-                    ratios=[float(2*pi*np.trapezoid(v,mu)/(count*exact_single)) for v in values]
-                    rows.append(dict(zip(("incoherent","total","mean_field","diffuse"),ratios),
-                                     angular_points=points))
-                errors={k:abs(rows[1][k]-rows[0][k]) for k in ("incoherent","total","mean_field","diffuse")}
-                # All errors are in units of the summed isolated cross section,
-                # not relative to a possibly vanishing diffuse or coherent part.
-                if max(*errors.values(),abs(rows[1]["incoherent"]-1))>quadrature_tolerance:
-                    raise ArithmeticError(f"Angular quadrature budget exceeded: {errors}")
+                keys=("incoherent","total","mean_field","diffuse")
+                batch_pairs=replicates*count*(count-1)//2
+                actual_pair_cost+=batch_pairs # sampler reference
+                points=coarse_points
+                mu=np.linspace(-1,1,points)
+                values=rotational_ensemble_moments(case,centers,mu,max_pairs=batch_pairs)
+                actual_pair_cost+=batch_pairs
+                normalization=2*pi/(count*exact_single)
+                ratios=np.array([normalization*np.trapezoid(v,mu) for v in values])
+                rows.append(dict(zip(keys,ratios.tolist()),angular_points=points))
+                while 2*points-1<=max_points:
+                    refined=2*points-1
+                    spacing=2/(refined-1)
+                    # Nested trapezoid identity: T(h/2)=T(h)/2+(h/2)Σf(mid).
+                    # Do not recalculate already sampled angular nodes.
+                    mid=-1+spacing*(2*np.arange(points-1)+1)
+                    values=rotational_ensemble_moments(case,centers,mid,max_pairs=batch_pairs)
+                    actual_pair_cost+=batch_pairs
+                    next_ratios=ratios/2+normalization*spacing*np.array([np.sum(v) for v in values])
+                    errors=dict(zip(keys,np.abs(next_ratios-ratios).tolist()))
+                    rows.append(dict(zip(keys,next_ratios.tolist()),angular_points=refined))
+                    ratios=next_ratios
+                    points=refined
+                    if max(*errors.values(),abs(ratios[0]-1))<=quadrature_tolerance:
+                        break
+                else:
+                    raise ArithmeticError(
+                        f"Angular quadrature budget exceeded: count={count}, "
+                        f"fraction={fraction}, seed={seed}, points={points}, errors={errors}")
                 if coarse_points==1025:
                     legacy_error=abs(rows[0]["total"]/rows[0]["incoherent"]-raw["mean_scattering_ratio"])
                     if legacy_error>1e-11:
@@ -122,9 +145,9 @@ def finite_size_experiment(case, *, counts, fractions, seeds, replicates,
     return {"scope":"finite-window uncoupled Mie, sequential hard-wall sampling; not a bulk closure",
             "case":asdict(case),"configuration":{"counts":counts,"fractions":fractions,
              "seeds":seeds,"replicates":replicates,"max_attempts":max_attempts,
-             "max_total_pairs":max_total_pairs,"coarse_points":coarse_points,
+             "max_total_pairs":max_total_pairs,"coarse_points":coarse_points,"max_points":max_points,
              "quadrature_tolerance":quadrature_tolerance},
-            "pair_budget_charged":pair_cost,
+            "pair_budget_charged":pair_cost,"actual_pair_evaluations":actual_pair_cost,
             "packages":{name:version(name) for name in ("numpy","scipy","miepython")},
             "elapsed_seconds":perf_counter()-started,"results":results}
 
@@ -141,7 +164,7 @@ def main():
     # Predeclared pilot, not a claimed representative mineral-dust sample.
     report=finite_size_experiment(SphereCase(1e-7,5.5e-7,1.5,.01),
         counts=(16,32,64),fractions=(.01,.05),seeds=(42,43),replicates=4,
-        max_attempts=100000,max_total_pairs=130000,coarse_points=1025,
+        max_attempts=100000,max_total_pairs=260000,coarse_points=1025,max_points=16385,
         quadrature_tolerance=.002)
     root=Path(__file__).resolve().parents[1]
     sources=("benchmarks/cluster_statistics.py","benchmarks/cluster_reference.py",
