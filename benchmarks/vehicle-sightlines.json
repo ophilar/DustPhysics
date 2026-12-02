@@ -44,5 +44,48 @@
         1.5
       ]
     }
-  ]
+  ],
+  "imaging": {
+    "scope": "Initial normalized monochromatic diagnostic-target screen, not calibrated vehicle radiometry. Solar-only visible nodes; no LWIR thermal claims.",
+    "wavelengths_m": [
+      5.2e-7
+    ],
+    "camera_up": [
+      0,
+      0,
+      1
+    ],
+    "horizontal_fov_deg": 5,
+    "film_width": 8,
+    "film_height": 6,
+    "target_width_m": 2,
+    "target_height_m": 1.5,
+    "solar_direction": [
+      0,
+      0.7071067811865476,
+      -0.7071067811865476
+    ],
+    "solar_irradiance": 1,
+    "target_radiance": 0.1,
+    "seeds": [
+      42,
+      43
+    ],
+    "spp": 8192,
+    "clean_spp": 1024,
+    "phase": {
+      "initial_intervals": 64,
+      "max_intervals": 65536,
+      "tolerance": 0.002,
+      "max_components": 2,
+      "max_weight_bytes": 204800,
+      "time_convention": "+"
+    },
+    "analyzer_angles_deg": [
+      0,
+      45,
+      90,
+      135
+    ]
+  }
 }

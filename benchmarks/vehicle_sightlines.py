@@ -115,6 +115,11 @@ def run(args):
     with args.output.open("x") as stream:
         json.dump(report,stream,indent=2,allow_nan=False)
     print(json.dumps(rays,indent=2,allow_nan=False))
+    if args.imaging_output is not None:
+        from benchmarks.vehicle_imaging import render_vehicle_screen
+        render_vehicle_screen(grid,moving,samples,config,args.imaging_output,
+                              {"inventory":final,"material_provenance":provenance,
+                               "mass_audit_sha256":report["mass_audit_sha256"]})
 
 
 if __name__=="__main__":
@@ -125,4 +130,5 @@ if __name__=="__main__":
     p.add_argument("--snapshot",type=Path)
     p.add_argument("--native-log",type=Path)
     p.add_argument("--time-s",type=float)
+    p.add_argument("--imaging-output",type=Path,help="Native Eradiate source-separated image evidence")
     run(p.parse_args())
