@@ -1,4 +1,4 @@
-"""Read-only native CARLA 1.x world snapshot for external dust coupling.
+"""Read-only native CARLA world snapshot for external dust coupling.
 
 The scenario runner owns simulation time and actors. This observer never
 ticks, spawns or mutates the simulator. Poses are actor-local to world,
@@ -12,8 +12,10 @@ from pathlib import Path
 
 
 def right_handed_pose(transform):
-    """Use CARLA's authoritative conversion, including pitch and roll."""
-    return transform.to_right_handed().get_matrix()
+    """Convert the native actor-to-world matrix into the declared right-handed basis."""
+    matrix = transform.get_matrix()
+    signs = (1, -1, 1, 1)
+    return [[signs[i] * matrix[i][j] * signs[j] for j in range(4)] for i in range(4)]
 
 
 def snapshot_record(snapshot, actor_ids):
