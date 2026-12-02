@@ -83,3 +83,32 @@ def native_source_volume(grid, sources, wavelength_m):
             raise ValueError("Thermal source outside native float32 range")
         array[tuple(reversed(index))+(0,)]=value
     return native_grid_volume(grid,array)
+
+
+def isothermal_emission_from_boundary_response(wavelength_m, temperature_k,
+                                               unit_boundary_stokes):
+    """Recover emitted Stokes radiance of an isothermal reciprocal medium.
+
+    For scalar absorption and reciprocal normalized spherical Mueller
+    scattering, isotropic unpolarized blackbody radiation is the LTE
+    equilibrium solution. Set every nontransmitting boundary and the
+    external environment to unit unpolarized blackbody radiance, with
+    volume emission disabled. Let H be the resulting native Stokes image.
+    The source-only thermal response is B_lambda(T) * (e_I - H), where
+    e_I = (1,0,0,0). The boundary response must include *all* scattering
+    orders and all absorbing boundary faces at unit radiance, with no
+    additional illumination.
+
+    Valid for uniform medium temperature, not an arbitrary temperature
+    field or dichroic/magneto-optical medium. The subtraction retains
+    Monte Carlo error, including possible small negative estimates. No
+    clipping, renormalization or fabricated physical cone projection.
+    Return SI spectral radiance per metre of vacuum wavelength.
+    """
+    import numpy as np
+    boundary=np.asarray(unit_boundary_stokes,dtype=np.float64)
+    if boundary.ndim<1 or boundary.shape[-1]!=4 or not np.all(np.isfinite(boundary)):
+        raise ValueError("Require finite unit-boundary Stokes response (...,4)")
+    residual=-boundary.copy()
+    residual[...,0]+=1.
+    return planck_wavelength(wavelength_m,temperature_k)*residual
