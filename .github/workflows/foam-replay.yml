@@ -114,15 +114,26 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {mode: visible, wavelength_nm: 470}
-          - {mode: visible, wavelength_nm: 520}
-          - {mode: visible, wavelength_nm: 660}
-          - {mode: thermal, wavelength_nm: 8000}
-          - {mode: thermal, wavelength_nm: 10000}
-          - {mode: thermal, wavelength_nm: 12000}
-          - {mode: thermal, wavelength_nm: 14000}
+          - {mode: visible, wavelength_nm: 470, profile: screen}
+          - {mode: visible, wavelength_nm: 470, profile: dense}
+          - {mode: visible, wavelength_nm: 520, profile: screen}
+          - {mode: visible, wavelength_nm: 520, profile: dense}
+          - {mode: visible, wavelength_nm: 660, profile: screen}
+          - {mode: visible, wavelength_nm: 660, profile: dense}
+          - {mode: thermal, wavelength_nm: 8000, profile: screen}
+          - {mode: thermal, wavelength_nm: 8000, profile: dense}
+          - {mode: thermal, wavelength_nm: 10000, profile: screen}
+          - {mode: thermal, wavelength_nm: 10000, profile: dense}
+          - {mode: thermal, wavelength_nm: 12000, profile: screen}
+          - {mode: thermal, wavelength_nm: 12000, profile: dense}
+          - {mode: thermal, wavelength_nm: 14000, profile: screen}
+          - {mode: thermal, wavelength_nm: 14000, profile: dense}
+          - {mode: visible, wavelength_nm: 660, profile: confirm}
+          - {mode: visible, wavelength_nm: 660, profile: confirm_grid}
+          - {mode: visible, wavelength_nm: 660, profile: confirm_film}
+          - {mode: visible, wavelength_nm: 660, profile: confirm_phase}
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 95
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -162,12 +173,13 @@ jobs:
           python -m benchmarks.foam_mass_history --source "$base/log.foamRun" --vehicle-source "$base/dust-source.json" --output vehicle-mass-audit.json --absolute-kg 5e-12 --relative 1e-5
       - if: steps.replay.outputs.dust == 'true'
         name: Evaluate the diagnostic sightlines on the last native snapshot
+        timeout-minutes: 85
         run: |
-          python -m benchmarks.vehicle_sightlines --artifact vehicle-artifact/vehicle-wake-evidence-dust --config benchmarks/vehicle-sightlines.json --shortwave reference/data/di-biagio-2019-table4.json --longwave longwave-evidence/source.zip --mass-audit vehicle-mass-audit.json --output vehicle-sightlines.json --imaging-output vehicle-imaging-evidence --imaging-mode "${{ matrix.mode }}" --imaging-wavelength-nm "${{ matrix.wavelength_nm }}"
+          python -m benchmarks.vehicle_sightlines --artifact vehicle-artifact/vehicle-wake-evidence-dust --config benchmarks/vehicle-sightlines.json --shortwave reference/data/di-biagio-2019-table4.json --longwave longwave-evidence/source.zip --mass-audit vehicle-mass-audit.json --output vehicle-sightlines.json --imaging-output vehicle-imaging-evidence --imaging-mode "${{ matrix.mode }}" --imaging-wavelength-nm "${{ matrix.wavelength_nm }}" --imaging-profile "${{ matrix.profile }}"
       - if: always() && steps.replay.outputs.dust == 'true'
         uses: actions/upload-artifact@v7
         with:
-          name: vehicle-optical-replay-evidence-${{ matrix.mode }}-${{ matrix.wavelength_nm }}
+          name: vehicle-optical-replay-evidence-${{ matrix.mode }}-${{ matrix.wavelength_nm }}-${{ matrix.profile }}
           path: |
             vehicle-mass-audit.json
             vehicle-sightlines.json

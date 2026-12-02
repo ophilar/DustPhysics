@@ -101,7 +101,38 @@ def scale_loading(model, factor):
     return replace(model,volume=replace(model.volume,extinction=extinction))
 
 
-def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays, *, mode, wavelength_nm):
+def acquisition_profile(config, mode, profile):
+    """Resolve a named numerical experiment without changing the reference loading grid."""
+    from copy import deepcopy
+    from math import prod
+    resolved=deepcopy(config)
+    settings=resolved["imaging"]
+    controls=settings["profiles"][profile]
+    if mode not in controls["modes"]:
+        raise ValueError("Profile is not configured for this spectral band")
+    if "wavelength_nm" in controls and controls["wavelength_nm"] not in settings[mode]["wavelengths_nm"]:
+        raise ValueError("Profile wavelength is outside the band")
+    factor=controls["grid_refinement"]
+    film=controls["film_refinement"]
+    if any(type(n) is not int or n<1 for n in (factor,film)):
+        raise ValueError("Require positive integer grid and film refinements")
+    grid=resolved["grid"]
+    grid["spacing_m"]=[h/factor for h in grid["spacing_m"]]
+    grid["shape"]=[n*factor for n in grid["shape"]]
+    settings["film_width"]*=film
+    settings["film_height"]*=film
+    # Existing exact-size blend storage scales with the voxel count.
+    settings["phase"]["max_weight_bytes"]*=factor**3
+    if "phase_tolerance" in controls:
+        settings["phase"]["tolerance"]=controls["phase_tolerance"]
+    band=settings[mode]
+    for key in ("seeds","spp","clean_spp","illuminations"):
+        if key in controls:
+            band[key]=deepcopy(controls[key])
+    return resolved,controls
+
+
+def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays, *, mode, wavelength_nm, profile, reference_rays):
     import mitsuba as mi
     mi.set_variant("scalar_mono_polarized")
     settings=config["imaging"]
@@ -122,8 +153,15 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
     cells=cell_parcels(parcels,grid)
     solid_fraction=max((fsum(p.multiplicity*pi/6*p.diameter_m**3 for p in items)/grid.cell_volume_m3
                         for items in cells.values()),default=0.)
-    cases=loading_cases(rays,settings["loading_reference_view"],
-                        settings["loading_reference_wavelength_m"],settings["reference_optical_depths"])
+    controls=settings["profiles"][profile]
+    if "wavelength_nm" in controls and wavelength_nm!=controls["wavelength_nm"]:
+        raise ValueError("Wavelength does not match acquisition profile")
+    all_cases=loading_cases(reference_rays,settings["loading_reference_view"],
+                            settings["loading_reference_wavelength_m"],settings["reference_optical_depths"])
+    requested=controls["loading_selection"]
+    cases=[case for case in all_cases if case["requested_reference_tau"] in requested]
+    if len(cases)!=len(requested):
+        raise ValueError("Unknown or duplicate loading in acquisition profile")
     seeds=band["seeds"]
     if len(seeds)<2 or len(set(seeds))!=len(seeds):
         raise ValueError("Require independent replicate seeds")
@@ -166,11 +204,12 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
         if case["max_cell_solid_fraction"]>=1:
             raise ValueError("Unphysical scaled solid volume fraction")
     report={"loading_model":"uniform multiplicity scaling of one audited frozen CFD snapshot",
-            "loading_cases":cases,"scope":band["scope"],"mode":mode,
+            "loading_cases":cases,"scope":band["scope"],"mode":mode,"profile":profile,
+            "reference_loading_rays":reference_rays,
             "radiance_units":"W m^-3 sr^-1" if thermal else "normalized monochromatic radiance","snapshot":snapshot,
             "grid":asdict(grid),"configuration":config,"packages":{
             name:version(name) for name in ("eradiate-mitsuba","miepython","numpy")},
-            "views":[]}
+            "complete":False,"views":[]}
     arrays={}
     tr=mi.ScalarTransform4f
     for wi,wavelength in enumerate(wavelengths):
@@ -270,10 +309,15 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                         summary={**scenario,**metrics}
                         condition["ensemble_mean"].append(summary)
                         print(json.dumps({"view":view["name"],"wavelength_m":wavelength,
-                                          "mode":mode,"loading_factor":case["factor"],"tau":condition["central_sightline_tau"],
+                                          "mode":mode,"profile":profile,"loading_factor":case["factor"],"tau":condition["central_sightline_tau"],
                                           "illumination":None if thermal else illumination["name"],"replicate_count":len(seeds),
                                           **summary},allow_nan=False),flush=True)
                     report["views"].append(condition)
-    np.savez_compressed(output/"stokes.npz",**arrays)
-    with (output/"report.json").open("x") as stream:
-        json.dump(report,stream,indent=2,allow_nan=False)
+                    # Retain each completed condition before a later dense case can time out.
+                    np.savez_compressed(output/"stokes.partial.npz",**arrays)
+                    (output/"stokes.partial.npz").replace(output/"stokes.npz")
+                    (output/"report.partial.json").write_text(json.dumps(report,indent=2,allow_nan=False))
+                    (output/"report.partial.json").replace(output/"report.json")
+    report["complete"]=True
+    (output/"report.partial.json").write_text(json.dumps(report,indent=2,allow_nan=False))
+    (output/"report.partial.json").replace(output/"report.json")

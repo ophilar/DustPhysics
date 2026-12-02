@@ -90,18 +90,29 @@ def run(args):
     moving,series=load_audited_vehicle(args)
     final=series[-1]
     config=json.loads(args.config.read_text())
-    grid=UniformGrid(**config["grid"])
     samples,provenance=spectrum(args.shortwave,args.longwave)
-    cells=spatial_optics(moving,grid,samples)
-    rays=[]
-    for view in config["views"]:
-        if any(v["name"]==view["name"] for v in rays):
-            raise ValueError("Duplicate named sightline")
-        ray=direct_spectral_sightline(grid,cells,[s.wavelength_m for s in samples],
-                                     view["camera_m"],view["target_m"])
-        rays.append({**view,**ray})
-    if not rays:
-        raise ValueError("Require explicit camera/target coordinates")
+    def sightlines(grid, views):
+        cells=spatial_optics(moving,grid,samples)
+        rays=[]
+        for view in views:
+            if any(v["name"]==view["name"] for v in rays):
+                raise ValueError("Duplicate named sightline")
+            ray=direct_spectral_sightline(grid,cells,[s.wavelength_m for s in samples],
+                                         view["camera_m"],view["target_m"])
+            rays.append({**view,**ray})
+        if not rays:
+            raise ValueError("Require explicit camera/target coordinates")
+        return cells,rays
+    reference_grid=UniformGrid(**config["grid"])
+    cells,reference_rays=sightlines(reference_grid,config["views"])
+    if args.imaging_output is not None:
+        from benchmarks.vehicle_imaging import acquisition_profile
+        config,controls=acquisition_profile(config,args.imaging_mode,args.imaging_profile)
+    grid=UniformGrid(**config["grid"])
+    if grid==reference_grid:
+        rays=reference_rays
+    else:
+        cells,rays=sightlines(grid,config["views"])
     report={"scope":"uncollided scene transmission only; no scattered radiance, thermal emission or polarization claim",
             "snapshot_sha256":final["snapshot_sha256"],"snapshot_label_s":args.snapshot_label_s,
             "snapshot_inventory_series":series,
@@ -120,7 +131,8 @@ def run(args):
         render_vehicle_screen(grid,moving,samples,config,args.imaging_output,
                               {"inventory":final,"material_provenance":provenance,
                                "mass_audit_sha256":report["mass_audit_sha256"]},rays,
-                              mode=args.imaging_mode,wavelength_nm=args.imaging_wavelength_nm)
+                              mode=args.imaging_mode,wavelength_nm=args.imaging_wavelength_nm,
+                              profile=args.imaging_profile,reference_rays=reference_rays)
 
 
 if __name__=="__main__":
@@ -134,7 +146,8 @@ if __name__=="__main__":
     p.add_argument("--imaging-output",type=Path,help="Native Eradiate source-separated image evidence")
     p.add_argument("--imaging-mode",choices=("visible","thermal"))
     p.add_argument("--imaging-wavelength-nm",type=int)
+    p.add_argument("--imaging-profile")
     args=p.parse_args()
-    if args.imaging_output is not None and (args.imaging_mode is None or args.imaging_wavelength_nm is None):
-        p.error("Specify imaging mode and one published wavelength for imaging output")
+    if args.imaging_output is not None and (args.imaging_mode is None or args.imaging_wavelength_nm is None or args.imaging_profile is None):
+        p.error("Specify imaging mode, profile and one published wavelength for imaging output")
     run(args)
