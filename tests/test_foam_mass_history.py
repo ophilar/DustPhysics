@@ -4,7 +4,7 @@ from dustphysics.mass_history import audit_mass_history
 
 
 def report(time,mass,added,outlet):
-    lines=[f"Time = {time}s",f"    Current mass in system = {mass}",
+    lines=[f"Time = {time}s","    Current number of parcels = 10",f"    Current mass in system = {mass}",
            f"        mass introduced = {added/2}",
            f"        mass introduced = {added/2}"]
     for patch in ("walls","lowerInlet","upperInlet","outlet"):
@@ -88,3 +88,5 @@ class FoamMassHistoryTests(unittest.TestCase):
                 main(args+["--output",str(out),"--vehicle-source",str(source)])
             self.assertEqual(result.exception.code,0)
             self.assertEqual(json.loads(out.read_text())["scope"],"vehicle retained-stick inventory, rounded native log counters")
+            self.assertEqual(json.loads(out.read_text())["parcel_counts"][-1],
+                             {"time_s":.2,"total":10,"airborne":10,"deposited":0})

@@ -70,7 +70,7 @@ class PulseOpticsTests(unittest.TestCase):
             clouds=base/"VTK/lagrangian/cloud"
             clouds.mkdir(parents=True)
             (base/"dust-source.json").write_text(json.dumps(
-                {"end_time_s":1.,"write_interval_s":.5}))
+                {"end_time_s":1.,"write_interval_s":.5,"delta_t_s":.01}))
             lines=[]
             for time,index in ((0,0),(.5,50),(1,100)):
                 name=f"cloud_{index}.vtk"
@@ -79,5 +79,7 @@ class PulseOpticsTests(unittest.TestCase):
             (base/"log.foamToVTK").write_text("".join(lines))
             args=Namespace(artifact=base,snapshot=None,time_s=None,native_log=None)
             resolve_snapshot(args)
-            self.assertEqual(args.time_s,1.)
+            self.assertEqual(args.time_s,.99)
+            self.assertEqual(args.snapshot_label_s,1.)
+            self.assertEqual([row[:2] for row in args.snapshot_series],[(.5,.49),(1.,.99)])
             self.assertEqual(args.snapshot,clouds/"cloud_100.vtk")

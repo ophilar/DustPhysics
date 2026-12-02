@@ -14,11 +14,12 @@ TIME = re.compile(r"^Time = ("+NUMBER+r")s\s*$")
 MASS = re.compile(r"^\s*Current mass in system\s*=\s*("+NUMBER+r")\s*$")
 INJECTION = re.compile(r"^\s*mass introduced\s*=\s*("+NUMBER+r")\s*$")
 PATCH = re.compile(r"^\s*Parcel fate \(number, mass\)\s*:\s*patch (\S+)\s*$")
-FATE = re.compile(r"^\s*- (escape|stick)\s*=\s*\d+,\s*("+NUMBER+r")\s*$")
+COUNT = re.compile(r"^\s*Current number of parcels\s*=\s*(\d+)\s*$")
+FATE = re.compile(r"^\s*- (escape|stick)\s*=\s*(\d+),\s*("+NUMBER+r")\s*$")
 PATCHES = {"walls", "lowerInlet", "upperInlet", "outlet"}
 
 
-def parse_history(text, *, allow_inlet_escape=False, vehicle_source_count=None):
+def parse_history(text, *, allow_inlet_escape=False, vehicle_source_count=None, include_counts=False):
     """Require complete per-step reports and reject unsupported loss channels."""
     vehicle = vehicle_source_count is not None
     if vehicle and (type(vehicle_source_count) is not int or vehicle_source_count<=0 or allow_inlet_escape):
@@ -29,6 +30,9 @@ def parse_history(text, *, allow_inlet_escape=False, vehicle_source_count=None):
     states = []
     previous = None
     previous_patches = None
+    total_count = None
+    fate_counts = {}
+    inventory_counts = []
 
     def close():
         nonlocal record, previous, previous_patches
@@ -67,6 +71,15 @@ def parse_history(text, *, allow_inlet_escape=False, vehicle_source_count=None):
         if states and time<=states[-1].time_s:
             raise ValueError("Native time is not strictly increasing")
         states.append(MassState(time,airborne,fsum(introduced),deposited,fsum(fates[name]["escape"] for name in exhaust_patches),0.))
+        if include_counts:
+            if total_count is None:
+                raise ValueError("Missing native parcel count")
+            deposited_count = sum(v["stick"] for v in fate_counts.values())
+            if deposited_count>total_count:
+                raise ValueError("Deposited parcel count exceeds total")
+            inventory_counts.append({"time_s":time,"total":total_count,
+                                     "airborne":total_count-deposited_count,
+                                     "deposited":deposited_count})
         previous = counters
         previous_patches=set(fates)
         record = None
@@ -77,6 +90,14 @@ def parse_history(text, *, allow_inlet_escape=False, vehicle_source_count=None):
             close()
             time = float(match[1])
             patch = None
+            total_count = None
+            fate_counts = {}
+            continue
+        match = COUNT.fullmatch(line)
+        if match:
+            if total_count is not None:
+                raise ValueError("Duplicate native parcel count")
+            total_count = int(match[1])
             continue
         match = MASS.fullmatch(line)
         if match:
@@ -97,18 +118,23 @@ def parse_history(text, *, allow_inlet_escape=False, vehicle_source_count=None):
             if patch in fates:
                 raise ValueError("Duplicate patch report")
             fates[patch] = {}
+            fate_counts[patch] = {}
             continue
         match = FATE.fullmatch(line)
         if match:
             if patch is None or match[1] in fates[patch]:
                 raise ValueError("Unexpected or duplicate fate report")
-            fates[patch][match[1]] = float(match[2])
+            fate_counts[patch][match[1]] = int(match[2])
+            fates[patch][match[1]] = float(match[3])
     close()
     if len(states)<2 or states[0].time_s<=0:
         raise ValueError("Expected nonempty positive-time native history")
     # This unchanged upstream case starts with empty cloud; verify initial
     # report against its own injection/escape counters through the same gate.
-    return (MassState(0.,0.,0.,0.,0.,0.),*states)
+    states = (MassState(0.,0.,0.,0.,0.,0.),*states)
+    if include_counts:
+        return states, [{"time_s":0.,"total":0,"airborne":0,"deposited":0},*inventory_counts]
+    return states
 
 
 def main(argv=None):
@@ -122,16 +148,20 @@ def main(argv=None):
     a=p.parse_args(argv)
     raw=a.source.read_bytes()
     vehicle_count=None if a.vehicle_source is None else len(json.loads(a.vehicle_source.read_text())["sources"])
-    states=parse_history(raw.decode(), allow_inlet_escape=a.allow_inlet_escape,vehicle_source_count=vehicle_count)
+    result=parse_history(raw.decode(), allow_inlet_escape=a.allow_inlet_escape,
+                         vehicle_source_count=vehicle_count,include_counts=vehicle_count is not None)
+    states, counts = result if vehicle_count is not None else (result,None)
     report=audit_mass_history(states,absolute_kg=a.absolute_kg,relative=a.relative)
     report.update(scope=("vehicle retained-stick inventory, rounded native log counters" if vehicle_count is not None else "mineral-pulse injectionChannel, rounded native log counters" if a.allow_inlet_escape
                          else "unchanged upstream injectionChannel, rounded native log counters"),
                   source_sha256=hashlib.sha256(raw).hexdigest(),
                   absolute_kg=a.absolute_kg,relative=a.relative,
                   states=[asdict(s) for s in states])
+    if counts is not None:
+        report["parcel_counts"] = counts
     with a.output.open("x") as stream:
         json.dump(report,stream,indent=2,allow_nan=False)
-    print(json.dumps({k:v for k,v in report.items() if k not in ("states","rows")},indent=2))
+    print(json.dumps({k:v for k,v in report.items() if k not in ("states","rows","parcel_counts")},indent=2))
     raise SystemExit(0 if report["passed"] else 1)
 
 

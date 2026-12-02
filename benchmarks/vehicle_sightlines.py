@@ -24,51 +24,74 @@ def resolve_snapshot(args):
         source=json.loads((args.artifact/"dust-source.json").read_text())
         end=Decimal(str(source["end_time_s"]))
         step=Decimal(str(source["write_interval_s"]))
-        if step<=0 or end<=0 or end%step:
+        dt=Decimal(str(source["delta_t_s"]))
+        if dt<=0 or step<dt or end<=0 or end%step or step%dt:
             raise ValueError("Replay end must lie on the native write grid")
         times=[float(step*i) for i in range(0,int(end/step)+1)]
         paths=snapshot_paths(args.artifact,times)
-        args.time_s=float(end)
-        args.snapshot=paths[args.time_s]
+        # The native functions solver advances the cloud in Time::run()
+        # after foamRun writes fields. Noninitial exports carry the preceding
+        # physical cloud state, not the subsequent log state at the file label.
+        # This is explicit for the existing frozen-carrier function-object case.
+        args.snapshot_label_s=float(end)
+        args.time_s=float(end-dt)
+        args.snapshot=paths[args.snapshot_label_s]
+        args.snapshot_series=[(float(step*i),float(step*i-dt),paths[float(step*i)])
+                              for i in range(1,int(end/step)+1)]
         args.native_log=args.artifact/"log.foamRun"
     elif args.snapshot is None or args.time_s is None or args.native_log is None:
         raise ValueError("Require artifact or explicit snapshot, time and native log")
+    else:
+        args.snapshot_label_s=None
+        args.snapshot_series=[(None,args.time_s,args.snapshot)]
 
 
-def run(args):
-    resolve_snapshot(args)
-    config=json.loads(args.config.read_text())
-    grid=UniformGrid(**config["grid"])
-    samples,provenance=spectrum(args.shortwave,args.longwave)
-    parcels,rhos=read_foam_cloud_with_density(args.snapshot)
-    moving,moving_rhos=read_foam_cloud_with_density(args.snapshot,moving_only=True)
+def audited_snapshot(path, label, time, state, native_counts):
+    parcels,rhos=read_foam_cloud_with_density(path)
+    moving,moving_rhos=read_foam_cloud_with_density(path,moving_only=True)
     def mass(ps,ds):
         return fsum(p.multiplicity*pi/6*p.diameter_m**3*rho for p,rho in zip(ps,ds))
     exported=mass(parcels,rhos)
     airborne=mass(moving,moving_rhos)
-    audit=json.loads(args.mass_audit.read_text())
-    if not audit["passed"] or audit["scope"]!="vehicle retained-stick inventory, rounded native log counters" or audit["source_sha256"]!=sha256(args.native_log.read_bytes()).hexdigest():
-        raise ValueError("Require passed mass audit for this exact native log")
-    state,= (s for s in audit["states"] if s["time_s"]==args.time_s)
-    # Expose every independent inventory comparison before failing, rather
-    # than stopping on the first component and hiding the root-cause evidence.
     inventories = {"airborne":(airborne,state["suspended_kg"]),
                    "total":(exported,state["suspended_kg"]+state["deposited_kg"]),
                    "deposited":(exported-airborne,state["deposited_kg"])}
     counts = {"total":len(parcels),"airborne":len(moving),
               "deposited":len(parcels)-len(moving)}
-    from dustphysics.coupling import diameter_counts
-    print(json.dumps({"time_s":args.time_s,"snapshot_sha256":sha256(args.snapshot.read_bytes()).hexdigest(),
-                      "parcel_counts":counts,
-                      "inventory":{name:{"export_kg":actual,"native_kg":expected,
-                                        "residual_kg":actual-expected,
-                                        "passed":isclose(actual,expected,rel_tol=1e-4,abs_tol=5e-12)}
-                                   for name,(actual,expected) in inventories.items()},
-                      "total_diameter_counts":diameter_counts(parcels),
-                      "airborne_diameter_counts":diameter_counts(moving)},allow_nan=False),flush=True)
-    if not all(isclose(actual,expected,rel_tol=1e-4,abs_tol=5e-12)
-               for actual,expected in inventories.values()):
-        raise ValueError("Snapshot inventory disagrees with audited native mass; see complete inventory comparison")
+    details={"time_s":time,"snapshot_label_s":label,
+             "snapshot_sha256":sha256(path.read_bytes()).hexdigest(),
+             "parcel_counts":counts,"native_parcel_counts":native_counts,
+             "inventory":{name:{"export_kg":actual,"native_kg":expected,
+                                 "residual_kg":actual-expected,
+                                 "passed":isclose(actual,expected,rel_tol=1e-4,abs_tol=5e-12)}
+                          for name,(actual,expected) in inventories.items()}}
+    print(json.dumps(details,allow_nan=False),flush=True)
+    if counts!=native_counts or not all(item["passed"] for item in details["inventory"].values()):
+        raise ValueError("Snapshot inventory disagrees with audited native mass/counts")
+    return moving,details
+
+
+def load_audited_vehicle(args):
+    """Shared, source-aligned mass/count gate for sightlines and rendering."""
+    resolve_snapshot(args)
+    audit=json.loads(args.mass_audit.read_text())
+    if not audit["passed"] or audit["scope"]!="vehicle retained-stick inventory, rounded native log counters" or audit["source_sha256"]!=sha256(args.native_log.read_bytes()).hexdigest():
+        raise ValueError("Require passed mass audit for this exact native log")
+    states={s["time_s"]:s for s in audit["states"]}
+    counts={s["time_s"]:{k:v for k,v in s.items() if k!="time_s"} for s in audit["parcel_counts"]}
+    series=[]
+    for label,time,path in args.snapshot_series:
+        moving,details=audited_snapshot(path,label,time,states[time],counts[time])
+        series.append(details)
+    return moving,series
+
+
+def run(args):
+    moving,series=load_audited_vehicle(args)
+    final=series[-1]
+    config=json.loads(args.config.read_text())
+    grid=UniformGrid(**config["grid"])
+    samples,provenance=spectrum(args.shortwave,args.longwave)
     cells=spatial_optics(moving,grid,samples)
     rays=[]
     for view in config["views"]:
@@ -80,11 +103,13 @@ def run(args):
     if not rays:
         raise ValueError("Require explicit camera/target coordinates")
     report={"scope":"uncollided scene transmission only; no scattered radiance, thermal emission or polarization claim",
-            "snapshot_sha256":sha256(args.snapshot.read_bytes()).hexdigest(),
+            "snapshot_sha256":final["snapshot_sha256"],"snapshot_label_s":args.snapshot_label_s,
+            "snapshot_inventory_series":series,
             "config":config,"material_provenance":provenance,
             "material":[asdict(s) for s in samples],
-            "exported_mass_kg":exported,"airborne_mass_kg":airborne,
-            "deposited_mass_kg":exported-airborne,"time_s":args.time_s,
+            "exported_mass_kg":final["inventory"]["total"]["export_kg"],
+            "airborne_mass_kg":final["inventory"]["airborne"]["export_kg"],
+            "deposited_mass_kg":final["inventory"]["deposited"]["export_kg"],"time_s":args.time_s,
             "mass_audit_sha256":sha256(args.mass_audit.read_bytes()).hexdigest(),
             "occupied_cells":len(cells),"views":rays}
     with args.output.open("x") as stream:
