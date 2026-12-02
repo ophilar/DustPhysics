@@ -10,7 +10,8 @@ import numpy as np
 from .transport import mitsuba_volumes
 
 
-def polarized_scene(model, *, sensor, objects, max_depth, hide_emitters=False):
+def polarized_scene(model, *, sensor, objects, max_depth, hide_emitters=False,
+                    tracking=None):
     """Build a native scene with one finite grid-aligned dust medium.
 
     Supply native sensor and object dictionaries. Sensor reference is the
@@ -28,12 +29,22 @@ def polarized_scene(model, *, sensor, objects, max_depth, hide_emitters=False):
     transform = mi.ScalarTransform4f
     if {"type","integrator","sensor","dust","dust_medium"} & objects.keys():
         raise ValueError("Object names collide with scene components")
+    volumes=mitsuba_volumes(model.volume)
+    medium={"type":"eoheterogeneous",**volumes,"phase":model.phase}
+    if tracking is not None:
+        resolution=tracking["extremum_resolution"]
+        if len(resolution)!=3 or any(type(n) is not int or n<1 for n in resolution):
+            raise ValueError("Require positive XYZ extremum resolution")
+        medium["use_rrt"]=tracking["use_rrt"]
+        if tuple(resolution)!=(1,1,1):
+            medium["extremum"]={"type":"extremum_grid",
+                "volume":volumes["sigma_t"],"resolution":resolution,
+                "to_world":transform.translate(grid.origin_m) @ transform.scale(extent)}
     return mi.load_dict({
         "type":"scene",
         "integrator":{"type":"stokes","meridian_align":False,
                       "nested":{"type":"eovolpath","max_depth":max_depth,"hide_emitters":hide_emitters}},
-        "dust_medium":{"type":"eoheterogeneous",
-                       **mitsuba_volumes(model.volume),"phase":model.phase},
+        "dust_medium":medium,
         "dust":{"type":"cube",
                 "to_world":transform.translate(center) @ transform.scale([e/2 for e in extent]),
                 "bsdf":{"type":"null"},

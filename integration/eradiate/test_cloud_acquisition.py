@@ -115,6 +115,48 @@ class CloudAcquisitionTests(unittest.TestCase):
             np.testing.assert_allclose(result,[expected,0.,0.,0.],rtol=1e-5,atol=1e-6)
 
 
+    def test_native_tracking_dense_heterogeneous_equilibrium(self):
+        """Matched global/local transport against an exact conservative solution."""
+        from time import perf_counter
+        from dustphysics.coupling import BulkOptics,UniformGrid
+        from dustphysics.imaging import polarized_scene,render_stokes
+        from dustphysics.spatial_phase import SpatialPhaseModel
+        from dustphysics.transport import make_volume
+        wave=520e-9
+        grid=UniformGrid((0,0,0),(.25,.25,.25),(4,4,4))
+        tr=mi.ScalarTransform4f
+        sensor={"type":"orthographic",
+                "to_world":tr.look_at(origin=[.5,.5,-1],target=[.5,.5,0],
+                                      up=[0,1,0]) @ tr.scale([.025,.025,1]),
+                "film":{"type":"hdrfilm","width":1,"height":1,"rfilter":{"type":"box"}},
+                "sampler":{"type":"independent","sample_count":65536}}
+        configurations={
+            "global":{"extremum_resolution":[1,1,1],"use_rrt":False},
+            "local_rrt":{"extremum_resolution":[4,4,4],"use_rrt":True},
+        }
+        for tau in (3.,10.):
+            cells={(x,y,z):[BulkOptics(wave,tau*(.2 if z<2 else 1.8),0.,
+                                      tau*(.2 if z<2 else 1.8))]
+                   for x in range(4) for y in range(4) for z in range(4)}
+            model=SpatialPhaseModel(make_volume(grid,wave,cells),
+                                    {"type":"rayleigh_polarized"},1,0)
+            expected=np.array([1-np.exp(-tau),0.,0.,0.])
+            for name,tracking in configurations.items():
+                start=perf_counter()
+                scene=polarized_scene(model,sensor=sensor,
+                    objects={"environment":{"type":"constant","radiance":1.}},
+                    max_depth=-1,hide_emitters=True,tracking=tracking)
+                build_seconds=perf_counter()-start
+                start=perf_counter()
+                samples=np.array([render_stokes(scene,seed=seed,spp=65536)[0,0]
+                                  for seed in (51,52)])
+                elapsed=perf_counter()-start
+                mean=samples.mean(axis=0)
+                print("dense tracking",tau,name,"build_s",build_seconds,
+                      "render_s",elapsed,"Stokes",mean.tolist(),
+                      "replicates",samples.tolist(),flush=True)
+                np.testing.assert_allclose(mean,expected,rtol=0.,atol=.06)
+
     def test_solar_weighting_before_polarization_ratio(self):
         # Oppositely polarized wavelengths: spectral weights must act
         # on Stokes before any rejection ratio is computed.
