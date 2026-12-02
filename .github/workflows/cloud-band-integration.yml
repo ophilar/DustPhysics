@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/cloud-band-integration.yml'
       - 'benchmarks/cloud_band_integration.py'
+      - 'scripts/fetch_solar_spectrum.py'
   workflow_run:
     workflows: [OpenFOAM artifact optical replay]
     types: [completed]
@@ -65,7 +66,14 @@ jobs:
           path: spectra
       - run: python -m pip install --upgrade -r requirements.txt eradiate-mitsuba
       - run: python -m benchmarks.cloud_band_integration --root spectra --output band-evidence --mode "${{ matrix.mode }}" --profile "${{ matrix.profile }}"
+      - if: matrix.mode == 'visible' || startsWith(matrix.profile, 'cloud_scatter_')
+        run: |
+          python -m scripts.fetch_solar_spectrum --output solar-reference
+          python -m benchmarks.cloud_band_integration --root spectra --output solar-band-evidence --mode "${{ matrix.mode }}" --profile "${{ matrix.profile }}" --solar-reference solar-reference
       - uses: actions/upload-artifact@v7
         with:
           name: cloud-band-${{ matrix.mode }}-${{ matrix.profile }}
-          path: band-evidence/
+          path: |
+            band-evidence/
+            solar-band-evidence/
+            solar-reference/source.json
