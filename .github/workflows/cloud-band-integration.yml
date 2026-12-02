@@ -1,5 +1,10 @@
 name: Cloud spectral channel integration
 on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/cloud-band-integration.yml'
+      - 'benchmarks/cloud_band_integration.py'
   workflow_run:
     workflows: [OpenFOAM artifact optical replay]
     types: [completed]
@@ -15,22 +20,26 @@ permissions:
   actions: read
 jobs:
   discover:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.head_repository.full_name == github.repository
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     outputs:
       cloud: ${{ steps.source.outputs.cloud }}
       run_id: ${{ steps.source.outputs.run_id }}
+      matrix: ${{ steps.source.outputs.matrix }}
     steps:
+      - uses: actions/checkout@v7
       - name: Discover cloud-only spectral evidence
         id: source
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.event.workflow_run.id || inputs.source_run_id }}
         run: |
-          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
-          echo "run_id=$RUN_ID" >> "$GITHUB_OUTPUT"
-          count=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts" --jq '.artifacts[] | select(.name | contains("-cloud_")) | .id' | wc -l)
-          if ((count > 0)); then
+          run_id="${RUN_ID:-$(python -c 'import json; print(json.load(open("benchmarks/vehicle-sightlines.json"))["imaging"]["cloud"]["baseline_cloud_replay_run_id"])')}"
+          [[ "$run_id" =~ ^[0-9]+$ ]]
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+          matrix=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts" --jq '.artifacts[].name' | python -c 'import sys,re,json; groups=sorted({(m[1],m[2]) for line in sys.stdin if (m:=re.fullmatch(r"vehicle-optical-replay-evidence-(visible|thermal)-[0-9]+-(cloud_[a-z_]+)",line.strip()))}); print(json.dumps({"include":[{"mode":m,"profile":p} for m,p in groups]},separators=(",",":")))')
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          if [[ "$matrix" != '{"include":[]}' ]]; then
             echo 'cloud=true' >> "$GITHUB_OUTPUT"
           else
             echo 'cloud=false' >> "$GITHUB_OUTPUT"
@@ -41,9 +50,7 @@ jobs:
     if: needs.discover.outputs.cloud == 'true'
     strategy:
       fail-fast: false
-      matrix:
-        mode: [visible, thermal]
-        profile: [cloud_screen, cloud_dense]
+      matrix: ${{ fromJSON(needs.discover.outputs.matrix) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

@@ -1,5 +1,6 @@
 """Assemble cloud-only wavelength artifacts into matched spectral channels."""
 import argparse
+from math import isclose
 import json
 from pathlib import Path
 import numpy as np
@@ -59,7 +60,10 @@ def run(root,output,mode,profile):
     weights=response["response"]
     def integrate(images):
         return integrate_stokes(waves,images,weights)
-    report={"mode":mode,"profile":profile,"objective":"cloud","response":response,
+    scattered=mode=="visible" or first.get("radiation_component")=="external_scattering"
+    report={"mode":mode,"profile":profile,"objective":"cloud",
+            "radiation_component":"external_scattering" if scattered else "total_thermal_observed",
+            "response":response,
             "snapshot":first["snapshot"],"grid":first["grid"],
             "configuration":first["configuration"],"conditions":[]}
     output.mkdir()
@@ -67,13 +71,15 @@ def run(root,output,mode,profile):
     for index,(key,reference) in enumerate(cases.items()):
         aligned=[shards[node][1][key] for node in nodes]
         for other in aligned:
-            if any(other[name]!=reference[name] for name in ("view","illumination","scenario","loading_factor","seeds")):
-                raise ValueError("Spectral conditions have different physical loading, geometry or seeds")
+            if (any(other[name]!=reference[name] for name in ("view","illumination","scenario","seeds"))
+                or not isclose(other["loading_factor"],reference["loading_factor"],
+                               rel_tol=8*np.finfo(float).eps,abs_tol=0.)):
+                raise ValueError(f"Spectral condition mismatch: {key}; loading {other['loading_factor']} vs {reference['loading_factor']}")
         images={name:integrate([case[name] for case in aligned]) for name in ("observed","clean","dust_source")}
         replicates=[integrate([case["replicates"][j] for case in aligned]) for j in range(len(reference["seeds"]))]
         result={"view":reference["view"],"illumination":reference["illumination"],
                 "scenario":reference["scenario"],"reference_tau":key[1],
-                "loading_factor":reference["loading_factor"],"spectral_tau":[case["tau"] for case in aligned],
+                "loading_factor":reference["loading_factor"],"spectral_loading_factors":[case["loading_factor"] for case in aligned],"spectral_tau":[case["tau"] for case in aligned],
                 "channels":[]}
         for ci,channel in enumerate(response["channels"]):
             prefix=f"condition{index}_{channel}"
@@ -91,6 +97,10 @@ def run(root,output,mode,profile):
                     (source[...,0]<0)|(np.linalg.norm(source[...,1:],axis=-1)>source[...,0]))),
                 "replicates":per_seed})
         report["conditions"].append(result)
+        print(json.dumps({"mode":mode,"profile":profile,"radiation_component":report["radiation_component"],
+              "view":reference["view"]["name"],"reference_tau":key[1],"illumination":key[2],"scenario":key[3],
+              "channels":[{"channel":ch["channel"],"unfiltered_radiance_sum":ch["unfiltered_radiance_sum"],
+                "analyzers":ch["analyzers"]} for ch in result["channels"]]},allow_nan=False),flush=True)
     np.savez_compressed(output/"band_stokes.npz",**arrays)
     (output/"report.json").write_text(json.dumps(report,indent=2,allow_nan=False))
     print(json.dumps({"mode":mode,"profile":profile,"conditions":len(report["conditions"]),

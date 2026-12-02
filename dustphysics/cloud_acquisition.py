@@ -1,5 +1,5 @@
 """Dust-cloud acquisition observables, not a target detector or transport solver."""
-from math import radians
+from math import radians, degrees, atan2, hypot
 import numpy as np
 
 from .instrument import transmitted_intensity
@@ -25,11 +25,18 @@ def cloud_maps(observed, clean, angles_deg):
           "circular_plus":(intensity+s[...,3])/2,"circular_minus":(intensity-s[...,3])/2}
     total=float(intensity.sum())
     abs_contrast=float(np.abs(contrast).sum())
+    q_sum,u_sum=(float(s[...,j].sum()) for j in (1,2))
+    net_linear=hypot(q_sum,u_sum)
     metrics={"mean_intensity":float(intensity.mean()),
              "mean_signed_cloud_contrast":float(contrast.mean()),
              "mean_absolute_cloud_contrast":float(np.abs(contrast).mean()),
              "intensity_weighted_dolp":float(linear.sum())/total if total>0 else None,
              "intensity_weighted_abs_docp":float(np.abs(s[...,3]).sum())/total if total>0 else None,
+             "unfiltered_radiance_sum":total,
+             "ideal_unpolarized_rejection_percent":50.,
+             "ideal_global_max_rejection_percent":50*(1+net_linear/total) if total>0 else None,
+             "ideal_global_rejecting_angle_deg":(degrees(atan2(u_sum,q_sum))/2+90)%180 if net_linear>0 else None,
+             "ideal_pixelwise_max_rejection_percent":50*(1+float(linear.sum())/total) if total>0 else None,
              "analyzers":[]}
     for angle in angles_deg:
         p=transmitted_intensity(s,parallel=1.,perpendicular=0.,angle_rad=radians(angle))
@@ -39,8 +46,14 @@ def cloud_maps(observed, clean, angles_deg):
         maps[f"linear_{angle:g}"]=p
         maps[f"linear_{angle:g}_contrast"]=delta
         maps[f"linear_{angle:g}_selective_contrast"]=selective
+        filtered=float(p.sum())
+        retained=filtered/total if total>0 else None
+        rejection=100*(1-retained) if retained is not None else None
         metrics["analyzers"].append({"angle_deg":angle,
-            "fraction_radiance_retained":float(p.sum())/total if total>0 else None,
+            "filtered_radiance_sum":filtered,
+            "fraction_radiance_retained":retained,
+            "rejection_percent":rejection,
+            "selective_rejection_percentage_points":rejection-50 if rejection is not None else None,
             "mean_selective_contrast":float(selective.mean()),
             "contrast_ratio_after_half_throughput_normalization":
                 float(2*np.abs(delta).sum())/abs_contrast if abs_contrast>0 else None})
