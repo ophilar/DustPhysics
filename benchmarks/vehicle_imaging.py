@@ -267,18 +267,19 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                     objects["environment"]={"type":"constant","radiance":1.}
                 if illumination is not None:
                     if diffuse:
-                        from dustphysics.imaging import diffuse_directional_emitters
+                        from dustphysics.imaging import diffuse_environment
                         if mode=="thermal":
                             from dustphysics.thermal import planck_wavelength
                             upper=planck_wavelength(wavelength,illumination["sky_k"])
                             lower=planck_wavelength(wavelength,illumination["ground_k"])
                         else:
                             upper,lower=illumination["sky_radiance"],illumination["ground_radiance"]
-                        objects.update(diffuse_directional_emitters(upper,lower,**controls["diffuse_quadrature"]))
+                        objects["environment"]=diffuse_environment(upper,lower,**controls["diffuse_environment"])
                     else:
                         objects["sun"]={"type":"directional","direction":illumination["direction"],
                                         "irradiance":illumination["irradiance"]}
-                scene=polarized_scene(model,sensor=sensor,objects=objects,max_depth=-1)
+                scene=polarized_scene(model,sensor=sensor,objects=objects,max_depth=-1,
+                                      hide_emitters=bool(diffuse))
                 return render_stokes(scene,seed=seed,spp=spp)
             prefix=f"wave{wi}_view{vi}"
             if not cloud:

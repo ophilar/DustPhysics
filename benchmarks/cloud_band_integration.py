@@ -126,7 +126,7 @@ if __name__=="__main__":
     p.add_argument("--root",type=Path,required=True)
     p.add_argument("--output",type=Path,required=True)
     p.add_argument("--mode",choices=("visible","thermal"),required=True)
-    p.add_argument("--profile",choices=("cloud_screen","cloud_dense","cloud_scatter_screen","cloud_scatter_dense","cloud_diffuse_screen","cloud_diffuse_dense"),required=True)
+    p.add_argument("--profile",choices=("cloud_screen","cloud_dense","cloud_scatter_screen","cloud_scatter_dense","cloud_diffuse_dense"),required=True)
     p.add_argument("--solar-reference",type=Path,help="Verified TSIS-1 acquisition directory; external scattering only")
     args=p.parse_args()
     run(args.root,args.output,args.mode,args.profile,solar_reference=args.solar_reference)
