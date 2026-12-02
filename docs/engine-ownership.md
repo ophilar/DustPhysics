@@ -290,3 +290,6 @@ The [exploratory spectral run](https://github.com/ophilar/DustPhysics/actions/ru
 ### Primary cloud-acquisition correction
 
 The user clarified that the scientific object is the dust cloud itself rather than a target behind it. New cloud profiles omit target geometry, retain the same native transport, parcel inventory, camera geometry and physical loading, and use cloud-versus-clean contrast and polarization maps. The thermal complement is shared with the historical target experiment. A generic energy-response integration operator combines spectral Stokes before nonlinear metrics. Coarse measured RGB response nodes and ideal LWIR response are explicitly labeled exploratory. Full instrument response and illumination remain uncalibrated. See the updated research program. Native verification pending.
+
+
+The primary external-scattered-light comparison now has independent LWIR directional-source cloud profiles, using the same native full-Stokes renderer and cloud-only acquisition/metric pipeline as visible. No emission or background-source subtraction is needed for these off-axis controls. General external sky/ground scattering with direct background still requires a validated source decomposition. See [research program](research-program.md). Verification pending.

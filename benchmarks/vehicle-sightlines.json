@@ -418,6 +418,37 @@
         "grid_refinement": 1,
         "film_refinement": 1,
         "objective": "cloud"
+      },
+      "cloud_scatter_screen": {
+        "modes": [
+          "thermal"
+        ],
+        "loading_selection": [
+          null,
+          0.1,
+          1,
+          3
+        ],
+        "grid_refinement": 1,
+        "film_refinement": 1,
+        "objective": "cloud",
+        "radiation_component": "external_scattering",
+        "scope": "LWIR external directional scattering only, normalized incident spectral irradiance, no thermal emission or directly visible source; same physical loading and propagation directions as RGB.",
+        "spp": 8192
+      },
+      "cloud_scatter_dense": {
+        "modes": [
+          "thermal"
+        ],
+        "loading_selection": [
+          10
+        ],
+        "grid_refinement": 1,
+        "film_refinement": 1,
+        "objective": "cloud",
+        "radiation_component": "external_scattering",
+        "scope": "LWIR external directional scattering only, normalized incident spectral irradiance, no thermal emission or directly visible source; same physical loading and propagation directions as RGB.",
+        "spp": 8192
       }
     },
     "cloud": {

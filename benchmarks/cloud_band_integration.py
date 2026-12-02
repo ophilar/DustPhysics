@@ -112,6 +112,6 @@ if __name__=="__main__":
     p.add_argument("--root",type=Path,required=True)
     p.add_argument("--output",type=Path,required=True)
     p.add_argument("--mode",choices=("visible","thermal"),required=True)
-    p.add_argument("--profile",choices=("cloud_screen","cloud_dense"),required=True)
+    p.add_argument("--profile",choices=("cloud_screen","cloud_dense","cloud_scatter_screen","cloud_scatter_dense"),required=True)
     args=p.parse_args()
     run(args.root,args.output,args.mode,args.profile)
