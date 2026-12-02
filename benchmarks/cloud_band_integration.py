@@ -1,0 +1,107 @@
+"""Assemble cloud-only wavelength artifacts into matched spectral channels."""
+import argparse
+import json
+from pathlib import Path
+import numpy as np
+from dustphysics.cloud_acquisition import cloud_maps, integrate_stokes
+
+
+def read_shards(root):
+    shards={}
+    for path in sorted(root.rglob("vehicle-imaging-evidence/report.json")):
+        report=json.loads(path.read_text())
+        if report["objective"]!="cloud" or not report["complete"]:
+            raise ValueError(f"Require complete cloud-only report: {path}")
+        waves={case["wavelength_m"] for case in report["views"]}
+        wavelength,=waves
+        node=round(wavelength*1e9,9)
+        if node in shards:
+            raise ValueError(f"Duplicate wavelength {node}")
+        cases={}
+        with np.load(path.parent/"stokes.npz",allow_pickle=False) as arrays:
+            for view in report["views"]:
+                for case in view["cloud_cases"]:
+                    key=(view["view"]["name"],view["loading"]["requested_reference_tau"],
+                         None if view["illumination"] is None else view["illumination"]["name"],
+                         case["name"])
+                    prefix=case["array_prefix"]
+                    if key in cases:
+                        raise ValueError(f"Duplicate cloud condition {key}")
+                    seeds=tuple(item["seed"] for item in case["replicates"])
+                    cases[key]={"loading_factor":view["loading"]["factor"],
+                                "view":view["view"],"illumination":view["illumination"],
+                                "scenario":{k:case[k] for k in ("name","dust_k","environment_k") if k in case},
+                                "tau":view["central_sightline_tau"],"seeds":seeds,
+                                **{name:arrays[f"{prefix}_{name}"] for name in ("observed","clean","dust_source")},
+                                "replicates":[arrays[f"{prefix}_seed{seed}_observed"] for seed in seeds]}
+        shards[node]=(report,cases)
+    return shards
+
+
+def run(root,output,mode,profile):
+    import mitsuba as mi
+    mi.set_variant("scalar_mono_polarized")
+    shards=read_shards(root)
+    if not shards:
+        raise ValueError("No cloud wavelength artifacts")
+    first,cases=next(iter(shards.values()))
+    response=first["configuration"]["imaging"]["cloud"]["spectral_responses"][mode]
+    nodes=response["wavelengths_nm"]
+    if set(shards)!=set(nodes):
+        raise ValueError(f"Expected spectral nodes {nodes}; obtained {sorted(shards)}")
+    for report,other in shards.values():
+        if (report["mode"]!=mode or report["profile"]!=profile
+            or report["snapshot"]!=first["snapshot"]
+            or report["configuration"]!=first["configuration"]
+            or report["grid"]!=first["grid"] or set(other)!=set(cases)):
+            raise ValueError("Unmatched spectral experiment provenance or conditions")
+    waves=np.asarray(nodes,dtype=float)*1e-9
+    weights=response["response"]
+    def integrate(images):
+        return integrate_stokes(waves,images,weights)
+    report={"mode":mode,"profile":profile,"objective":"cloud","response":response,
+            "snapshot":first["snapshot"],"grid":first["grid"],
+            "configuration":first["configuration"],"conditions":[]}
+    output.mkdir()
+    arrays={}
+    for index,(key,reference) in enumerate(cases.items()):
+        aligned=[shards[node][1][key] for node in nodes]
+        for other in aligned:
+            if any(other[name]!=reference[name] for name in ("view","illumination","scenario","loading_factor","seeds")):
+                raise ValueError("Spectral conditions have different physical loading, geometry or seeds")
+        images={name:integrate([case[name] for case in aligned]) for name in ("observed","clean","dust_source")}
+        replicates=[integrate([case["replicates"][j] for case in aligned]) for j in range(len(reference["seeds"]))]
+        result={"view":reference["view"],"illumination":reference["illumination"],
+                "scenario":reference["scenario"],"reference_tau":key[1],
+                "loading_factor":reference["loading_factor"],"spectral_tau":[case["tau"] for case in aligned],
+                "channels":[]}
+        for ci,channel in enumerate(response["channels"]):
+            prefix=f"condition{index}_{channel}"
+            obs,bg,source=(images[name][ci] for name in ("observed","clean","dust_source"))
+            maps,metrics=cloud_maps(obs,bg,first["configuration"]["imaging"]["analyzer_angles_deg"])
+            arrays.update({f"{prefix}_{name}":image[ci] for name,image in images.items()})
+            arrays.update({f"{prefix}_{name}":image for name,image in maps.items()})
+            per_seed=[]
+            for seed,replicate in zip(reference["seeds"],replicates):
+                arrays[f"{prefix}_seed{seed}_observed"]=replicate[ci]
+                _,m=cloud_maps(replicate[ci],bg,first["configuration"]["imaging"]["analyzer_angles_deg"])
+                per_seed.append({"seed":seed,**m})
+            result["channels"].append({"channel":channel,"array_prefix":prefix,**metrics,
+                "dust_source_nonphysical_pixels":int(np.count_nonzero(
+                    (source[...,0]<0)|(np.linalg.norm(source[...,1:],axis=-1)>source[...,0]))),
+                "replicates":per_seed})
+        report["conditions"].append(result)
+    np.savez_compressed(output/"band_stokes.npz",**arrays)
+    (output/"report.json").write_text(json.dumps(report,indent=2,allow_nan=False))
+    print(json.dumps({"mode":mode,"profile":profile,"conditions":len(report["conditions"]),
+                      "channels":response["channels"],"scope":response["scope"]}))
+
+
+if __name__=="__main__":
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--root",type=Path,required=True)
+    p.add_argument("--output",type=Path,required=True)
+    p.add_argument("--mode",choices=("visible","thermal"),required=True)
+    p.add_argument("--profile",choices=("cloud_screen","cloud_dense"),required=True)
+    args=p.parse_args()
+    run(args.root,args.output,args.mode,args.profile)
