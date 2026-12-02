@@ -172,6 +172,226 @@
           "target_k": 294.15
         }
       ]
+    },
+    "profiles": {
+      "screen": {
+        "modes": [
+          "visible",
+          "thermal"
+        ],
+        "loading_selection": [
+          null,
+          0.1,
+          1,
+          3
+        ],
+        "grid_refinement": 1,
+        "film_refinement": 1
+      },
+      "dense": {
+        "modes": [
+          "visible",
+          "thermal"
+        ],
+        "loading_selection": [
+          10
+        ],
+        "grid_refinement": 1,
+        "film_refinement": 1
+      },
+      "confirm": {
+        "modes": [
+          "visible"
+        ],
+        "wavelength_nm": 660,
+        "loading_selection": [
+          0.1
+        ],
+        "grid_refinement": 1,
+        "film_refinement": 1,
+        "seeds": [
+          101,
+          102,
+          103,
+          104
+        ],
+        "spp": 16384,
+        "clean_spp": 8192,
+        "illuminations": [
+          {
+            "name": "transverse_30deg",
+            "direction": [
+              0,
+              0.8660254037844387,
+              -0.49999999999999994
+            ],
+            "irradiance": 1
+          },
+          {
+            "name": "transverse_45deg",
+            "direction": [
+              0,
+              0.7071067811865476,
+              -0.7071067811865475
+            ],
+            "irradiance": 1
+          },
+          {
+            "name": "transverse_60deg",
+            "direction": [
+              0,
+              0.5000000000000001,
+              -0.8660254037844386
+            ],
+            "irradiance": 1
+          }
+        ]
+      },
+      "confirm_grid": {
+        "modes": [
+          "visible"
+        ],
+        "wavelength_nm": 660,
+        "loading_selection": [
+          0.1
+        ],
+        "grid_refinement": 2,
+        "film_refinement": 1,
+        "seeds": [
+          101,
+          102,
+          103,
+          104
+        ],
+        "spp": 16384,
+        "clean_spp": 8192,
+        "illuminations": [
+          {
+            "name": "transverse_30deg",
+            "direction": [
+              0,
+              0.8660254037844387,
+              -0.49999999999999994
+            ],
+            "irradiance": 1
+          },
+          {
+            "name": "transverse_45deg",
+            "direction": [
+              0,
+              0.7071067811865476,
+              -0.7071067811865475
+            ],
+            "irradiance": 1
+          },
+          {
+            "name": "transverse_60deg",
+            "direction": [
+              0,
+              0.5000000000000001,
+              -0.8660254037844386
+            ],
+            "irradiance": 1
+          }
+        ]
+      },
+      "confirm_film": {
+        "modes": [
+          "visible"
+        ],
+        "wavelength_nm": 660,
+        "loading_selection": [
+          0.1
+        ],
+        "grid_refinement": 1,
+        "film_refinement": 2,
+        "seeds": [
+          101,
+          102,
+          103,
+          104
+        ],
+        "spp": 16384,
+        "clean_spp": 8192,
+        "illuminations": [
+          {
+            "name": "transverse_30deg",
+            "direction": [
+              0,
+              0.8660254037844387,
+              -0.49999999999999994
+            ],
+            "irradiance": 1
+          },
+          {
+            "name": "transverse_45deg",
+            "direction": [
+              0,
+              0.7071067811865476,
+              -0.7071067811865475
+            ],
+            "irradiance": 1
+          },
+          {
+            "name": "transverse_60deg",
+            "direction": [
+              0,
+              0.5000000000000001,
+              -0.8660254037844386
+            ],
+            "irradiance": 1
+          }
+        ]
+      },
+      "confirm_phase": {
+        "modes": [
+          "visible"
+        ],
+        "wavelength_nm": 660,
+        "loading_selection": [
+          0.1
+        ],
+        "grid_refinement": 1,
+        "film_refinement": 1,
+        "seeds": [
+          101,
+          102,
+          103,
+          104
+        ],
+        "spp": 16384,
+        "clean_spp": 8192,
+        "illuminations": [
+          {
+            "name": "transverse_30deg",
+            "direction": [
+              0,
+              0.8660254037844387,
+              -0.49999999999999994
+            ],
+            "irradiance": 1
+          },
+          {
+            "name": "transverse_45deg",
+            "direction": [
+              0,
+              0.7071067811865476,
+              -0.7071067811865475
+            ],
+            "irradiance": 1
+          },
+          {
+            "name": "transverse_60deg",
+            "direction": [
+              0,
+              0.5000000000000001,
+              -0.8660254037844386
+            ],
+            "irradiance": 1
+          }
+        ],
+        "phase_tolerance": 0.0005
+      }
     }
   }
 }

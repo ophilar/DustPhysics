@@ -78,3 +78,26 @@ class VehicleScreenTests(unittest.TestCase):
                                 target_k=303.15,unit_boundary=h,unit_target=target,
                                 clean_unit_target=clean)
         np.testing.assert_allclose(hot[0],ambient*h+hot[4],rtol=1e-12)
+
+
+    def test_profile_refinement_preserves_domain_and_loading_reference(self):
+        import json
+        from pathlib import Path
+        from benchmarks.vehicle_imaging import acquisition_profile
+        config=json.loads(Path("benchmarks/vehicle-sightlines.json").read_text())
+        original=UniformGrid(**config["grid"])
+        fine,controls=acquisition_profile(config,"visible","confirm_grid")
+        grid=UniformGrid(**fine["grid"])
+        self.assertEqual(grid.origin_m,original.origin_m)
+        self.assertEqual(tuple(n*h for n,h in zip(grid.shape,grid.spacing_m)),
+                         tuple(n*h for n,h in zip(original.shape,original.spacing_m)))
+        self.assertEqual(grid.cell_volume_m3,original.cell_volume_m3/8)
+        self.assertEqual(fine["imaging"]["phase"]["max_weight_bytes"],
+                         8*config["imaging"]["phase"]["max_weight_bytes"])
+        self.assertEqual(controls["loading_selection"],[.1])
+        self.assertEqual(fine["imaging"]["visible"]["seeds"],[101,102,103,104])
+        self.assertEqual(config["imaging"]["visible"]["seeds"],[42,43,44,45])
+        self.assertEqual(config["grid"]["spacing_m"],[.5,.5,.5])
+        film,_=acquisition_profile(config,"visible","confirm_film")
+        self.assertEqual(film["imaging"]["film_width"],16)
+        self.assertEqual(film["imaging"]["film_height"],12)
