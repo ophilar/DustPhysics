@@ -103,7 +103,7 @@ jobs:
 
 
   vehicle-optics:
-    if: (github.event_name == 'workflow_run' && github.event.workflow_run.name == 'Native vehicle wake simulation' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.vehicle_run_id != '')
+    if: github.event_name == 'push' || (github.event_name == 'workflow_run' && github.event.workflow_run.name == 'Native vehicle wake simulation' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.vehicle_run_id != '')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -116,8 +116,9 @@ jobs:
         env:
           RUN_ID: ${{ github.event.workflow_run.id || inputs.vehicle_run_id }}
         run: |
-          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
-          echo "run_id=$RUN_ID" >> "$GITHUB_OUTPUT"
+          run_id="${RUN_ID:-$(python -c 'import json; print(json.load(open("benchmarks/foam_replay_config.json"))["vehicle_baseline_run_id"])')}"
+          [[ "$run_id" =~ ^[0-9]+$ ]]
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v8
         with:
           name: vehicle-wake-evidence
