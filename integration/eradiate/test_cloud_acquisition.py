@@ -148,14 +148,18 @@ class CloudAcquisitionTests(unittest.TestCase):
                     max_depth=-1,hide_emitters=True,tracking=tracking)
                 build_seconds=perf_counter()-start
                 start=perf_counter()
-                samples=np.array([render_stokes(scene,seed=seed,spp=65536)[0,0]
-                                  for seed in (51,52)])
+                # The optically thick conservative case has substantial path variance.
+                spp=262144 if tau==10. else 65536
+                seeds=(51,52,53,54) if tau==10. else (51,52)
+                samples=np.array([render_stokes(scene,seed=seed,spp=spp)[0,0]
+                                  for seed in seeds])
                 elapsed=perf_counter()-start
                 mean=samples.mean(axis=0)
                 print("dense tracking",tau,name,"build_s",build_seconds,
                       "render_s",elapsed,"Stokes",mean.tolist(),
                       "replicates",samples.tolist(),flush=True)
-                np.testing.assert_allclose(mean,expected,rtol=0.,atol=.06)
+                with self.subTest(tau=tau,tracking=name):
+                    np.testing.assert_allclose(mean,expected,rtol=0.,atol=.06)
 
     def test_solar_weighting_before_polarization_ratio(self):
         # Oppositely polarized wavelengths: spectral weights must act
