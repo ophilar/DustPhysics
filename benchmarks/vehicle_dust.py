@@ -93,7 +93,12 @@ def configure(case, source, carrier_time, upstream):
     template=upstream/"tutorials/incompressibleFluid/mixerVesselHorizontal2DParticles"
     for name in ("cloudProperties","g"):
         shutil.copyfile(template/"constant"/name,case/"constant"/name)
-    shutil.copyfile(template/"system/functions",case/"system/functions")
+    # The carrier is steady SIMPLE; the native functions module constructs a
+    # transient movingMesh solver that requires PIMPLE even with frozen fields.
+    # Reuse the installed functions tutorial dictionary, not a second solver policy.
+    for name in ("functions","fvSolution"):
+        shutil.copyfile(template/"system"/name,case/"system"/name)
+    subprocess.run(["foamDictionary",str(case/"system/fvSolution"),"-entry","PIMPLE","-value"],check=True)
     def set_entry(file,key,value):
         subprocess.run(["foamDictionary",str(case/file),"-entry",key,"-set",str(value)],check=True)
     cloud="constant/cloudProperties"
