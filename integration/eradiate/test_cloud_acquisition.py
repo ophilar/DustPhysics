@@ -30,3 +30,21 @@ class CloudAcquisitionTests(unittest.TestCase):
         s=np.array([[[[2.,2.,0.,0.]]],[[[2.,-2.,0.,0.]]]])
         result=integrate_stokes([1.,2.],s,[[1.,0.],[1.,1.]])
         np.testing.assert_allclose(result[:,0,0,:],[[2.,0.,0.,0.],[1.,-1.,0.,0.]])
+
+
+    def test_integrated_global_angle_and_raw_rejection(self):
+        s=np.array([[[10.,6.,0.,0.],[10.,-6.,0.,0.]]])
+        _,m=cloud_maps(s,np.zeros_like(s),[0,90])
+        self.assertEqual(m["unfiltered_radiance_sum"],20.)
+        self.assertEqual(m["ideal_global_max_rejection_percent"],50.)
+        self.assertIsNone(m["ideal_global_rejecting_angle_deg"])
+        self.assertEqual(m["ideal_pixelwise_max_rejection_percent"],80.)
+        for a in m["analyzers"]:
+            self.assertAlmostEqual(a["rejection_percent"],50.)
+            self.assertAlmostEqual(a["selective_rejection_percentage_points"],0.)
+        _,p=cloud_maps(s[:,:1],np.zeros_like(s[:,:1]),[0,90])
+        self.assertAlmostEqual(p["analyzers"][1]["rejection_percent"],80.)
+        self.assertAlmostEqual(p["analyzers"][1]["selective_rejection_percentage_points"],30.)
+        self.assertEqual(p["ideal_global_rejecting_angle_deg"],90.)
+        _,zero=cloud_maps(np.zeros_like(s),np.zeros_like(s),[0])
+        self.assertIsNone(zero["analyzers"][0]["rejection_percent"])
