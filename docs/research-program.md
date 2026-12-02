@@ -17,9 +17,9 @@ Use existing physics engines, parcel readers, material data, spatial phase model
 | Stage | Required evidence | Current state (2026-12-02) |
 |---|---|---|
 | Native carrier and prescribed dust transport | Native flow/parcel output, mass conservation | Passed |
-| Optical snapshot reconciliation | Native total and active/inactive parcel mass and counts, all mapped to exact native write time | Explicit native write/execute timing alignment implemented; full-series verification pending |
+| Optical snapshot reconciliation | Native total and active/inactive parcel mass and counts, all mapped to exact native write time | Passed: all 12 positive-time exports reconciled to their preceding physical state |
 | Native vector solver | Heterogeneous Mie and Rayleigh oracle, spatial Mueller blend, multiple scattering and analyzer tests | Passed for synthetic fixtures |
-| Vehicle scene acquisition | Common geometry at both standoffs, source-tagged clean/dusty Stokes images, calibrated or explicitly illustrative target/ground | Initial 520 nm diagnostic-plane screen implemented, native verification pending |
+| Vehicle scene acquisition | Common geometry at both standoffs, source-tagged clean/dusty Stokes images, calibrated or explicitly illustrative target/ground | Passed: first 520 nm native diagnostic-plane images at 30/50 m, two seeds |
 | LWIR emission and propagation | Kirchhoff-consistent cell source, thermal emission propagated through extinction and scattering; analytic pure-absorption slab and independent vector comparator | Source adapter and independent slab comparator exist; native 3D thermal emission pending |
 | Regime map | Matched-resource comparisons, replicated seeds and uncertainty, convergence and sensitivity | Pending |
 | Experimental proposal | Ranked test conditions, predicted effect and uncertainty, measurement protocol | Pending |
@@ -50,4 +50,4 @@ A regime map with absolute effect sizes and uncertainty, representative clean/du
 
 ## Restart
 
-Verify each positive-time native VTK export against its exact preceding native cloud state (separate file label and physical time) before using it for quantitative imaging. Then run full-vector camera acquisition from that exact archived population, extend to thermal emission, and perform the registered matched-resource sweep. Preserve all negative or unresolved evidence.
+All twelve positive-time exports reconciled and initial vector images rendered. Continue with explicitly configured frozen-population optical-depth and target-brightness sensitivity, spectral/illumination sweep, thermal emission, and converged held-out matched-resource experiments. The initial thin-cloud result provides a control, not a general polarization-benefit result. Preserve all negative or unresolved evidence.

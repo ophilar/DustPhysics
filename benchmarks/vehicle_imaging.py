@@ -7,9 +7,9 @@ same archived parcel population, native medium and geometry for every
 paired acquisition. The output is research screening, not a detection claim.
 """
 import json
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from importlib.metadata import version
-from math import radians
+from math import radians, fsum, pi, isfinite
 import numpy as np
 
 from dustphysics.imaging import polarized_scene, render_stokes
@@ -56,7 +56,37 @@ def source_metrics(background, target, clean, angles_deg):
     return result
 
 
-def render_vehicle_screen(grid, parcels, samples, config, output, snapshot):
+def loading_cases(rays, reference_view, reference_wavelength_m, depths):
+    """One common loading per scenario, never a per-view or per-band rescaling."""
+    view, = (ray for ray in rays if ray["name"]==reference_view)
+    row, = (row for row in view["spectrum"] if row["wavelength_m"]==reference_wavelength_m)
+    baseline = row["optical_depth"]
+    if not isfinite(baseline) or baseline<=0:
+        raise ValueError("Positive finite reference optical depth required")
+    if any(not isfinite(tau) or tau<=0 for tau in depths) or len(depths)!=len(set(depths)):
+        raise ValueError("Require distinct positive screening optical depths")
+    return [{"requested_reference_tau":None,"reference_tau":baseline,"factor":1.},
+            *({"requested_reference_tau":tau,"reference_tau":tau,"factor":tau/baseline}
+              for tau in depths)]
+
+
+def scale_loading(model, factor):
+    """Uniformly scale all number densities, retaining the exact phase/albedo.
+
+    Only valid as a prescribed frozen-population optical sensitivity, not
+    a new carrier/dust simulation or an entrainment-law prediction.
+    """
+    if not isfinite(factor) or factor<=0:
+        raise ValueError("Require a positive finite loading factor")
+    original=model.volume.extinction
+    with np.errstate(over="raise",under="ignore",invalid="raise"):
+        extinction=np.asarray(original.astype(np.float64)*factor,dtype=original.dtype)
+    if not np.all(np.isfinite(extinction)) or np.any((original>0)&(extinction<=0)):
+        raise ArithmeticError("Scaled extinction outside native representation")
+    return replace(model,volume=replace(model.volume,extinction=extinction))
+
+
+def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays):
     import mitsuba as mi
     mi.set_variant("scalar_mono_polarized")
     settings=config["imaging"]
@@ -65,7 +95,21 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot):
     wavelengths=settings["wavelengths_m"]
     if not wavelengths or len(wavelengths)!=len(set(wavelengths)):
         raise ValueError("Require distinct explicit imaging wavelengths")
-    report={"scope":settings["scope"],"snapshot":snapshot,
+    from dustphysics.coupling import cell_parcels
+    cells=cell_parcels(parcels,grid)
+    solid_fraction=max((fsum(p.multiplicity*pi/6*p.diameter_m**3 for p in items)/grid.cell_volume_m3
+                        for items in cells.values()),default=0.)
+    cases=loading_cases(rays,settings["loading_reference_view"],
+                        settings["loading_reference_wavelength_m"],settings["reference_optical_depths"])
+    multipliers=settings["target_radiance_multipliers"]
+    if not multipliers or len(multipliers)!=len(set(multipliers)) or any(not isfinite(f) or f<=0 for f in multipliers):
+        raise ValueError("Require distinct positive target radiance multipliers")
+    for case in cases:
+        case["max_cell_solid_fraction"]=solid_fraction*case["factor"]
+        if case["max_cell_solid_fraction"]>=1:
+            raise ValueError("Unphysical scaled solid volume fraction")
+    report={"loading_model":"uniform multiplicity scaling of one audited frozen CFD snapshot",
+            "loading_cases":cases,"scope":settings["scope"],"snapshot":snapshot,
             "grid":asdict(grid),"configuration":config,"packages":{
             name:version(name) for name in ("eradiate-mitsuba","miepython","numpy")},
             "views":[]}
@@ -113,18 +157,31 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot):
             prefix=f"wave{wi}_view{vi}"
             clean_image=acquire(clean,sun=False,emit=True,seed=settings["seeds"][0],spp=settings["clean_spp"])
             arrays[f"{prefix}_clean"]=clean_image
-            result={"view":view,"wavelength_m":wavelength,"material":asdict(sample),
-                    "component_count":dusty.component_count,"phase_weight_bytes":dusty.weight_bytes,
-                    "array_prefix":prefix,"replicates":[]}
-            for seed in settings["seeds"]:
-                background=acquire(dusty,sun=True,emit=False,seed=seed,spp=settings["spp"])
-                target_image=acquire(dusty,sun=False,emit=True,seed=seed,spp=settings["spp"])
-                arrays[f"{prefix}_seed{seed}_background"]=background
-                arrays[f"{prefix}_seed{seed}_target"]=target_image
-                metrics=source_metrics(background,target_image,clean_image,settings["analyzer_angles_deg"])
-                result["replicates"].append({"seed":seed,**metrics})
-                print(json.dumps({"view":view["name"],"wavelength_m":wavelength,"seed":seed,**metrics},allow_nan=False),flush=True)
-            report["views"].append(result)
+            ray, = (ray for ray in rays if ray["name"]==view["name"])
+            row, = (row for row in ray["spectrum"] if row["wavelength_m"]==wavelength)
+            for li,case in enumerate(cases):
+                model=scale_loading(dusty,case["factor"])
+                case_prefix=f"{prefix}_load{li}"
+                result={"view":view,"wavelength_m":wavelength,"material":asdict(sample),
+                        "loading":case,"central_sightline_tau":row["optical_depth"]*case["factor"],
+                        "component_count":model.component_count,"phase_weight_bytes":model.weight_bytes,
+                        "array_prefix":case_prefix,"clean_array":f"{prefix}_clean","replicates":[]}
+                for seed in settings["seeds"]:
+                    background=acquire(model,sun=True,emit=False,seed=seed,spp=settings["spp"])
+                    target_image=acquire(model,sun=False,emit=True,seed=seed,spp=settings["spp"])
+                    arrays[f"{case_prefix}_seed{seed}_background"]=background
+                    arrays[f"{case_prefix}_seed{seed}_target"]=target_image
+                    # Linear source scaling varies target brightness without
+                    # rerunning transport or changing the dust background.
+                    for multiplier in multipliers:
+                        metrics=source_metrics(background,multiplier*target_image,
+                                               multiplier*clean_image,settings["analyzer_angles_deg"])
+                        result["replicates"].append({"seed":seed,"target_radiance_multiplier":multiplier,**metrics})
+                        print(json.dumps({"view":view["name"],"wavelength_m":wavelength,
+                                          "loading_factor":case["factor"],"tau":result["central_sightline_tau"],
+                                          "seed":seed,"target_radiance_multiplier":multiplier,**metrics},
+                                         allow_nan=False),flush=True)
+                report["views"].append(result)
     np.savez_compressed(output/"stokes.npz",**arrays)
     with (output/"report.json").open("x") as stream:
         json.dump(report,stream,indent=2,allow_nan=False)

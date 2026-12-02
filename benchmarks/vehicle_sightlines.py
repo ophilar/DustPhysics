@@ -119,7 +119,7 @@ def run(args):
         from benchmarks.vehicle_imaging import render_vehicle_screen
         render_vehicle_screen(grid,moving,samples,config,args.imaging_output,
                               {"inventory":final,"material_provenance":provenance,
-                               "mass_audit_sha256":report["mass_audit_sha256"]})
+                               "mass_audit_sha256":report["mass_audit_sha256"]},rays)
 
 
 if __name__=="__main__":
