@@ -214,3 +214,23 @@ Restart: acquire actual size-bin spectra and optical/aerodynamic conversion meta
 ### D03/D08 all-direction diffuse illumination control (2026-12-02)
 
 Replace the selected single-angle screening condition with an angularly integrated diffuse external source. For each upper/lower hemisphere use 4 Gauss-Legendre nodes in zenith cosine and 8 uniform azimuths; every native directional emitter receives radiance multiplied by its solid-angle quadrature weight. All emitters are present in one native full-Stokes multiple-scattering scene. Directional sources isolate external scattered radiance without a direct background. Compare isotropic illumination to illustrative upper/lower anisotropy: normalized RGB sky/ground radiance 1/0.2, LWIR blackbody brightness temperatures 250/300 K (isotropic control 293.15 K). The LWIR input already has physical spectral Planck weighting; do not apply solar spectral weights to it. These brightness temperatures and radiance ratios are sensitivity choices, not weather-calibrated measurements. Use 30/50 m and common reference tau=0.1,3,10 across all seven existing spectral nodes; retain original archived directional experiments and profiles. Test hemisphere quadrature zeroth/first/second moments, zero scattering without dust and with pure absorption, and optically thin isotropic Rayleigh scattering against the unpolarized analytic limit. Source changes are implemented; native execution and angular quadrature convergence pending. Original two-size wake retained for the first all-direction control. Field-informed size priors, full-band response, direct-plus-diffuse physical illumination, and simultaneous dust emission remain subsequent work; no sensor-level conclusion yet.
+
+
+### D03/D08 broadband directional superposition checkpoint (2026-12-02)
+
+[Native LWIR band integration](https://github.com/ophilar/DustPhysics/actions/runs/46910406830) and [RGB band integration](https://github.com/ophilar/DustPhysics/actions/runs/46911548101) passed. At 50 m and 520 nm reference tau=3, TSIS-1 weighted transverse-only rejection with a common 135-degree ideal analyzer is R 41.6588%, G 51.7222%, B 55.0214%, LWIR 80.2428%. The 45-degree analyzer reverses these values. These are coarse three-/four-node relative solar-spectrum results, not a calibrated full thermal scene.
+
+By linearity of the native radiative transfer model, superpose the three archived unit-irradiance directional-source solutions (transverse, upstream, downstream) at equal incident weights. Calculate R_mix = sum(I_j R_j)/sum(I_j) for each fixed analyzer, using the unfiltered band radiance sums and rejection percentages in the native integration job logs; this is equivalent to adding the filtered and unfiltered linear signals before forming their ratio. No averaging of rejection percentages alone, no additional native run, no interpretation as isotropic illumination. Source normalization and matched physical state are identical within each channel.
+
+| Reference tau | Channel | 0° | 45° | 90° | 135° |
+|---:|---|---:|---:|---:|---:|
+| 3 | R | 51.8191 | 51.4124 | 48.1809 | 48.5876 |
+| 3 | G | 53.7343 | 49.6916 | 46.2657 | 50.3084 |
+| 3 | B | 54.6852 | 49.1657 | 45.3148 | 50.8343 |
+| 3 | LWIR | 40.7588 | 44.0223 | 59.2412 | 55.9777 |
+| 10 | R | 51.7246 | 51.3808 | 48.2754 | 48.6192 |
+| 10 | G | 52.4776 | 50.1701 | 47.5224 | 49.8299 |
+| 10 | B | 53.1588 | 49.6443 | 46.8412 | 50.3557 |
+| 10 | LWIR | 40.4724 | 43.1534 | 59.5276 | 56.8466 |
+
+The multi-direction screen reduces the selective LWIR rejection from about 30 percentage points above ordinary ideal-filter attenuation to about 9 percentage points at the best of the four tested common angles. The tested RGB channels favor a different orientation. This is a sparse three-direction control, not realistic hemispheric thermal illumination. At checkpoint, the all-direction diffuse code commit 7d2187d9 had no associated Actions runs visible; native diffuse verification and field-informed particle-size integration remain open. Restart by running the existing native polarized-volume admission and OpenFOAM artifact optical replay workflows on current main, using archived vehicle run 46843580396. No rerun of CFD is required.
