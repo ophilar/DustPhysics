@@ -64,11 +64,11 @@ class CloudAcquisitionTests(unittest.TestCase):
                 "film":{"type":"hdrfilm","width":1,"height":1,"rfilter":{"type":"box"}},
                 "sampler":{"type":"independent","sample_count":4096}}
         objects={"source":{"type":"directional","direction":[1,0,0],"irradiance":1.}}
-        def image(extinction,albedo,depth,spp):
+        def image(extinction,albedo,depth,spp,*,sources=objects):
             cells={(x,y,z):[BulkOptics(wave,extinction,extinction*(1-albedo),extinction*albedo)]
                    for x in range(2) for y in range(2) for z in range(2)}
             model=SpatialPhaseModel(make_volume(grid,wave,cells),{"type":"rayleigh_polarized"},1,0)
-            scene=polarized_scene(model,sensor=sensor,objects=objects,max_depth=depth)
+            scene=polarized_scene(model,sensor=sensor,objects=sources,max_depth=depth)
             return render_stokes(scene,seed=42,spp=spp)
         np.testing.assert_array_equal(image(0.,0.,-1,4096),0.)
         np.testing.assert_array_equal(image(.2,0.,-1,4096),0.)
@@ -88,6 +88,22 @@ class CloudAcquisitionTests(unittest.TestCase):
         _,metrics=cloud_maps(np.array([[[intensity,np.copysign(intensity,q),0.,0.]]]),
                              np.zeros_like(scatter),[0,90])
         self.assertGreater(metrics["ideal_global_max_rejection_percent"],98.)
+
+        from dustphysics.imaging import diffuse_directional_emitters
+        diffuse=diffuse_directional_emitters(1.,1.,zenith_nodes=4,azimuth_nodes=8)
+        weights=np.array([s["irradiance"] for s in diffuse.values()])
+        directions=np.array([s["direction"] for s in diffuse.values()])
+        np.testing.assert_allclose(weights.sum(),4*np.pi,rtol=1e-13)
+        np.testing.assert_allclose(weights @ directions,0.,atol=1e-13)
+        np.testing.assert_allclose((directions.T*weights) @ directions,4*np.pi/3*np.eye(3),atol=1e-13)
+        np.testing.assert_array_equal(image(0.,0.,-1,4096,sources=diffuse),0.)
+        np.testing.assert_array_equal(image(.02,0.,-1,4096,sources=diffuse),0.)
+        thin=image(.02,1.,-1,262144,sources=diffuse)[0,0]
+        # Isotropic incident radiance gives an unpolarized single-scattering
+        # source. At tau=.02 finite boundaries introduce O(tau^2) corrections.
+        expected=1-np.exp(-.02)
+        self.assertAlmostEqual(float(thin[0]),expected,delta=.12*expected)
+        self.assertLess(float(np.hypot(thin[1],thin[2])/thin[0]),.06)
 
 
     def test_solar_weighting_before_polarization_ratio(self):

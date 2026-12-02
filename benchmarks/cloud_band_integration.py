@@ -59,8 +59,9 @@ def run(root,output,mode,profile, *, solar_reference=None):
     waves=np.asarray(nodes,dtype=float)*1e-9
     scattered=mode=="visible" or first.get("radiation_component")=="external_scattering"
     weights=np.asarray(response["response"],dtype=float)
-    illumination_spectrum={"kind":"flat normalized incident spectrum" if scattered else "thermal SI spectrum already in transport images"}
-    if solar_reference is not None and scattered:
+    physical_thermal=first["radiance_units"]=="W m^-3 sr^-1"
+    illumination_spectrum={"kind":"thermal SI spectrum already in transport images" if physical_thermal else "flat normalized incident spectrum"}
+    if solar_reference is not None and scattered and not physical_thermal:
         from scripts.fetch_solar_spectrum import node_irradiance
         irradiance,provenance=node_irradiance(solar_reference,nodes)
         # Normalize by the peak for relative rejection; do not label output
@@ -125,7 +126,7 @@ if __name__=="__main__":
     p.add_argument("--root",type=Path,required=True)
     p.add_argument("--output",type=Path,required=True)
     p.add_argument("--mode",choices=("visible","thermal"),required=True)
-    p.add_argument("--profile",choices=("cloud_screen","cloud_dense","cloud_scatter_screen","cloud_scatter_dense"),required=True)
+    p.add_argument("--profile",choices=("cloud_screen","cloud_dense","cloud_scatter_screen","cloud_scatter_dense","cloud_diffuse_screen","cloud_diffuse_dense"),required=True)
     p.add_argument("--solar-reference",type=Path,help="Verified TSIS-1 acquisition directory; external scattering only")
     args=p.parse_args()
     run(args.root,args.output,args.mode,args.profile,solar_reference=args.solar_reference)

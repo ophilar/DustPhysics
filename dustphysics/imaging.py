@@ -56,3 +56,35 @@ def render_stokes(scene, *, seed, spp):
     if not np.allclose(stokes,stokes[..., :1],rtol=1e-5,atol=1e-7):
         raise ArithmeticError("Native monochromatic channels disagree")
     return stokes[...,0].astype(np.float64)
+
+
+def diffuse_directional_emitters(upper_radiance, lower_radiance, *, zenith_nodes, azimuth_nodes):
+    """Discretize unpolarized hemispheric radiance into native delta sources.
+
+    Gauss-Legendre integration in absolute zenith cosine and uniform
+    azimuth give each source its radiance times solid-angle weight.
+    Directions are propagation vectors (negative z for the upper sky).
+    Directional emitters isolate scattered light from direct background.
+    Angular convergence is an experiment requirement.
+    """
+    from math import pi
+    if any(not np.isfinite(v) or v < 0 for v in (upper_radiance, lower_radiance)):
+        raise ValueError("Require finite nonnegative hemisphere radiances")
+    if type(zenith_nodes) is not int or zenith_nodes < 1 or type(azimuth_nodes) is not int or azimuth_nodes < 4:
+        raise ValueError("Require positive zenith and at least four azimuth nodes")
+    nodes, weights = np.polynomial.legendre.leggauss(zenith_nodes)
+    mu, weights = (nodes + 1) / 2, weights / 2
+    phi = 2 * pi * np.arange(azimuth_nodes) / azimuth_nodes
+    sources = {}
+    for label, sign, radiance in (("sky", -1, upper_radiance), ("ground", 1, lower_radiance)):
+        if radiance == 0:
+            continue
+        for i, (z, w) in enumerate(zip(mu, weights)):
+            radial = np.sqrt(1 - z*z)
+            for j, angle in enumerate(phi):
+                sources[f"{label}_{i}_{j}"] = {
+                    "type": "directional",
+                    "direction": [float(radial*np.cos(angle)), float(radial*np.sin(angle)), float(sign*z)],
+                    "irradiance": float(radiance*w*2*pi/azimuth_nodes),
+                }
+    return sources
