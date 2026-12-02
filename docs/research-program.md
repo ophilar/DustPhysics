@@ -21,7 +21,7 @@ Use existing physics engines, parcel readers, material data, spatial phase model
 | Native vector solver | Heterogeneous Mie and Rayleigh oracle, spatial Mueller blend, multiple scattering and analyzer tests | Passed for synthetic fixtures |
 | Vehicle scene acquisition | Common geometry at both standoffs, source-tagged clean/dusty Stokes images, calibrated or explicitly illustrative target/ground | Passed: first 520 nm native diagnostic-plane images at 30/50 m, two seeds |
 | LWIR emission and propagation | Kirchhoff-consistent cell source, thermal emission propagated through extinction and scattering; analytic pure-absorption slab and independent vector comparator | Source adapter and independent slab comparator exist; native 3D thermal emission pending |
-| Regime map | Matched-resource comparisons, replicated seeds and uncertainty, convergence and sensitivity | Pending |
+| Regime map | Matched-resource comparisons, replicated seeds and uncertainty, convergence and sensitivity | Initial 520 nm loading/brightness screen passed; expanded visible spectral/directional screen pending |
 | Experimental proposal | Ranked test conditions, predicted effect and uncertainty, measurement protocol | Pending |
 
 ## Experiment design
@@ -51,3 +51,8 @@ A regime map with absolute effect sizes and uncertainty, representative clean/du
 ## Restart
 
 All twelve positive-time exports reconciled and initial vector images rendered. Continue with explicitly configured frozen-population optical-depth and target-brightness sensitivity, spectral/illumination sweep, thermal emission, and converged held-out matched-resource experiments. The initial thin-cloud result provides a control, not a general polarization-benefit result. Preserve all negative or unresolved evidence.
+
+
+## Initial dense-wake evidence (520 nm)
+
+[Native run](https://github.com/ophilar/DustPhysics/actions/runs/46858796718) completed all 60 paired conditions and 240 analyzer comparisons. At 50 m, faintest normalized target (0.01 multiplier), 45/135° channel pair, the two-seed mean dual gain was 1.02325, 1.02033, 1.00632, and 1.00628 for reference tau 0.1, 1, 3, and 10 respectively. Retained target radiance was 89.27%, 32.22%, 5.86%, and 0.04793%. All single absorbing analyzer gains remained below 1. These are screening results with arbitrary source brightness, not calibrated performance or confidence intervals. At tau 10 absolute target signal is extremely small; relative gains alone are not evidence of useful detection. The next screen uses the same audited population and common loading factors, all three visible material nodes (470/520/660 nm), three explicit 45-degree illumination directions, four seeds, all existing loading, brightness and analyzer conditions. The direction names describe the propagation vector relative to the wake x axis. Retain source-tagged radiance, intensity-weighted DoLP, absolute separation increment, detectability relative to clean target-only acquisition, ensemble-mean radiance metrics and replicate ranges. Ranges are numerical sensitivity diagnostics, not confidence intervals. Final convergence, held-out confirmation and LWIR thermal transport remain necessary.
