@@ -42,11 +42,7 @@ class PolarizedVolumeAdmission(unittest.TestCase):
         matrix = mixture.phase_matrix_sr_inv
         normalization = 2*pi*np.trapezoid(matrix[0,0],nodes)
         self.assertAlmostEqual(normalization,1,places=5)
-        def csv(values):
-            return ",".join(format(v,".17g") for v in values)
-        tabulated = {"type":"tabphase_polarized","nodes":csv(nodes)}
-        for i,j in ((0,0),(0,1),(1,1),(2,2),(2,3),(3,3)):
-            tabulated[f"m{i+1}{j+1}"] = csv(matrix[i,j])
+        tabulated = mixture.eradiate_config()
         cases = [("rayleigh",{"type":"rayleigh_polarized"},3/(16*pi),1.),
                  ("mie",tabulated,matrix[0,0,1024]/normalization,
                   abs(matrix[1,0,1024]/matrix[0,0,1024]))]
@@ -87,3 +83,43 @@ class PolarizedVolumeAdmission(unittest.TestCase):
                 self.assertLess(abs(actual_dolp-dolp),.02)
                 self.assertLess(abs(v/i),.01)
                 self.assertLessEqual(np.linalg.norm([q,u,v]),i*1.0001)
+
+
+    def test_spatial_mueller_blend(self):
+        from math import sqrt
+        import drjit as dr
+        from dustphysics.spatial_phase import spatial_phase_medium
+        sample = MaterialSample(550e-9,1.5,.01)
+        grid = UniformGrid((0,0,0),(1,1,1),(2,1,1))
+        parcels = [Parcel((.5,.5,.5),(0,0,0),1e-7,100),
+                   Parcel((.5,.5,.5),(0,0,0),3e-7,5),
+                   Parcel((1.5,.5,.5),(0,0,0),1e-7,10),
+                   Parcel((1.5,.5,.5),(0,0,0),3e-7,50)]
+        model = spatial_phase_medium(parcels,grid,sample,initial_intervals=16,
+                                     max_intervals=2048,tolerance=1e-3,
+                                     max_components=2,max_weight_bytes=8,
+                                     time_convention="+")
+        self.assertEqual(model.component_count,2)
+        phase = mi.load_dict(model.phase)
+        self.assertIsNotNone(mi.load_dict({"type":"eoheterogeneous",
+                                          **mitsuba_volumes(model.volume),"phase":phase}))
+        for x in (.5,1.5):
+            local = [p for p in parcels if p.position_m[0]==x]
+            it = mi.MediumInteraction3f()
+            it.p = [x,.5,.5]
+            it.wi = [0,0,-1]
+            it.sh_frame = mi.Frame3f(it.wi)
+            for cosine in (-.75,-.3,0.,.25,.8):
+                wo = mi.Vector3f(sqrt(1-cosine*cosine),0,cosine)
+                reference = mueller_mixture(local,sample,[cosine],time_convention="+")
+                matrix = reference.phase_matrix_sr_inv[:,:,0]
+                axis = dr.normalize(dr.cross(-wo,it.wi))
+                pin = dr.normalize(dr.cross(axis,-wo))
+                pout = dr.normalize(dr.cross(axis,it.wi))
+                expected = mi.mueller.rotate_mueller_basis(
+                    mi.Spectrum(matrix.tolist()),-wo,pin,mi.mueller.stokes_basis(-wo),
+                    it.wi,pout,mi.mueller.stokes_basis(it.wi))
+                actual,pdf = phase.eval_pdf(mi.PhaseFunctionContext(None),it,wo)
+                np.testing.assert_allclose(actual.numpy().squeeze(),
+                                           expected.numpy().squeeze(),rtol=.003,atol=.0002)
+                self.assertAlmostEqual(float(pdf),float(matrix[0,0]),delta=.0002)
