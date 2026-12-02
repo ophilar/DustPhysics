@@ -98,7 +98,7 @@ class PolarizedVolumeAdmission(unittest.TestCase):
         model = spatial_phase_medium(parcels,grid,sample,initial_intervals=16,
                                      max_intervals=2048,tolerance=1e-3,
                                      max_components=2,max_weight_bytes=8,
-                                     time_convention="+")
+                                     time_convention="+",angular_grid="adaptive")
         self.assertEqual(model.component_count,2)
         phase = mi.load_dict(model.phase)
         self.assertIsNotNone(mi.load_dict({"type":"eoheterogeneous",
