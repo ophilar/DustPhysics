@@ -39,7 +39,7 @@ def read_shards(root):
     return shards
 
 
-def run(root,output,mode,profile):
+def run(root,output,mode,profile, *, solar_reference=None):
     import mitsuba as mi
     mi.set_variant("scalar_mono_polarized")
     shards=read_shards(root)
@@ -57,13 +57,26 @@ def run(root,output,mode,profile):
             or report["grid"]!=first["grid"] or set(other)!=set(cases)):
             raise ValueError("Unmatched spectral experiment provenance or conditions")
     waves=np.asarray(nodes,dtype=float)*1e-9
-    weights=response["response"]
+    scattered=mode=="visible" or first.get("radiation_component")=="external_scattering"
+    weights=np.asarray(response["response"],dtype=float)
+    illumination_spectrum={"kind":"flat normalized incident spectrum" if scattered else "thermal SI spectrum already in transport images"}
+    if solar_reference is not None and scattered:
+        from scripts.fetch_solar_spectrum import node_irradiance
+        irradiance,provenance=node_irradiance(solar_reference,nodes)
+        # Normalize by the peak for relative rejection; do not label output
+        # as absolute ground-level radiance. All channels use one reference.
+        relative=irradiance/irradiance.max()
+        weights=weights*relative[:,None]
+        illumination_spectrum={"kind":"TSIS-1 top-of-atmosphere relative spectral weighting",
+            "source":provenance,"native_node_irradiance":irradiance.tolist(),
+            "relative_node_weights":relative.tolist(),
+            "reference":"maximum sampled node irradiance in this band"}
     def integrate(images):
         return integrate_stokes(waves,images,weights)
-    scattered=mode=="visible" or first.get("radiation_component")=="external_scattering"
     report={"mode":mode,"profile":profile,"objective":"cloud",
             "radiation_component":"external_scattering" if scattered else "total_thermal_observed",
-            "response":response,
+            "response":response,"illumination_spectrum":illumination_spectrum,
+            "effective_response_weights":weights.tolist(),
             "snapshot":first["snapshot"],"grid":first["grid"],
             "configuration":first["configuration"],"conditions":[]}
     output.mkdir()
@@ -97,7 +110,7 @@ def run(root,output,mode,profile):
                     (source[...,0]<0)|(np.linalg.norm(source[...,1:],axis=-1)>source[...,0]))),
                 "replicates":per_seed})
         report["conditions"].append(result)
-        print(json.dumps({"mode":mode,"profile":profile,"radiation_component":report["radiation_component"],
+        print(json.dumps({"mode":mode,"profile":profile,"radiation_component":report["radiation_component"],"illumination_spectrum":illumination_spectrum["kind"],
               "view":reference["view"]["name"],"reference_tau":key[1],"illumination":key[2],"scenario":key[3],
               "channels":[{"channel":ch["channel"],"unfiltered_radiance_sum":ch["unfiltered_radiance_sum"],
                 "analyzers":ch["analyzers"]} for ch in result["channels"]]},allow_nan=False),flush=True)
@@ -113,5 +126,6 @@ if __name__=="__main__":
     p.add_argument("--output",type=Path,required=True)
     p.add_argument("--mode",choices=("visible","thermal"),required=True)
     p.add_argument("--profile",choices=("cloud_screen","cloud_dense","cloud_scatter_screen","cloud_scatter_dense"),required=True)
+    p.add_argument("--solar-reference",type=Path,help="Verified TSIS-1 acquisition directory; external scattering only")
     args=p.parse_args()
-    run(args.root,args.output,args.mode,args.profile)
+    run(args.root,args.output,args.mode,args.profile,solar_reference=args.solar_reference)

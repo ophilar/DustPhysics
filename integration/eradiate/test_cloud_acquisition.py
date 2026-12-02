@@ -77,5 +77,24 @@ class CloudAcquisitionTests(unittest.TestCase):
         # integral through a unit slab, side illumination distance .5 m.
         expected=3/(16*np.pi)*np.exp(-.1)*(1-np.exp(-.2))
         self.assertAlmostEqual(float(scatter[0,0,0]),expected,delta=.06*expected)
-        _,metrics=cloud_maps(scatter,np.zeros_like(scatter),[0,90])
+        # At exact 90 degrees the theoretical Stokes state lies on the
+        # physical cone boundary. Native float32 accumulation can place
+        # it infinitesimally outside that cone. Verify the native result
+        # directly against the analytic polarization, rather than passing
+        # roundoff into the strict instrument validator.
+        intensity,q,u,v=scatter[0,0]
+        np.testing.assert_allclose(abs(q),intensity,rtol=2e-6,atol=0.)
+        np.testing.assert_allclose([u,v],0.,rtol=0.,atol=2e-6*intensity)
+        _,metrics=cloud_maps(np.array([[[intensity,np.copysign(intensity,q),0.,0.]]]),
+                             np.zeros_like(scatter),[0,90])
         self.assertGreater(metrics["ideal_global_max_rejection_percent"],98.)
+
+
+    def test_solar_weighting_before_polarization_ratio(self):
+        # Oppositely polarized wavelengths: spectral weights must act
+        # on Stokes before any rejection ratio is computed.
+        s=np.array([[[[2.,2.,0.,0.]]],[[[2.,-2.,0.,0.]]]])
+        weighted=integrate_stokes([1.,2.],s,[[3.],[1.]])[0]
+        _,m=cloud_maps(weighted,np.zeros_like(weighted),[0,90])
+        self.assertAlmostEqual(m["analyzers"][1]["rejection_percent"],75.)
+        self.assertAlmostEqual(m["analyzers"][0]["rejection_percent"],25.)
