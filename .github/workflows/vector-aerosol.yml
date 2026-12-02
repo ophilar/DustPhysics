@@ -11,7 +11,7 @@ permissions:
 jobs:
   research-comparator:
     runs-on: ubuntu-latest
-    timeout-minutes: 65
+    timeout-minutes: 100
     strategy:
       fail-fast: false
       matrix:
@@ -40,7 +40,11 @@ jobs:
       - name: Sweep reference aerosol optical depth and compare native resolutions
         if: matrix.case != 'reference'
         run: |
-          python -m benchmarks.vector_aerosol --case "$RUNNER_TEMP/rtsos/validation/benchmark/Kokhanovsky_case/no_Ocean" --executable "$RUNNER_TEMP/rtsos-build/src/rtsos_rao_dg" --output vector-depth-evidence --intensity-rtol 0.03 --intensity-atol 0.0005 --dolp-atol 0.02 --timeout-s 1200 --depths "${{ matrix.case }}"
+          levels=(--levels 40 200 200 --levels 80 240 240)
+          if [[ '${{ matrix.case }}' == 10 ]]; then
+            levels=(--levels 160 240 240 --levels 320 280 280)
+          fi
+          python -m benchmarks.vector_aerosol --case "$RUNNER_TEMP/rtsos/validation/benchmark/Kokhanovsky_case/no_Ocean" --executable "$RUNNER_TEMP/rtsos-build/src/rtsos_rao_dg" --output vector-depth-evidence --intensity-rtol 0.03 --intensity-atol 0.0005 --dolp-atol 0.02 --timeout-s 2400 --depths "${{ matrix.case }}" "${levels[@]}"
       - if: failure()
         run: |
           for directory in vector-aerosol-evidence vector-depth-evidence; do
