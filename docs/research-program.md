@@ -187,3 +187,25 @@ Integrate differential scattering intensities |S1|²(lambda/2pi)² and |S2|²(la
 Values below 50% are valid fixed-orientation rejection: the other polarization is preferentially attenuated by a rotated analyzer. No per-wavelength or per-angle optimization. At fixed 90-degree scattering the size effect is substantially larger than composition variability in these screened distributions. The fine-narrow result survives full Niger spectral quadrature; broader or coarser populations approach ordinary 50% attenuation. The original two-point population's four-node single-scattering broadband rejection is 75.239%, not 97%. The full-band result uses all 301 original Niger nodes at 0.02 µm spacing. All 19 samples were assessed at the four common nodes only. Local calculations executed and documented; no new production solver, CI run, or measured size distribution claimed.
 
 Next: obtain measured size distributions or clearly justified airborne vehicle-dust priors; apply them in existing native cloud transport, using the full measured spectral grid (including absorption bands), convergence controls, and wavelength-dependent filter response. Include anisotropic external thermal sky/ground radiance and separate dust emission; repeat across optical thickness and physically realistic geometries. Assess nonspherical mineral shapes using existing DDA references. No general claim of dust invisibility.
+
+
+### D09 Field-informed road-dust size prior (2026-12-02)
+
+[Chen et al., Characteristics of traffic-induced fugitive dust from unpaved roads, 2017](https://doi.org/10.1080/02786826.2017.1347251) reports airborne number mode near 2 µm, mass mode near 7 µm in its abstract and 10 µm in its conclusion, and particles up to approximately 50 µm. The combined APS/LPI measurement uses aerodynamic and optical size measurements; the published mass calculation assumes density 2 g/cm³. Retain both mass modes as separate priors. Full measured bin counts and a source-specific size/shape conversion have not been retrieved. The following is a field-informed synthetic prior, not measured geometrical particle-size data.
+
+For a number-lognormal density per log diameter with median D_N and log standard deviation s, constant-density spherical mass weighting shifts its mode to D_M=D_N exp(3s²). Thus D_N=2 µm and D_M=7 or 10 µm imply GSD exp(sqrt(log(D_M/D_N)/3)) = approximately 1.91 or 2.08. Use the existing illustrative Niger indices and integrate on 0.1–50 µm. Evaluate direct substitution of reported diameters, and the continuum spherical approximation D_geometric=D_aerodynamic/sqrt(rho_p/rho_0), with density 2 or 2.65 g/cm³ and rho_0=1 g/cm³. This omits dynamic shape and slip corrections; no claim of an accurate optical/aerodynamic conversion.
+
+Independent SciPy spherical-Bessel Mie calculation executed using the archived original Niger table (verified SHA-256 60990347ba840786ed503037c9641314d9a804fc2af2ca89d124b83b8f31e5bc). Integrate S1 and S2 differential intensities over the size distribution and 8–14 µm band before computing the fraction rejected by a fixed ideal analyzer blocking S1. Flat incident spectral energy irradiance and detector response; single scattering only. 151 wavelength/401 log-diameter nodes versus 301/801, same seven angles and Mie series as preceding checkpoint; maximum change for all six road-prior cases and seven angles was <0.05 percentage points.
+
+| Diameter interpretation | Reported mass mode µm | Rejection at 45° (%) | 60° | 90° | 120° | 135° |
+|---|---:|---:|---:|---:|---:|---:|
+| Direct size proxy | 7 | 57.63 | 63.14 | 72.67 | 66.78 | 58.91 |
+| Direct size proxy | 10 | 56.21 | 60.49 | 67.43 | 61.79 | 54.56 |
+| Spherical aerodynamic conversion, rho=2 g/cm³ | 7 | 59.10 | 66.11 | 79.23 | 72.53 | 63.25 |
+| Spherical aerodynamic conversion, rho=2 g/cm³ | 10 | 57.52 | 63.12 | 73.12 | 67.20 | 59.09 |
+| Spherical aerodynamic conversion, rho=2.65 g/cm³ | 7 | 59.66 | 67.25 | 81.70 | 74.42 | 64.52 |
+| Spherical aerodynamic conversion, rho=2.65 g/cm³ | 10 | 58.04 | 64.16 | 75.40 | 69.26 | 60.70 |
+
+These results support a material reduction from the initial 97% monochromatic narrow-population result, with 67–82% full-band rejection at favorable 90° scattering for the screened priors. Relative to 50% ordinary ideal-filter loss, the polarization-specific increment is 17–32 percentage points. This is not a dense-cloud or sensor-level prediction. The previous full-band size sensitivity values for GSD 1.5 were also reproduced to displayed rounding with the refined 301/801 quadrature. No new production implementation or CI tests.
+
+Restart: acquire actual size-bin spectra and optical/aerodynamic conversion metadata; reuse existing native Mie mixture and transport pipeline for size-population sensitivity, then account for anisotropic sky/ground illumination, emission and multiple scattering. Avoid treating the synthetic priors as experimentally validated vehicle-wake source terms.
