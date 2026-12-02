@@ -138,6 +138,7 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
     settings=config["imaging"]
     band=settings[mode]
     thermal=mode=="thermal"
+    cloud=settings["profiles"][profile].get("objective")=="cloud"
     output.mkdir()
     selected={s.wavelength_m:s for s in samples}
     # Match configured decimal nanometre nodes to already loaded material
@@ -167,7 +168,7 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
         raise ValueError("Require independent replicate seeds")
     if thermal:
         illuminations=[None] # one cold-volume unit-equilibrium boundary solve
-        scenarios=band["temperature_cases"]
+        scenarios=settings["cloud"]["temperature_cases"] if cloud else band["temperature_cases"]
         if not scenarios or len({item["name"] for item in scenarios})!=len(scenarios):
             raise ValueError("Require distinct named temperature cases")
         from dustphysics.thermal import thermal_acquisition
@@ -209,8 +210,13 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
             "radiance_units":"W m^-3 sr^-1" if thermal else "normalized monochromatic radiance","snapshot":snapshot,
             "grid":asdict(grid),"configuration":config,"packages":{
             name:version(name) for name in ("eradiate-mitsuba","miepython","numpy")},
-            "complete":False,"views":[]}
+            "objective":"cloud" if cloud else "target","complete":False,"views":[]}
     arrays={}
+    def checkpoint():
+        np.savez_compressed(output/"stokes.partial.npz",**arrays)
+        (output/"stokes.partial.npz").replace(output/"stokes.npz")
+        (output/"report.partial.json").write_text(json.dumps(report,indent=2,allow_nan=False))
+        (output/"report.partial.json").replace(output/"report.json")
     tr=mi.ScalarTransform4f
     for wi,wavelength in enumerate(wavelengths):
         sample=selected[wavelength]
@@ -250,7 +256,7 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                            "bsdf":{"type":"diffuse","reflectance":0.}}
                 if emit:
                     rectangle["emitter"]={"type":"area","radiance":1. if thermal else band["target_radiance"]}
-                objects={"target":rectangle}
+                objects={} if cloud else {"target":rectangle}
                 if equilibrium:
                     objects["environment"]={"type":"constant","radiance":1.}
                 if illumination is not None:
@@ -259,8 +265,9 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                 scene=polarized_scene(model,sensor=sensor,objects=objects,max_depth=-1)
                 return render_stokes(scene,seed=seed,spp=spp)
             prefix=f"wave{wi}_view{vi}"
-            clean_image=acquire(clean,illumination=None,emit=True,seed=seeds[0],spp=band["clean_spp"])
-            arrays[f"{prefix}_clean"]=clean_image
+            if not cloud:
+                clean_image=acquire(clean,illumination=None,emit=True,seed=seeds[0],spp=band["clean_spp"])
+                arrays[f"{prefix}_clean"]=clean_image
             ray, = (ray for ray in rays if ray["name"]==view["name"])
             row, = (row for row in ray["spectrum"] if row["wavelength_m"]==wavelength)
             for li,case in enumerate(cases):
@@ -270,6 +277,52 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                         "loading":case,"central_sightline_tau":row["optical_depth"]*case["factor"],
                         "component_count":model.component_count,"phase_weight_bytes":model.weight_bytes,
                         "array_prefix":case_prefix,"clean_array":f"{prefix}_clean","replicates":[]}
+                if cloud:
+                    from dustphysics.cloud_acquisition import cloud_maps
+                    from dustphysics.thermal import isothermal_cloud_acquisition
+                    for si,illumination in enumerate(illuminations):
+                        kind="equilibrium_boundary" if thermal else illumination["name"]
+                        base=f"{case_prefix}_{kind}"
+                        raw=[]
+                        for seed in seeds:
+                            image=acquire(model,illumination=illumination,emit=False,
+                                          equilibrium=thermal,seed=seed,spp=band["spp"])
+                            arrays[f"{base}_seed{seed}_raw"]=image
+                            raw.append(image)
+                        ensemble=np.mean(raw,axis=0)
+                        condition={**result,"illumination":illumination,"cloud_cases":[]}
+                        cloud_scenarios=scenarios if thermal else [{"name":"solar_scatter"}]
+                        for ci,scenario in enumerate(cloud_scenarios):
+                            def observed(image):
+                                if thermal:
+                                    return isothermal_cloud_acquisition(wavelength,
+                                        dust_k=scenario["dust_k"],environment_k=scenario["environment_k"],
+                                        unit_boundary=image)
+                                return image,np.zeros_like(image),image
+                            image,background,emission=observed(ensemble)
+                            maps,metrics=cloud_maps(image,background,settings["analyzer_angles_deg"])
+                            key=f"{base}_scenario{ci}"
+                            arrays[f"{key}_observed"]=image
+                            arrays[f"{key}_clean"]=background
+                            arrays[f"{key}_dust_source"]=emission
+                            arrays.update({f"{key}_{name}":value for name,value in maps.items()})
+                            per_seed=[]
+                            for seed,raw_image in zip(seeds,raw):
+                                obs,off,_=observed(raw_image)
+                                _,m=cloud_maps(obs,off,settings["analyzer_angles_deg"])
+                                per_seed.append({"seed":seed,**m})
+                                arrays[f"{key}_seed{seed}_observed"]=obs
+                            summary={**scenario,"array_prefix":key,**metrics,
+                                     "dust_source_nonphysical_pixels":int(np.count_nonzero(
+                                         (emission[...,0]<0)|(np.linalg.norm(emission[...,1:],axis=-1)>emission[...,0]))),
+                                     "replicates":per_seed}
+                            condition["cloud_cases"].append(summary)
+                            print(json.dumps({"objective":"cloud","view":view["name"],"wavelength_m":wavelength,
+                                "loading":case,"illumination":kind,**{k:v for k,v in summary.items() if k!="replicates"}},
+                                allow_nan=False),flush=True)
+                        report["views"].append(condition)
+                        checkpoint()
+                    continue
                 # Target-originated transport is independent of illumination.
                 # Reuse each paired target render across all solar geometries.
                 targets=[]
@@ -314,10 +367,7 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                                           **summary},allow_nan=False),flush=True)
                     report["views"].append(condition)
                     # Retain each completed condition before a later dense case can time out.
-                    np.savez_compressed(output/"stokes.partial.npz",**arrays)
-                    (output/"stokes.partial.npz").replace(output/"stokes.npz")
-                    (output/"report.partial.json").write_text(json.dumps(report,indent=2,allow_nan=False))
-                    (output/"report.partial.json").replace(output/"report.json")
+                    checkpoint()
     report["complete"]=True
     (output/"report.partial.json").write_text(json.dumps(report,indent=2,allow_nan=False))
     (output/"report.partial.json").replace(output/"report.json")

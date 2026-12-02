@@ -26,8 +26,10 @@ on:
       - 'benchmarks/foam_mass_history.py'
       - 'benchmarks/vehicle_sightlines.py'
       - 'benchmarks/vehicle_imaging.py'
+      - 'benchmarks/cloud_spectral.py'
       - 'benchmarks/vehicle-sightlines.json'
       - 'dustphysics/imaging.py'
+      - 'dustphysics/cloud_acquisition.py'
       - 'dustphysics/thermal.py'
       - 'dustphysics/instrument.py'
       - 'dustphysics/polarization.py'
@@ -114,24 +116,20 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {mode: visible, wavelength_nm: 470, profile: screen}
-          - {mode: visible, wavelength_nm: 470, profile: dense}
-          - {mode: visible, wavelength_nm: 520, profile: screen}
-          - {mode: visible, wavelength_nm: 520, profile: dense}
-          - {mode: visible, wavelength_nm: 660, profile: screen}
-          - {mode: visible, wavelength_nm: 660, profile: dense}
-          - {mode: thermal, wavelength_nm: 8000, profile: screen}
-          - {mode: thermal, wavelength_nm: 8000, profile: dense}
-          - {mode: thermal, wavelength_nm: 10000, profile: screen}
-          - {mode: thermal, wavelength_nm: 10000, profile: dense}
-          - {mode: thermal, wavelength_nm: 12000, profile: screen}
-          - {mode: thermal, wavelength_nm: 12000, profile: dense}
-          - {mode: thermal, wavelength_nm: 14000, profile: screen}
-          - {mode: thermal, wavelength_nm: 14000, profile: dense}
-          - {mode: visible, wavelength_nm: 660, profile: confirm}
-          - {mode: visible, wavelength_nm: 660, profile: confirm_grid}
-          - {mode: visible, wavelength_nm: 660, profile: confirm_film}
-          - {mode: visible, wavelength_nm: 660, profile: confirm_phase}
+          - {mode: visible, wavelength_nm: 470, profile: cloud_screen}
+          - {mode: visible, wavelength_nm: 470, profile: cloud_dense}
+          - {mode: visible, wavelength_nm: 520, profile: cloud_screen}
+          - {mode: visible, wavelength_nm: 520, profile: cloud_dense}
+          - {mode: visible, wavelength_nm: 660, profile: cloud_screen}
+          - {mode: visible, wavelength_nm: 660, profile: cloud_dense}
+          - {mode: thermal, wavelength_nm: 8000, profile: cloud_screen}
+          - {mode: thermal, wavelength_nm: 8000, profile: cloud_dense}
+          - {mode: thermal, wavelength_nm: 10000, profile: cloud_screen}
+          - {mode: thermal, wavelength_nm: 10000, profile: cloud_dense}
+          - {mode: thermal, wavelength_nm: 12000, profile: cloud_screen}
+          - {mode: thermal, wavelength_nm: 12000, profile: cloud_dense}
+          - {mode: thermal, wavelength_nm: 14000, profile: cloud_screen}
+          - {mode: thermal, wavelength_nm: 14000, profile: cloud_dense}
     runs-on: ubuntu-latest
     timeout-minutes: 95
     steps:

@@ -1,4 +1,12 @@
-# Research program: polarization-assisted visibility through vehicle-raised dust
+# Research program: polarization-dependent acquisition of vehicle-raised dust
+
+## Current primary scope (user correction, 2026-12-02)
+
+Characterize acquisition of the dense dust cloud itself at 30 and 50 m with RGB and LWIR. The target-detectability experiments below are retained as secondary historical evidence, not the primary objective or funding criterion. No target behind the cloud is required. Compare conventional intensity, fixed linear analyzers, complementary linear channels, four-angle linear Stokes reconstruction and ideal circular channels. Quantify spatial intensity, signed cloud-versus-clean contrast, DoLP, AoLP, circular polarization and selective contrast change after removing ordinary 50% attenuation. Use the same archived physical loading across bands. Start with direct solar-scattered visible radiance and isothermal dust emission plus ambient LWIR radiance; separate source-only emission from observed contrast. At equilibrium with isotropic ambient the total thermal field is unpolarized and the cloud has zero contrast even if its isolated emitted field is polarized. The current source-only experiment omits vehicle/ground geometry, nonuniform temperatures, active illumination and polarized detector nonidealities. These are future physical validation stages. Existing 660 nm target findings must not be interpreted as dust-cloud acquisition results.
+
+Implement a common spectral response operator integrating Stokes before DoLP/AoLP or analyzer metrics. The first RGB screen uses measured Nikon D5100 response at 470/520/660 nm and flat normalized illumination, with truncated three-node quadrature; this is not a full broadband camera simulation. LWIR uses an explicitly ideal flat energy response at 8/10/12/14 µm; detector response and finer spectral convergence remain open. Report source, units and exact nodes. Preserve raw spectral and integrated Stokes arrays, replicate variability, and signed contrast. Add realistic spectral illumination, calibrated camera response, angular/spatial/temporal convergence and additional particle populations before experimental petition. No equipment recommendation or target ranking is part of the primary result.
+
+## Historical secondary target study
 
 ## Decision to support
 
