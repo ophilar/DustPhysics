@@ -17,7 +17,7 @@ Use existing physics engines, parcel readers, material data, spatial phase model
 | Stage | Required evidence | Current state (2026-12-02) |
 |---|---|---|
 | Native carrier and prescribed dust transport | Native flow/parcel output, mass conservation | Passed |
-| Optical snapshot reconciliation | Native total and active/inactive parcel mass and counts, all mapped to exact native write time | Investigating active-mass discrepancy |
+| Optical snapshot reconciliation | Native total and active/inactive parcel mass and counts, all mapped to exact native write time | Explicit native write/execute timing alignment implemented; full-series verification pending |
 | Native vector solver | Heterogeneous Mie and Rayleigh oracle, spatial Mueller blend, multiple scattering and analyzer tests | Passed for synthetic fixtures |
 | Vehicle scene acquisition | Common geometry at both standoffs, source-tagged clean/dusty Stokes images, calibrated or explicitly illustrative target/ground | Pending |
 | LWIR emission and propagation | Kirchhoff-consistent cell source, thermal emission propagated through extinction and scattering; analytic pure-absorption slab and independent vector comparator | Source adapter and independent slab comparator exist; native 3D thermal emission pending |
@@ -50,4 +50,4 @@ A regime map with absolute effect sizes and uncertainty, representative clean/du
 
 ## Restart
 
-Reconcile the final native VTK inventory against native total/stick counters before using it for quantitative imaging. Then run full-vector camera acquisition from that exact archived population, extend to thermal emission, and perform the registered matched-resource sweep. Preserve all negative or unresolved evidence.
+Verify each positive-time native VTK export against its exact preceding native cloud state (separate file label and physical time) before using it for quantitative imaging. Then run full-vector camera acquisition from that exact archived population, extend to thermal emission, and perform the registered matched-resource sweep. Preserve all negative or unresolved evidence.
