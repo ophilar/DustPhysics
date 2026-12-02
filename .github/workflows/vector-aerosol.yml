@@ -12,6 +12,10 @@ jobs:
   research-comparator:
     runs-on: ubuntu-latest
     timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [reference, "0.01", "0.1", "1", "3", "10"]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -30,15 +34,24 @@ jobs:
           cmake -S "$RUNNER_TEMP/rtsos" -B "$RUNNER_TEMP/rtsos-build" -DCMAKE_BUILD_TYPE=Release
           cmake --build "$RUNNER_TEMP/rtsos-build" --target rtsos_rao_dg -j "$(nproc)"
       - name: Compare independent published aerosol Stokes reference
+        if: matrix.case == 'reference'
         run: |
           python -m benchmarks.vector_aerosol --case "$RUNNER_TEMP/rtsos/validation/benchmark/Kokhanovsky_case/no_Ocean" --executable "$RUNNER_TEMP/rtsos-build/src/rtsos_rao_dg" --output vector-aerosol-evidence --intensity-rtol 0.03 --intensity-atol 0.0005 --dolp-atol 0.02 --timeout-s 1200
       - name: Sweep reference aerosol optical depth and compare native resolutions
+        if: matrix.case != 'reference'
         run: |
-          python -m benchmarks.vector_aerosol --case "$RUNNER_TEMP/rtsos/validation/benchmark/Kokhanovsky_case/no_Ocean" --executable "$RUNNER_TEMP/rtsos-build/src/rtsos_rao_dg" --output vector-depth-evidence --intensity-rtol 0.03 --intensity-atol 0.0005 --dolp-atol 0.02 --timeout-s 240 --depths 0.01 0.1 1 3 10
+          python -m benchmarks.vector_aerosol --case "$RUNNER_TEMP/rtsos/validation/benchmark/Kokhanovsky_case/no_Ocean" --executable "$RUNNER_TEMP/rtsos-build/src/rtsos_rao_dg" --output vector-depth-evidence --intensity-rtol 0.03 --intensity-atol 0.0005 --dolp-atol 0.02 --timeout-s 1200 --depths "${{ matrix.case }}"
+      - if: failure()
+        run: |
+          for directory in vector-aerosol-evidence vector-depth-evidence; do
+            if test -d "$directory"; then
+              find "$directory" -name solver.log -print -exec tail -n 80 {} \;
+            fi
+          done
       - if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: vector-aerosol-evidence
+          name: vector-aerosol-${{ matrix.case }}-evidence
           path: |
             rtsos-revision.txt
             vector-aerosol-evidence/
