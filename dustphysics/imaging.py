@@ -10,7 +10,7 @@ import numpy as np
 from .transport import mitsuba_volumes
 
 
-def polarized_scene(model, *, sensor, objects, max_depth):
+def polarized_scene(model, *, sensor, objects, max_depth, hide_emitters=False):
     """Build a native scene with one finite grid-aligned dust medium.
 
     Supply native sensor and object dictionaries. Sensor reference is the
@@ -31,7 +31,7 @@ def polarized_scene(model, *, sensor, objects, max_depth):
     return mi.load_dict({
         "type":"scene",
         "integrator":{"type":"stokes","meridian_align":False,
-                      "nested":{"type":"eovolpath","max_depth":max_depth}},
+                      "nested":{"type":"eovolpath","max_depth":max_depth,"hide_emitters":hide_emitters}},
         "dust_medium":{"type":"eoheterogeneous",
                        **mitsuba_volumes(model.volume),"phase":model.phase},
         "dust":{"type":"cube",
@@ -58,33 +58,23 @@ def render_stokes(scene, *, seed, spp):
     return stokes[...,0].astype(np.float64)
 
 
-def diffuse_directional_emitters(upper_radiance, lower_radiance, *, zenith_nodes, azimuth_nodes):
-    """Discretize unpolarized hemispheric radiance into native delta sources.
+def diffuse_environment(upper_radiance, lower_radiance, *, latitude_pixels):
+    """Native continuous environment with upper/lower hemisphere radiance.
 
-    Gauss-Legendre integration in absolute zenith cosine and uniform
-    azimuth give each source its radiance times solid-angle weight.
-    Directions are propagation vectors (negative z for the upper sky).
-    Directional emitters isolate scattered light from direct background.
-    Angular convergence is an experiment requirement.
+    Equal hemispheres use the exact constant emitter. For unequal
+    hemispheres the native lat-long map interpolates across the horizon;
+    the even latitude resolution is explicit and subject to refinement.
+    Mitsuba's map has local +Y at the north pole; rotate it onto world +Z.
     """
-    from math import pi
+    import mitsuba as mi
     if any(not np.isfinite(v) or v < 0 for v in (upper_radiance, lower_radiance)):
         raise ValueError("Require finite nonnegative hemisphere radiances")
-    if type(zenith_nodes) is not int or zenith_nodes < 1 or type(azimuth_nodes) is not int or azimuth_nodes < 4:
-        raise ValueError("Require positive zenith and at least four azimuth nodes")
-    nodes, weights = np.polynomial.legendre.leggauss(zenith_nodes)
-    mu, weights = (nodes + 1) / 2, weights / 2
-    phi = 2 * pi * np.arange(azimuth_nodes) / azimuth_nodes
-    sources = {}
-    for label, sign, radiance in (("sky", -1, upper_radiance), ("ground", 1, lower_radiance)):
-        if radiance == 0:
-            continue
-        for i, (z, w) in enumerate(zip(mu, weights)):
-            radial = np.sqrt(1 - z*z)
-            for j, angle in enumerate(phi):
-                sources[f"{label}_{i}_{j}"] = {
-                    "type": "directional",
-                    "direction": [float(radial*np.cos(angle)), float(radial*np.sin(angle)), float(sign*z)],
-                    "irradiance": float(radiance*w*2*pi/azimuth_nodes),
-                }
-    return sources
+    if upper_radiance == lower_radiance:
+        return {"type":"constant","radiance":upper_radiance}
+    if type(latitude_pixels) is not int or latitude_pixels < 4 or latitude_pixels % 2:
+        raise ValueError("Require an even environment-map latitude resolution")
+    values = np.empty((latitude_pixels, 2*latitude_pixels, 3), dtype=np.float32)
+    values[:latitude_pixels//2] = upper_radiance
+    values[latitude_pixels//2:] = lower_radiance
+    return {"type":"envmap", "bitmap":mi.Bitmap(values),
+            "to_world":mi.ScalarTransform4f.rotate([1,0,0],90)}
