@@ -88,8 +88,10 @@ def _blend(grid, leaves):
 
 def spatial_phase_medium(parcels, grid, sample, *, initial_intervals,
                          max_intervals, tolerance, max_components,
-                         max_weight_bytes, time_convention=None):
+                         max_weight_bytes, time_convention=None, angular_grid="uniform"):
     """Exact-size native phase tree; explicit convention selects full Stokes."""
+    if angular_grid not in ("uniform","adaptive") or (angular_grid=="adaptive" and time_convention is None):
+        raise ValueError("Adaptive angular grid requires explicit polarized transport")
     volume,properties,weights = _prepare(parcels,grid,sample,initial_intervals,
         max_intervals,tolerance,max_components,max_weight_bytes,exact=True)
     count = len(weights)
@@ -102,8 +104,9 @@ def spatial_phase_medium(parcels, grid, sample, *, initial_intervals,
                                        initial_intervals,max_intervals,tolerance)
             phase = table.mitsuba_config()
         else:
-            from .polarization import refined_mueller_config
-            phase = refined_mueller_config(sample.wavelength_m,[(case,1.0,g)],
+            from .polarization import refined_mueller_config, adaptive_mueller_config
+            build_phase = adaptive_mueller_config if angular_grid=="adaptive" else refined_mueller_config
+            phase = build_phase(sample.wavelength_m,[(case,1.0,g)],
                                            initial_intervals,max_intervals,tolerance,
                                            time_convention=time_convention)
         leaves.append((phase,local))

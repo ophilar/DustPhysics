@@ -118,3 +118,82 @@ def refined_mueller_config(wavelength_m, weighted, initial_intervals, max_interv
         previous = (mu,values)
         intervals *= 2
     raise ValueError("Mueller angular refinement exhausted without satisfying the supplied budget")
+
+
+def _adaptive_mueller_model(wavelength_m, weighted, initial_intervals, max_intervals,
+                            tolerance, *, time_convention):
+    """Refine local angular intervals using the full Mueller interpolation error.
+
+    Start on a uniform scattering-angle grid (dense in cosine at both poles).
+    Evaluate true midpoint matrices, reuse previously evaluated nodes, and
+    bisect the intervals contributing most to the estimated integrated error.
+    This is an empirical quadrature estimator, not a certified error bound.
+    """
+    import numpy as np
+    from math import ceil
+    if (type(initial_intervals) is not int or type(max_intervals) is not int or
+            initial_intervals < 2 or max_intervals < 2*initial_intervals or
+            not isfinite(tolerance) or not 0 < tolerance < 1):
+        raise ValueError("Require valid phase resolutions and tolerance")
+    weighted = tuple(weighted)
+    if not weighted:
+        raise ValueError("Require nonempty weighted components")
+    # Resolve the angular oscillation scale of the largest sphere before
+    # midpoint error estimation; retain the existing explicit node budget.
+    size = max(2*pi*c.radius_m/wavelength_m for c,_,_ in weighted)
+    intervals = max(initial_intervals, ceil(4*size))
+    if intervals > max_intervals:
+        raise ValueError("Initial angular resolution exceeds phase budget")
+    nodes = -np.cos(np.linspace(0.,pi,intervals+1))
+    nodes[[0,-1]] = [-1.,1.]
+    cache = {}
+    reference = mueller_from_weights(wavelength_m,weighted,nodes,
+                                      time_convention=time_convention)
+    cache.update(zip(nodes,np.moveaxis(reference.phase_matrix_sr_inv,-1,0)))
+
+    def evaluate(x):
+        missing = [v for v in x if v not in cache]
+        if missing:
+            model = mueller_from_weights(wavelength_m,weighted,missing,
+                                         time_convention=time_convention)
+            cache.update(zip(missing,np.moveaxis(model.phase_matrix_sr_inv,-1,0)))
+        return np.stack([cache[v] for v in x],axis=-1)
+
+    while len(nodes)-1 <= max_intervals:
+        values = evaluate(nodes)
+        width = np.diff(nodes)
+        mid = nodes[:-1]+width/2
+        midpoint = evaluate(mid)
+        integral = float(2*pi*np.trapezoid(values[0,0],nodes))
+        if integral <= 0:
+            raise ArithmeticError("Nonpositive Mueller normalization")
+        y = values[0,0]/integral
+        moment = float(2*pi*np.sum(width*((2*nodes[:-1]+nodes[1:])*y[:-1]
+                       +(nodes[:-1]+2*nodes[1:])*y[1:])/6))
+        # Integral of the absolute difference of the two linear interpolants
+        # on each interval is exactly half its width times midpoint residual.
+        local = pi*width*np.max(np.abs(midpoint-(values[...,:-1]+values[...,1:])/2),
+                                axis=(0,1))
+        estimate = float(local.sum()/integral)
+        if max(abs(integral-1),abs(moment-reference.asymmetry),estimate) <= tolerance/2:
+            nodes.setflags(write=False)
+            values.setflags(write=False)
+            return MuellerMixture(wavelength_m,nodes,values,
+                reference.total_scattering_cross_section_m2,reference.asymmetry,time_convention)
+        available = max_intervals-(len(nodes)-1)
+        if available <= 0 or not np.any(local>0):
+            break
+        # Refine the intervals accounting for 80% of the estimated error.
+        # Reuse their already evaluated midpoint matrices in the next round.
+        order = np.argsort(-local,kind="stable")
+        count = int(np.searchsorted(np.cumsum(local[order]),.8*local.sum()))+1
+        chosen = order[:min(count,available)]
+        nodes = np.sort(np.concatenate((nodes,mid[chosen])))
+    raise ValueError("Adaptive Mueller refinement exhausted the supplied budget")
+
+
+def adaptive_mueller_config(wavelength_m, weighted, initial_intervals, max_intervals,
+                            tolerance, *, time_convention):
+    """Opt-in irregular native Mueller table; same physical scattering model."""
+    return _adaptive_mueller_model(wavelength_m,weighted,initial_intervals,
+        max_intervals,tolerance,time_convention=time_convention).eradiate_config()

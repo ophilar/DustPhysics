@@ -56,3 +56,45 @@ class MuellerTests(unittest.TestCase):
             mueller_mixture(self.parcels,self.sample,[1.1],time_convention="+")
         with self.assertRaises(ValueError):
             mueller_mixture(self.parcels,self.sample,[0.],time_convention="implicit")
+
+
+    def test_adaptive_mueller_against_independent_angular_grid(self):
+        from time import perf_counter
+        from dustphysics.polarization import (adaptive_mueller_config,
+            refined_mueller_config,mueller_from_weights)
+        from dustphysics.scattering import SphereCase,mie_cross_sections
+        tolerance=.002
+        # Include the strongly forward-peaked visible 5 um diameter and
+        # LWIR absorption-band screening; values are illustrative indices.
+        for wave,diameter,n,k in ((470e-9,5e-6,1.5,.01),
+                                   (660e-9,1e-6,1.5,.01),
+                                   (10e-6,5e-6,1.93,.472)):
+            with self.subTest(wave=wave,diameter=diameter):
+                case=SphereCase(diameter/2,wave,n,k)
+                _,g=mie_cross_sections(case)
+                weighted=[(case,1.,g)]
+                configs={}
+                for name,builder in (("uniform",refined_mueller_config),
+                                     ("adaptive",adaptive_mueller_config)):
+                    start=perf_counter()
+                    config=builder(wave,weighted,64,65536,tolerance,time_convention="+")
+                    elapsed=perf_counter()-start
+                    nodes=np.fromstring(config["nodes"],sep=",")
+                    configs[name]=(config,nodes,elapsed)
+                # Non-nested independent reference samples; evaluate the
+                # actual piecewise-linear interpolant used by the native table.
+                mu=-np.cos(np.linspace(0.,pi,32770))
+                reference=mueller_from_weights(wave,weighted,mu,time_convention="+")
+                for name,(config,nodes,elapsed) in configs.items():
+                    columns=np.array([np.fromstring(config[key],sep=",") for key in
+                                      ("m11","m12","m22","m33","m34","m44")])
+                    normalization=2*pi*np.trapezoid(columns[0],nodes)
+                    interpolated=np.array([np.interp(mu,nodes,row) for row in columns])/normalization
+                    expected=np.array([reference.phase_matrix_sr_inv[i,j] for i,j in
+                                      ((0,0),(0,1),(1,1),(2,2),(2,3),(3,3))])
+                    error=float(np.max(2*pi*np.trapezoid(abs(interpolated-expected),mu,axis=-1)))
+                    print("Mueller grid",wave,diameter,name,"nodes",len(nodes),
+                          "build_s",elapsed,"independent_L1",error,flush=True)
+                    self.assertLessEqual(error,tolerance)
+                    self.assertLessEqual(abs(normalization-1),tolerance)
+                self.assertTrue(np.any(abs(np.diff(configs["adaptive"][1],n=2))>1e-10))
