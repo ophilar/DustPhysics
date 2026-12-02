@@ -37,7 +37,7 @@ class ImagingTests(unittest.TestCase):
                              @ tr.scale([.2,.2,1]),
                   "film":{"type":"hdrfilm","width":3,"height":3,"rfilter":{"type":"box"}},
                   "sampler":{"type":"independent","sample_count":32768}}
-        def acquire(model, depth, *, sun, target, seed):
+        def acquire(model, depth, *, sun, target, seed, spp=32768):
             objects = {"target":{"type":"rectangle",
                           "to_world":tr.translate([.5,.5,1.1])
                                      @ tr.rotate([0,1,0],180) @ tr.scale([.5,.5,1]),
@@ -47,8 +47,10 @@ class ImagingTests(unittest.TestCase):
             if sun:
                 objects["sun"] = {"type":"directional","direction":[1,0,0],"irradiance":1.}
             scene = polarized_scene(model,sensor=sensor,objects=objects,max_depth=depth)
-            return render_stokes(scene,seed=seed,spp=32768)
-        direct = acquire(clean,-1,sun=False,target=True,seed=42)
+            return render_stokes(scene,seed=seed,spp=spp)
+        # Constant direct radiance has no sampling variance. Avoid accumulating
+        # 32768 identical float32 film contributions (observed roundoff 2.58e-5).
+        direct = acquire(clean,-1,sun=False,target=True,seed=42,spp=1024)
         np.testing.assert_allclose(direct[...,0],.1,atol=1e-5)
         np.testing.assert_allclose(direct[...,1:],0,atol=1e-7)
 

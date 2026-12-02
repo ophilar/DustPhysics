@@ -26,7 +26,7 @@ def resolve_snapshot(args):
         step=Decimal(str(source["write_interval_s"]))
         if step<=0 or end<=0 or end%step:
             raise ValueError("Replay end must lie on the native write grid")
-        times=[float(step*i) for i in range(1,int(end/step)+1)]
+        times=[float(step*i) for i in range(0,int(end/step)+1)]
         paths=snapshot_paths(args.artifact,times)
         args.time_s=float(end)
         args.snapshot=paths[args.time_s]
