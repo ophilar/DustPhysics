@@ -112,10 +112,11 @@ def depth_sweep(args):
               "phase_matrix_sha256":hashlib.sha256((case/"lognormalAA0p3BB0p8464.pmtx").read_bytes()).hexdigest(),
               "thresholds":{"intensity_rtol":args.intensity_rtol,"intensity_atol":args.intensity_atol,
                             "dolp_atol":args.dolp_atol},
+              "resolution_levels":[list(level) for level in args.levels],
               "cases":[]}
     for tau in args.depths:
         levels=[]
-        for order, quadrature, legendre in ((40,200,200),(80,240,240)):
+        for order, quadrature, legendre in args.levels:
             directory=evidence/f"tau-{tau:g}-orders-{order}"
             directory.mkdir()
             config, count = re.subn(r"(?m)^(1\s+)0\.3262(\s+1\.0\s+)", 
@@ -181,8 +182,17 @@ if __name__=="__main__":
     for name in ("intensity-rtol","intensity-atol","dolp-atol","timeout-s"):
         p.add_argument("--"+name,type=float,required=True)
     p.add_argument("--depths",type=float,nargs="+")
+    p.add_argument("--levels",type=int,nargs=3,action="append",
+                   metavar=("ORDERS","QUADRATURE","LEGENDRE"),
+                   help="Two explicitly selected native numerical resolutions")
     args=p.parse_args()
     if args.depths:
+        args.levels = args.levels or [(40,200,200),(80,240,240)]
+        if (len(args.levels)!=2 or any(v<3 for level in args.levels for v in level)
+                or any(b<a for a,b in zip(*args.levels))
+                or args.levels[0]==args.levels[1]
+                or args.levels[0][0]>=args.levels[1][0]):
+            p.error("Require two increasing native resolution levels with distinct scattering orders")
         if any(not np.isfinite(t) or t<=0 for t in args.depths) or len(set(args.depths))!=len(args.depths):
             p.error("Require distinct positive finite optical depths")
         depth_sweep(args)
