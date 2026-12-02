@@ -493,6 +493,14 @@
         },
         "diffuse_environment": {
           "latitude_pixels": 256
+        },
+        "tracking": {
+          "extremum_resolution": [
+            40,
+            10,
+            8
+          ],
+          "use_rrt": true
         }
       }
     },

@@ -8,6 +8,7 @@ same archived parcel population, native medium and geometry for every
 paired acquisition. The output is research screening, not a detection claim.
 """
 import json
+from time import perf_counter
 from dataclasses import asdict, replace
 from importlib.metadata import version
 from math import radians, fsum, pi, isfinite
@@ -257,7 +258,7 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                     "sampler":{"type":"independent","sample_count":band["spp"]}}
             if all(a<=x<a+h*n for x,a,h,n in zip(camera,grid.origin_m,grid.spacing_m,grid.shape)):
                 sensor["medium"]={"type":"ref","id":"dust_medium"}
-            def acquire(model, *, illumination, emit, seed, spp, equilibrium=False):
+            def build_scene(model, *, illumination, emit, equilibrium=False):
                 rectangle={"type":"cube" if thermal else "rectangle","to_world":plane,
                            "bsdf":{"type":"diffuse","reflectance":0.}}
                 if emit:
@@ -278,8 +279,10 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                     else:
                         objects["sun"]={"type":"directional","direction":illumination["direction"],
                                         "irradiance":illumination["irradiance"]}
-                scene=polarized_scene(model,sensor=sensor,objects=objects,max_depth=-1,
-                                      hide_emitters=bool(diffuse))
+                return polarized_scene(model,sensor=sensor,objects=objects,max_depth=-1,
+                                      hide_emitters=bool(diffuse),tracking=controls.get("tracking"))
+            def acquire(model, *, illumination, emit, seed, spp, equilibrium=False):
+                scene=build_scene(model,illumination=illumination,emit=emit,equilibrium=equilibrium)
                 return render_stokes(scene,seed=seed,spp=spp)
             prefix=f"wave{wi}_view{vi}"
             if not cloud:
@@ -301,13 +304,20 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                         kind="equilibrium_boundary" if thermal else illumination["name"]
                         base=f"{case_prefix}_{kind}"
                         raw=[]
+                        start=perf_counter()
+                        scene=build_scene(model,illumination=illumination,emit=False,equilibrium=thermal)
+                        build_seconds=perf_counter()-start
+                        render_seconds=[]
                         for seed in seeds:
-                            image=acquire(model,illumination=illumination,emit=False,
-                                          equilibrium=thermal,seed=seed,spp=band["spp"])
+                            start=perf_counter()
+                            image=render_stokes(scene,seed=seed,spp=band["spp"])
+                            render_seconds.append(perf_counter()-start)
                             arrays[f"{base}_seed{seed}_raw"]=image
                             raw.append(image)
                         ensemble=np.mean(raw,axis=0)
-                        condition={**result,"illumination":illumination,"cloud_cases":[]}
+                        condition={**result,"illumination":illumination,"cloud_cases":[],
+                                   "timing":{"scene_build_seconds":build_seconds,
+                                             "render_seconds":render_seconds}}
                         cloud_scenarios=scenarios
                         for ci,scenario in enumerate(cloud_scenarios):
                             def observed(image):
