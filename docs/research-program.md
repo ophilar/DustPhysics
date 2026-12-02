@@ -19,7 +19,7 @@ Use existing physics engines, parcel readers, material data, spatial phase model
 | Native carrier and prescribed dust transport | Native flow/parcel output, mass conservation | Passed |
 | Optical snapshot reconciliation | Native total and active/inactive parcel mass and counts, all mapped to exact native write time | Explicit native write/execute timing alignment implemented; full-series verification pending |
 | Native vector solver | Heterogeneous Mie and Rayleigh oracle, spatial Mueller blend, multiple scattering and analyzer tests | Passed for synthetic fixtures |
-| Vehicle scene acquisition | Common geometry at both standoffs, source-tagged clean/dusty Stokes images, calibrated or explicitly illustrative target/ground | Pending |
+| Vehicle scene acquisition | Common geometry at both standoffs, source-tagged clean/dusty Stokes images, calibrated or explicitly illustrative target/ground | Initial 520 nm diagnostic-plane screen implemented, native verification pending |
 | LWIR emission and propagation | Kirchhoff-consistent cell source, thermal emission propagated through extinction and scattering; analytic pure-absorption slab and independent vector comparator | Source adapter and independent slab comparator exist; native 3D thermal emission pending |
 | Regime map | Matched-resource comparisons, replicated seeds and uncertainty, convergence and sensitivity | Pending |
 | Experimental proposal | Ranked test conditions, predicted effect and uncertainty, measurement protocol | Pending |

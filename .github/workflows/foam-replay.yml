@@ -25,6 +25,11 @@ on:
       - 'benchmarks/foam_replay*'
       - 'benchmarks/foam_mass_history.py'
       - 'benchmarks/vehicle_sightlines.py'
+      - 'benchmarks/vehicle_imaging.py'
+      - 'benchmarks/vehicle-sightlines.json'
+      - 'dustphysics/imaging.py'
+      - 'dustphysics/instrument.py'
+      - 'dustphysics/polarization.py'
       - 'benchmarks/foam_pulse_optics.py'
       - 'dustphysics/mass_history.py'
       - 'dustphysics/coupling.py'
@@ -105,12 +110,12 @@ jobs:
   vehicle-optics:
     if: github.event_name == 'push' || (github.event_name == 'workflow_run' && github.event.workflow_run.name == 'Native vehicle wake simulation' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.vehicle_run_id != '')
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: '3.x'
+          python-version: '3.12'
       - name: Resolve native vehicle evidence
         id: source
         env:
@@ -135,7 +140,7 @@ jobs:
             echo '::notice::Carrier-only artifact: no dust replay to analyze.'
           fi
       - if: steps.replay.outputs.dust == 'true'
-        run: python -m pip install --upgrade -r requirements-transport.txt
+        run: python -m pip install --upgrade -r requirements.txt eradiate-mitsuba
       - if: steps.replay.outputs.dust == 'true'
         run: python -m scripts.fetch_lwir_data --output longwave-evidence --max-download-bytes 20000000 --max-uncompressed-bytes 100000000
       - if: steps.replay.outputs.dust == 'true'
@@ -146,7 +151,7 @@ jobs:
       - if: steps.replay.outputs.dust == 'true'
         name: Evaluate the diagnostic sightlines on the last native snapshot
         run: |
-          python -m benchmarks.vehicle_sightlines --artifact vehicle-artifact/vehicle-wake-evidence-dust --config benchmarks/vehicle-sightlines.json --shortwave reference/data/di-biagio-2019-table4.json --longwave longwave-evidence/source.zip --mass-audit vehicle-mass-audit.json --output vehicle-sightlines.json
+          python -m benchmarks.vehicle_sightlines --artifact vehicle-artifact/vehicle-wake-evidence-dust --config benchmarks/vehicle-sightlines.json --shortwave reference/data/di-biagio-2019-table4.json --longwave longwave-evidence/source.zip --mass-audit vehicle-mass-audit.json --output vehicle-sightlines.json --imaging-output vehicle-imaging-evidence
       - if: always() && steps.replay.outputs.dust == 'true'
         uses: actions/upload-artifact@v7
         with:
@@ -154,3 +159,4 @@ jobs:
           path: |
             vehicle-mass-audit.json
             vehicle-sightlines.json
+            vehicle-imaging-evidence/
