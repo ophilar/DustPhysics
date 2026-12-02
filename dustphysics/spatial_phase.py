@@ -1,4 +1,4 @@
-"""Exact-size, spatially varying scalar Mie mixtures via native Mitsuba blends.
+"""Exact-size, spatially varying Mie mixtures via native Mitsuba-family blends.
 
 Every unique scattering sphere is tabulated once. Internal nodes contain
 conditional scattering-cross-section weights, not particle-number fractions.
@@ -88,8 +88,8 @@ def _blend(grid, leaves):
 
 def spatial_phase_medium(parcels, grid, sample, *, initial_intervals,
                          max_intervals, tolerance, max_components,
-                         max_weight_bytes):
-    """Exact-size component representation, retained as an independent comparison."""
+                         max_weight_bytes, time_convention=None):
+    """Exact-size native phase tree; explicit convention selects full Stokes."""
     volume,properties,weights = _prepare(parcels,grid,sample,initial_intervals,
         max_intervals,tolerance,max_components,max_weight_bytes,exact=True)
     count = len(weights)
@@ -97,9 +97,16 @@ def spatial_phase_medium(parcels, grid, sample, *, initial_intervals,
     leaves = []
     for d,local in weights.items():
         case,cross,g = properties[d]
-        table = phase_from_weights(sample.wavelength_m,[(case,1.0,g)],
-                                   initial_intervals,max_intervals,tolerance)
-        leaves.append((table.mitsuba_config(),local))
+        if time_convention is None:
+            table = phase_from_weights(sample.wavelength_m,[(case,1.0,g)],
+                                       initial_intervals,max_intervals,tolerance)
+            phase = table.mitsuba_config()
+        else:
+            from .polarization import refined_mueller_config
+            phase = refined_mueller_config(sample.wavelength_m,[(case,1.0,g)],
+                                           initial_intervals,max_intervals,tolerance,
+                                           time_convention=time_convention)
+        leaves.append((phase,local))
     return SpatialPhaseModel(volume,_blend(grid,leaves),count,required)
 
 def _add_table(previous, values, weight):

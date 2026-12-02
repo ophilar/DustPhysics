@@ -9,6 +9,7 @@ on:
       - 'dustphysics/phase.py'
       - 'dustphysics/coupling.py'
       - 'dustphysics/transport.py'
+      - 'dustphysics/spatial_phase.py'
       - 'requirements.txt'
       - '.github/workflows/eradiate.yml'
 permissions:
