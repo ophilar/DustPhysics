@@ -449,6 +449,97 @@
         "radiation_component": "external_scattering",
         "scope": "LWIR external directional scattering only, normalized incident spectral irradiance, no thermal emission or directly visible source; same physical loading and propagation directions as RGB.",
         "spp": 8192
+      },
+      "cloud_diffuse_screen": {
+        "modes": [
+          "visible",
+          "thermal"
+        ],
+        "loading_selection": [
+          0.1,
+          3
+        ],
+        "grid_refinement": 1,
+        "film_refinement": 1,
+        "objective": "cloud",
+        "radiation_component": "external_scattering",
+        "scope": "Hemispheric diffuse external scattering, native all scattering orders, illustrative sky/ground radiances or brightness temperatures; no dust emission or direct background; original two-size wake.",
+        "spp": 8192,
+        "diffuse_quadrature": {
+          "zenith_nodes": 4,
+          "azimuth_nodes": 8
+        },
+        "diffuse_illuminations": {
+          "visible": [
+            {
+              "name": "isotropic",
+              "sky_radiance": 1,
+              "ground_radiance": 1
+            },
+            {
+              "name": "sky_ground",
+              "sky_radiance": 1,
+              "ground_radiance": 0.2
+            }
+          ],
+          "thermal": [
+            {
+              "name": "isotropic",
+              "sky_k": 293.15,
+              "ground_k": 293.15
+            },
+            {
+              "name": "sky_ground",
+              "sky_k": 250,
+              "ground_k": 300
+            }
+          ]
+        }
+      },
+      "cloud_diffuse_dense": {
+        "modes": [
+          "visible",
+          "thermal"
+        ],
+        "loading_selection": [
+          10
+        ],
+        "grid_refinement": 1,
+        "film_refinement": 1,
+        "objective": "cloud",
+        "radiation_component": "external_scattering",
+        "scope": "Hemispheric diffuse external scattering, native all scattering orders, illustrative sky/ground radiances or brightness temperatures; no dust emission or direct background; original two-size wake.",
+        "spp": 8192,
+        "diffuse_quadrature": {
+          "zenith_nodes": 4,
+          "azimuth_nodes": 8
+        },
+        "diffuse_illuminations": {
+          "visible": [
+            {
+              "name": "isotropic",
+              "sky_radiance": 1,
+              "ground_radiance": 1
+            },
+            {
+              "name": "sky_ground",
+              "sky_radiance": 1,
+              "ground_radiance": 0.2
+            }
+          ],
+          "thermal": [
+            {
+              "name": "isotropic",
+              "sky_k": 293.15,
+              "ground_k": 293.15
+            },
+            {
+              "name": "sky_ground",
+              "sky_k": 250,
+              "ground_k": 300
+            }
+          ]
+        }
       }
     },
     "cloud": {

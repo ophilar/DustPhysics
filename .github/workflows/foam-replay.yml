@@ -116,14 +116,20 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {mode: thermal, wavelength_nm: 8000, profile: cloud_scatter_screen}
-          - {mode: thermal, wavelength_nm: 8000, profile: cloud_scatter_dense}
-          - {mode: thermal, wavelength_nm: 10000, profile: cloud_scatter_screen}
-          - {mode: thermal, wavelength_nm: 10000, profile: cloud_scatter_dense}
-          - {mode: thermal, wavelength_nm: 12000, profile: cloud_scatter_screen}
-          - {mode: thermal, wavelength_nm: 12000, profile: cloud_scatter_dense}
-          - {mode: thermal, wavelength_nm: 14000, profile: cloud_scatter_screen}
-          - {mode: thermal, wavelength_nm: 14000, profile: cloud_scatter_dense}
+          - {mode: visible, wavelength_nm: 470, profile: cloud_diffuse_screen}
+          - {mode: visible, wavelength_nm: 470, profile: cloud_diffuse_dense}
+          - {mode: visible, wavelength_nm: 520, profile: cloud_diffuse_screen}
+          - {mode: visible, wavelength_nm: 520, profile: cloud_diffuse_dense}
+          - {mode: visible, wavelength_nm: 660, profile: cloud_diffuse_screen}
+          - {mode: visible, wavelength_nm: 660, profile: cloud_diffuse_dense}
+          - {mode: thermal, wavelength_nm: 8000, profile: cloud_diffuse_screen}
+          - {mode: thermal, wavelength_nm: 8000, profile: cloud_diffuse_dense}
+          - {mode: thermal, wavelength_nm: 10000, profile: cloud_diffuse_screen}
+          - {mode: thermal, wavelength_nm: 10000, profile: cloud_diffuse_dense}
+          - {mode: thermal, wavelength_nm: 12000, profile: cloud_diffuse_screen}
+          - {mode: thermal, wavelength_nm: 12000, profile: cloud_diffuse_dense}
+          - {mode: thermal, wavelength_nm: 14000, profile: cloud_diffuse_screen}
+          - {mode: thermal, wavelength_nm: 14000, profile: cloud_diffuse_dense}
     runs-on: ubuntu-latest
     timeout-minutes: 95
     steps:

@@ -139,6 +139,7 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
     band=settings[mode]
     controls=settings["profiles"][profile]
     cloud=controls.get("objective")=="cloud"
+    diffuse=controls.get("diffuse_illuminations")
     thermal=mode=="thermal" and controls.get("radiation_component")!="external_scattering"
     output.mkdir()
     selected={s.wavelength_m:s for s in samples}
@@ -174,10 +175,10 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
         from dustphysics.thermal import thermal_acquisition
     else:
         # Matched propagation directions across visible and LWIR scattering.
-        illuminations=settings["visible"]["illuminations"] if cloud and mode=="thermal" else band["illuminations"]
+        illuminations=diffuse[mode] if diffuse else (settings["visible"]["illuminations"] if cloud and mode=="thermal" else band["illuminations"])
         if not illuminations or len({item["name"] for item in illuminations})!=len(illuminations):
             raise ValueError("Require distinct named illumination conditions")
-        for item in illuminations:
+        for item in (() if diffuse else illuminations):
             direction=np.asarray(item["direction"],dtype=float)
             if direction.shape!=(3,) or not np.all(np.isfinite(direction)) or not np.isclose(np.linalg.norm(direction),1.,rtol=0,atol=1e-12):
                 raise ValueError("Require explicit unit illumination direction")
@@ -212,7 +213,7 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
             "loading_cases":cases,"scope":controls.get("scope",band["scope"]),"mode":mode,"profile":profile,
             "radiation_component":("total_thermal_observed" if thermal else "external_scattering") if cloud else "target_study",
             "reference_loading_rays":reference_rays,
-            "radiance_units":"W m^-3 sr^-1" if thermal else "normalized monochromatic radiance","snapshot":snapshot,
+            "radiance_units":"W m^-3 sr^-1" if thermal or (diffuse and mode=="thermal") else "normalized monochromatic radiance","snapshot":snapshot,
             "grid":asdict(grid),"configuration":config,"packages":{
             name:version(name) for name in ("eradiate-mitsuba","miepython","numpy")},
             "objective":"cloud" if cloud else "target","complete":False,"views":[]}
@@ -265,8 +266,18 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                 if equilibrium:
                     objects["environment"]={"type":"constant","radiance":1.}
                 if illumination is not None:
-                    objects["sun"]={"type":"directional","direction":illumination["direction"],
-                                    "irradiance":illumination["irradiance"]}
+                    if diffuse:
+                        from dustphysics.imaging import diffuse_directional_emitters
+                        if mode=="thermal":
+                            from dustphysics.thermal import planck_wavelength
+                            upper=planck_wavelength(wavelength,illumination["sky_k"])
+                            lower=planck_wavelength(wavelength,illumination["ground_k"])
+                        else:
+                            upper,lower=illumination["sky_radiance"],illumination["ground_radiance"]
+                        objects.update(diffuse_directional_emitters(upper,lower,**controls["diffuse_quadrature"]))
+                    else:
+                        objects["sun"]={"type":"directional","direction":illumination["direction"],
+                                        "irradiance":illumination["irradiance"]}
                 scene=polarized_scene(model,sensor=sensor,objects=objects,max_depth=-1)
                 return render_stokes(scene,seed=seed,spp=spp)
             prefix=f"wave{wi}_view{vi}"
