@@ -11,6 +11,7 @@ on:
       - 'dustphysics/coupling.py'
       - 'dustphysics/transport.py'
       - 'dustphysics/imaging.py'
+      - 'dustphysics/thermal.py'
       - 'dustphysics/instrument.py'
       - 'dustphysics/spatial_phase.py'
       - 'requirements.txt'

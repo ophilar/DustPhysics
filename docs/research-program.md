@@ -20,7 +20,7 @@ Use existing physics engines, parcel readers, material data, spatial phase model
 | Optical snapshot reconciliation | Native total and active/inactive parcel mass and counts, all mapped to exact native write time | Passed: all 12 positive-time exports reconciled to their preceding physical state |
 | Native vector solver | Heterogeneous Mie and Rayleigh oracle, spatial Mueller blend, multiple scattering and analyzer tests | Passed for synthetic fixtures |
 | Vehicle scene acquisition | Common geometry at both standoffs, source-tagged clean/dusty Stokes images, calibrated or explicitly illustrative target/ground | Passed: first 520 nm native diagnostic-plane images at 30/50 m, two seeds |
-| LWIR emission and propagation | Kirchhoff-consistent cell source, thermal emission propagated through extinction and scattering; analytic pure-absorption slab and independent vector comparator | Source adapter and independent slab comparator exist; native 3D thermal emission pending |
+| LWIR emission and propagation | Kirchhoff-consistent cell source, thermal emission propagated through extinction and scattering; analytic pure-absorption slab and independent vector comparator | Isothermal equilibrium-complement adapter implemented; analytic native validation pending; nonuniform temperature remains separate |
 | Regime map | Matched-resource comparisons, replicated seeds and uncertainty, convergence and sensitivity | Initial 520 nm loading/brightness screen passed; expanded visible spectral/directional screen pending |
 | Experimental proposal | Ranked test conditions, predicted effect and uncertainty, measurement protocol | Pending |
 
