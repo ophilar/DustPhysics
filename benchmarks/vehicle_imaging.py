@@ -1,8 +1,9 @@
 """Source-separated native vector acquisition of audited vehicle dust.
 
 The diagnostic plane, normalized solar irradiance and target radiance are
-illustrative. No vehicle surface, atmosphere outside the grid, thermal
-emission, spectral sensor or calibrated exposure is inferred. Keep the
+illustrative. Uniform LTE thermal emission uses a native equilibrium
+complement. No vehicle surface, external atmosphere, spectral sensor
+or calibrated exposure is inferred. Keep the
 same archived parcel population, native medium and geometry for every
 paired acquisition. The output is research screening, not a detection claim.
 """
@@ -17,7 +18,7 @@ from dustphysics.instrument import ideal_dual_channel_detectability, linear_reje
 from dustphysics.spatial_phase import spatial_phase_medium
 
 
-def source_metrics(background, target, clean, angles_deg):
+def source_metrics(background, target, clean, angles_deg, *, clean_background=None):
     """Matched incident resources: normalized counts per common exposure scale.
 
     The common radiance-to-count conversion is unspecified and cancels only
@@ -28,7 +29,12 @@ def source_metrics(background, target, clean, angles_deg):
     total_background=float(background[...,0].sum())
     total_target=float(target[...,0].sum())
     clean_total=float(clean[...,0].sum())
-    clean_separation=2*clean_total
+    if clean_background is None:
+        clean_separation=2*clean_total
+    else:
+        variance=clean_background[...,0]+clean[...,0]/2
+        clean_separation=float(np.divide(clean[...,0]**2,variance,
+                              out=np.zeros_like(variance),where=variance>0).sum())
     def weighted_dolp(image):
         total=float(image[...,0].sum())
         return float(np.hypot(image[...,1],image[...,2]).sum())/total if total>0 else None
@@ -52,7 +58,7 @@ def source_metrics(background, target, clean, angles_deg):
         fixed=float(np.divide((b-a)**2,variance,out=np.zeros_like(variance),where=variance>0).sum())
         result["analyzers"].append({
             "angle_deg":degrees,
-            "dust_rejected_fraction":float(dust["rejected_radiance"].sum())/total_background if total_background>0 else None,
+            "background_rejected_fraction":float(dust["rejected_radiance"].sum())/total_background if total_background>0 else None,
             "target_retained_fraction":float(signal["transmitted_radiance"].sum())/total_target if total_target>0 else None,
             "intensity_separation_squared_per_exposure_scale":i,
             "fixed_analyzer_separation_squared_per_exposure_scale":fixed,
@@ -95,42 +101,73 @@ def scale_loading(model, factor):
     return replace(model,volume=replace(model.volume,extinction=extinction))
 
 
-def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays):
+def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays, *, mode, wavelength_nm):
     import mitsuba as mi
     mi.set_variant("scalar_mono_polarized")
     settings=config["imaging"]
+    band=settings[mode]
+    thermal=mode=="thermal"
     output.mkdir()
     selected={s.wavelength_m:s for s in samples}
-    wavelengths=[nm*1e-9 for nm in settings["wavelengths_nm"]]
-    if not wavelengths or len(wavelengths)!=len(set(wavelengths)):
-        raise ValueError("Require distinct explicit imaging wavelengths")
+    # Match configured decimal nanometre nodes to already loaded material
+    # samples. Do not reconstruct the visible and LWIR float representations.
+    wavelengths=[s.wavelength_m for s in samples
+                 if round(s.wavelength_m*1e9,9) in band["wavelengths_nm"]]
+    if wavelength_nm not in band["wavelengths_nm"]:
+        raise ValueError("Requested wavelength is outside configured band")
+    wavelengths=[w for w in wavelengths if round(w*1e9,9)==wavelength_nm]
+    if len(wavelengths)!=1:
+        raise ValueError("Require one exact published material node per shard")
     from dustphysics.coupling import cell_parcels
     cells=cell_parcels(parcels,grid)
     solid_fraction=max((fsum(p.multiplicity*pi/6*p.diameter_m**3 for p in items)/grid.cell_volume_m3
                         for items in cells.values()),default=0.)
     cases=loading_cases(rays,settings["loading_reference_view"],
                         settings["loading_reference_wavelength_m"],settings["reference_optical_depths"])
-    illuminations=settings["illuminations"]
-    if not illuminations or len({item["name"] for item in illuminations})!=len(illuminations):
-        raise ValueError("Require distinct named illumination conditions")
-    for item in illuminations:
-        direction=np.asarray(item["direction"],dtype=float)
-        if direction.shape!=(3,) or not np.all(np.isfinite(direction)) or not np.isclose(np.linalg.norm(direction),1.,rtol=0,atol=1e-12):
-            raise ValueError("Require explicit unit illumination direction")
-        if not isfinite(item["irradiance"]) or item["irradiance"]<=0:
-            raise ValueError("Require positive finite illumination irradiance")
-    seeds=settings["seeds"]
+    seeds=band["seeds"]
     if len(seeds)<2 or len(set(seeds))!=len(seeds):
         raise ValueError("Require independent replicate seeds")
-    multipliers=settings["target_radiance_multipliers"]
-    if not multipliers or len(multipliers)!=len(set(multipliers)) or any(not isfinite(f) or f<=0 for f in multipliers):
-        raise ValueError("Require distinct positive target radiance multipliers")
+    if thermal:
+        illuminations=[None] # one cold-volume unit-equilibrium boundary solve
+        scenarios=band["temperature_cases"]
+        if not scenarios or len({item["name"] for item in scenarios})!=len(scenarios):
+            raise ValueError("Require distinct named temperature cases")
+        from dustphysics.thermal import thermal_acquisition
+    else:
+        illuminations=band["illuminations"]
+        if not illuminations or len({item["name"] for item in illuminations})!=len(illuminations):
+            raise ValueError("Require distinct named illumination conditions")
+        for item in illuminations:
+            direction=np.asarray(item["direction"],dtype=float)
+            if direction.shape!=(3,) or not np.all(np.isfinite(direction)) or not np.isclose(np.linalg.norm(direction),1.,rtol=0,atol=1e-12):
+                raise ValueError("Require explicit unit illumination direction")
+            if not isfinite(item["irradiance"]) or item["irradiance"]<=0:
+                raise ValueError("Require positive finite illumination irradiance")
+        multipliers=band["target_radiance_multipliers"]
+        if not multipliers or len(multipliers)!=len(set(multipliers)) or any(not isfinite(f) or f<=0 for f in multipliers):
+            raise ValueError("Require distinct positive target radiance multipliers")
+        scenarios=[{"target_radiance_multiplier":factor} for factor in multipliers]
+    def metrics_for(background,target,clean,scenario,wavelength):
+        if thermal:
+            off,signal,clean_signal,clean_off,emitted=thermal_acquisition(
+                wavelength,**{key:scenario[key] for key in ("dust_k","environment_k","target_k")},
+                unit_boundary=background,unit_target=target,clean_unit_target=clean)
+            metrics=source_metrics(off,signal,clean_signal,settings["analyzer_angles_deg"],
+                                   clean_background=clean_off)
+            metrics["dust_emission_mean_radiance"]=float(emitted[...,0].mean())
+            metrics["dust_emission_min_pixel_radiance"]=float(emitted[...,0].min())
+            metrics["dust_emission_nonphysical_pixels"]=int(np.count_nonzero(
+                (emitted[...,0]<0)|(np.linalg.norm(emitted[...,1:],axis=-1)>emitted[...,0])))
+            return metrics,emitted
+        factor=scenario["target_radiance_multiplier"]
+        return source_metrics(background,factor*target,factor*clean,settings["analyzer_angles_deg"]),None
     for case in cases:
         case["max_cell_solid_fraction"]=solid_fraction*case["factor"]
         if case["max_cell_solid_fraction"]>=1:
             raise ValueError("Unphysical scaled solid volume fraction")
     report={"loading_model":"uniform multiplicity scaling of one audited frozen CFD snapshot",
-            "loading_cases":cases,"scope":settings["scope"],"snapshot":snapshot,
+            "loading_cases":cases,"scope":band["scope"],"mode":mode,
+            "radiance_units":"W m^-3 sr^-1" if thermal else "normalized monochromatic radiance","snapshot":snapshot,
             "grid":asdict(grid),"configuration":config,"packages":{
             name:version(name) for name in ("eradiate-mitsuba","miepython","numpy")},
             "views":[]}
@@ -156,27 +193,34 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
             basis[:3,1]=vertical*settings["target_height_m"]/2
             basis[:3,2]=normal
             basis[:3,3]=target
+            if thermal:
+                # Closed black target: front face at the same diagnostic plane.
+                half=band["target_thickness_m"]/2
+                basis[:3,2]=normal*half
+                basis[:3,3]=target-normal*half
             plane=tr(basis.tolist())
             sensor={"type":"perspective","fov":settings["horizontal_fov_deg"],"fov_axis":"x",
                     "to_world":tr.look_at(origin=camera.tolist(),target=target.tolist(),up=up.tolist()),
                     "film":{"type":"hdrfilm","width":settings["film_width"],"height":settings["film_height"],
                             "rfilter":{"type":"box"}},
-                    "sampler":{"type":"independent","sample_count":settings["spp"]}}
+                    "sampler":{"type":"independent","sample_count":band["spp"]}}
             if all(a<=x<a+h*n for x,a,h,n in zip(camera,grid.origin_m,grid.spacing_m,grid.shape)):
                 sensor["medium"]={"type":"ref","id":"dust_medium"}
-            def acquire(model, *, illumination, emit, seed, spp):
-                rectangle={"type":"rectangle","to_world":plane,
+            def acquire(model, *, illumination, emit, seed, spp, equilibrium=False):
+                rectangle={"type":"cube" if thermal else "rectangle","to_world":plane,
                            "bsdf":{"type":"diffuse","reflectance":0.}}
                 if emit:
-                    rectangle["emitter"]={"type":"area","radiance":settings["target_radiance"]}
+                    rectangle["emitter"]={"type":"area","radiance":1. if thermal else band["target_radiance"]}
                 objects={"target":rectangle}
+                if equilibrium:
+                    objects["environment"]={"type":"constant","radiance":1.}
                 if illumination is not None:
                     objects["sun"]={"type":"directional","direction":illumination["direction"],
                                     "irradiance":illumination["irradiance"]}
                 scene=polarized_scene(model,sensor=sensor,objects=objects,max_depth=-1)
                 return render_stokes(scene,seed=seed,spp=spp)
             prefix=f"wave{wi}_view{vi}"
-            clean_image=acquire(clean,illumination=None,emit=True,seed=settings["seeds"][0],spp=settings["clean_spp"])
+            clean_image=acquire(clean,illumination=None,emit=True,seed=seeds[0],spp=band["clean_spp"])
             arrays[f"{prefix}_clean"]=clean_image
             ray, = (ray for ray in rays if ray["name"]==view["name"])
             row, = (row for row in ray["spectrum"] if row["wavelength_m"]==wavelength)
@@ -191,41 +235,43 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                 # Reuse each paired target render across all solar geometries.
                 targets=[]
                 for seed in seeds:
-                    target_image=acquire(model,illumination=None,emit=True,seed=seed,spp=settings["spp"])
+                    target_image=acquire(model,illumination=None,emit=True,seed=seed,spp=band["spp"])
                     arrays[f"{case_prefix}_seed{seed}_target"]=target_image
                     targets.append(target_image)
                 mean_target=np.mean(targets,axis=0)
                 for si,illumination in enumerate(illuminations):
                     backgrounds=[]
+                    kind="equilibrium_boundary" if thermal else f"sun{si}"
                     condition={**result,"illumination":illumination,
-                               "background_array_prefix":f"{case_prefix}_sun{si}",
+                               "background_array_prefix":f"{case_prefix}_{kind}",
                                "replicates":[],"ensemble_mean":[]}
                     for seed,target_image in zip(seeds,targets):
-                        background=acquire(model,illumination=illumination,emit=False,seed=seed,spp=settings["spp"])
-                        arrays[f"{case_prefix}_sun{si}_seed{seed}_background"]=background
+                        background=acquire(model,illumination=illumination,emit=thermal,
+                                           equilibrium=thermal,seed=seed,spp=band["spp"])
+                        arrays[f"{case_prefix}_{kind}_seed{seed}_background"]=background
                         backgrounds.append(background)
-                        for multiplier in multipliers:
-                            metrics=source_metrics(background,multiplier*target_image,
-                                                   multiplier*clean_image,settings["analyzer_angles_deg"])
-                            condition["replicates"].append({"seed":seed,"target_radiance_multiplier":multiplier,**metrics})
+                        for scenario in scenarios:
+                            metrics,_=metrics_for(background,target_image,clean_image,scenario,wavelength)
+                            condition["replicates"].append({"seed":seed,**scenario,**metrics})
                     # Evaluate nonlinear metrics on ensemble-averaged radiance,
                     # not just the average of noisy per-seed metric estimates.
                     mean_background=np.mean(backgrounds,axis=0)
-                    for multiplier in multipliers:
-                        metrics=source_metrics(mean_background,multiplier*mean_target,
-                                               multiplier*clean_image,settings["analyzer_angles_deg"])
+                    for ci,scenario in enumerate(scenarios):
+                        metrics,emitted=metrics_for(mean_background,mean_target,clean_image,scenario,wavelength)
+                        if emitted is not None:
+                            arrays[f"{case_prefix}_thermal{ci}_dust_emitted_mean"]=emitted
                         replicates=[row for row in condition["replicates"]
-                                    if row["target_radiance_multiplier"]==multiplier]
+                                    if all(row[key]==value for key,value in scenario.items())]
                         for angle_index,analyzer in enumerate(metrics["analyzers"]):
                             for key in ("fixed_gain","dual_gain","dual_separation_squared_increment_per_exposure_scale"):
                                 values=[row["analyzers"][angle_index][key] for row in replicates]
                                 valid=[value for value in values if value is not None]
                                 analyzer[f"{key}_replicate_range"]=[min(valid),max(valid)] if valid else None
-                        summary={"target_radiance_multiplier":multiplier,**metrics}
+                        summary={**scenario,**metrics}
                         condition["ensemble_mean"].append(summary)
                         print(json.dumps({"view":view["name"],"wavelength_m":wavelength,
-                                          "loading_factor":case["factor"],"tau":condition["central_sightline_tau"],
-                                          "illumination":illumination["name"],"replicate_count":len(seeds),
+                                          "mode":mode,"loading_factor":case["factor"],"tau":condition["central_sightline_tau"],
+                                          "illumination":None if thermal else illumination["name"],"replicate_count":len(seeds),
                                           **summary},allow_nan=False),flush=True)
                     report["views"].append(condition)
     np.savez_compressed(output/"stokes.npz",**arrays)

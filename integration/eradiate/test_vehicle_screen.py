@@ -38,8 +38,8 @@ class VehicleScreenTests(unittest.TestCase):
         a,b=result["analyzers"]
         self.assertAlmostEqual(result["background_intensity_weighted_dolp"],.8,places=6)
         self.assertEqual(result["target_intensity_weighted_dolp"],0.)
-        self.assertAlmostEqual(a["dust_rejected_fraction"],.1,places=6)
-        self.assertAlmostEqual(b["dust_rejected_fraction"],.9,places=6)
+        self.assertAlmostEqual(a["background_rejected_fraction"],.1,places=6)
+        self.assertAlmostEqual(b["background_rejected_fraction"],.9,places=6)
         self.assertAlmostEqual(a["target_retained_fraction"],.5,places=6)
         i=100/105
         self.assertAlmostEqual(a["intensity_separation_squared_per_exposure_scale"],i,places=6)
@@ -51,4 +51,30 @@ class VehicleScreenTests(unittest.TestCase):
         self.assertAlmostEqual(b["dual_gain"],a["dual_gain"],places=6)
         dark=source_metrics(np.zeros_like(dust),np.zeros_like(target),target,[0])["analyzers"][0]
         self.assertIsNone(dark["dual_gain"])
-        self.assertIsNone(dark["dust_rejected_fraction"])
+        self.assertIsNone(dark["background_rejected_fraction"])
+
+
+    def test_thermal_source_superposition_and_clean_reference(self):
+        from dustphysics.thermal import thermal_acquisition,planck_wavelength
+        wavelength=10e-6
+        h=np.array([[[.4,.1,0.,0.]]])
+        target=np.array([[[.2,.04,0.,0.]]])
+        clean=np.array([[[1.,0.,0.,0.]]])
+        off,signal,clean_signal,clean_off,emitted=thermal_acquisition(
+            wavelength,dust_k=293.15,environment_k=293.15,target_k=303.15,
+            unit_boundary=h,unit_target=target,clean_unit_target=clean)
+        ambient=planck_wavelength(wavelength,293.15)
+        contrast=planck_wavelength(wavelength,303.15)-ambient
+        np.testing.assert_allclose(off,[[[ambient,0.,0.,0.]]])
+        np.testing.assert_allclose(signal,contrast*target)
+        np.testing.assert_allclose(emitted,ambient*np.array([[[.6,-.1,0.,0.]]]))
+        np.testing.assert_allclose(clean_off,off)
+        expected_clean=contrast**2/(ambient+contrast/2)
+        m=source_metrics(off,signal,clean_signal,[0],clean_background=clean_off)
+        expected=(.2*contrast)**2/(ambient+.1*contrast)
+        self.assertAlmostEqual(m["analyzers"][0]["intensity_separation_relative_to_clean"],
+                               sqrt(expected/expected_clean),places=12)
+        hot=thermal_acquisition(wavelength,dust_k=313.15,environment_k=293.15,
+                                target_k=303.15,unit_boundary=h,unit_target=target,
+                                clean_unit_target=clean)
+        np.testing.assert_allclose(hot[0],ambient*h+hot[4],rtol=1e-12)
