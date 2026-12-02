@@ -285,3 +285,8 @@ Inspected [native Eradiate eovolpath](https://github.com/eradiate/mitsuba3/blob/
 
 
 The [exploratory spectral run](https://github.com/ophilar/DustPhysics/actions/runs/46868705626) completed four of seven wavelength jobs; three cancelled at 50 minutes after partial condition output. No physical model exception was observed in their available logs. The shared experiment profiles separate dense cases, preserve all baseline cases and add held-out 660 nm numerical confirmation with independent voxel, film and angular refinement. Loading is derived from the original reference grid before applying a refinement. Condition evidence is written incrementally with explicit incomplete/complete status. Step timeout leaves time for artifact upload. See the canonical [research plan](research-program.md#visible-candidate-and-held-out-confirmation). All new profile tests and runtime cases pending.
+
+
+### Primary cloud-acquisition correction
+
+The user clarified that the scientific object is the dust cloud itself rather than a target behind it. New cloud profiles omit target geometry, retain the same native transport, parcel inventory, camera geometry and physical loading, and use cloud-versus-clean contrast and polarization maps. The thermal complement is shared with the historical target experiment. A generic energy-response integration operator combines spectral Stokes before nonlinear metrics. Coarse measured RGB response nodes and ideal LWIR response are explicitly labeled exploratory. Full instrument response and illumination remain uncalibrated. See the updated research program. Native verification pending.

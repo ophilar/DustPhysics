@@ -11,6 +11,8 @@ on:
       - 'dustphysics/coupling.py'
       - 'dustphysics/transport.py'
       - 'dustphysics/imaging.py'
+      - 'dustphysics/cloud_acquisition.py'
+      - 'benchmarks/cloud_spectral.py'
       - 'dustphysics/thermal.py'
       - 'dustphysics/instrument.py'
       - 'dustphysics/spatial_phase.py'

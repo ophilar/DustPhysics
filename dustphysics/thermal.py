@@ -114,6 +114,20 @@ def isothermal_emission_from_boundary_response(wavelength_m, temperature_k,
     return planck_wavelength(wavelength_m,temperature_k)*residual
 
 
+def isothermal_cloud_acquisition(wavelength_m, *, dust_k, environment_k, unit_boundary):
+    """Return total observed, clean ambient and dust-only emitted Stokes radiance."""
+    import numpy as np
+    boundary=np.asarray(unit_boundary,dtype=np.float64)
+    ambient=planck_wavelength(wavelength_m,environment_k)
+    dust=planck_wavelength(wavelength_m,dust_k)
+    emitted=isothermal_emission_from_boundary_response(wavelength_m,dust_k,boundary)
+    observed=(ambient-dust)*boundary
+    observed[...,0]+=dust
+    clean=np.zeros_like(boundary)
+    clean[...,0]=ambient
+    return observed,clean,emitted
+
+
 def thermal_acquisition(wavelength_m, *, dust_k, environment_k, target_k,
                         unit_boundary, unit_target, clean_unit_target):
     """Black surrounding/target boundaries with a warm target contrast.
@@ -133,13 +147,7 @@ def thermal_acquisition(wavelength_m, *, dust_k, environment_k, target_k,
     if boundary.shape!=target.shape or boundary.shape!=clean.shape:
         raise ValueError("Thermal transfer images must share a sensor grid")
     ambient=planck_wavelength(wavelength_m,environment_k)
-    dust=planck_wavelength(wavelength_m,dust_k)
     contrast=planck_wavelength(wavelength_m,target_k)-ambient
-    emitted=isothermal_emission_from_boundary_response(wavelength_m,dust_k,boundary)
-    # Algebraically identical to ambient*boundary + emitted, but exact
-    # equilibrium at equal temperatures even with noisy boundary estimates.
-    background=(ambient-dust)*boundary
-    background[...,0]+=dust
-    clean_background=np.zeros_like(clean)
-    clean_background[...,0]=ambient
+    background,clean_background,emitted=isothermal_cloud_acquisition(
+        wavelength_m,dust_k=dust_k,environment_k=environment_k,unit_boundary=boundary)
     return background,contrast*target,contrast*clean,clean_background,emitted
