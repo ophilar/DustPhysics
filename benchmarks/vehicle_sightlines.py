@@ -50,9 +50,25 @@ def run(args):
     if not audit["passed"] or audit["scope"]!="vehicle retained-stick inventory, rounded native log counters" or audit["source_sha256"]!=sha256(args.native_log.read_bytes()).hexdigest():
         raise ValueError("Require passed mass audit for this exact native log")
     state,= (s for s in audit["states"] if s["time_s"]==args.time_s)
-    for measured,expected in ((airborne,state["suspended_kg"]),(exported,state["suspended_kg"]+state["deposited_kg"]),(exported-airborne,state["deposited_kg"])):
-        if not isclose(measured,expected,rel_tol=1e-4,abs_tol=5e-12):
-            raise ValueError(f"Snapshot inventory disagrees with audited native mass: {measured} vs {expected}")
+    # Expose every independent inventory comparison before failing, rather
+    # than stopping on the first component and hiding the root-cause evidence.
+    inventories = {"airborne":(airborne,state["suspended_kg"]),
+                   "total":(exported,state["suspended_kg"]+state["deposited_kg"]),
+                   "deposited":(exported-airborne,state["deposited_kg"])}
+    counts = {"total":len(parcels),"airborne":len(moving),
+              "deposited":len(parcels)-len(moving)}
+    from dustphysics.coupling import diameter_counts
+    print(json.dumps({"time_s":args.time_s,"snapshot_sha256":sha256(args.snapshot.read_bytes()).hexdigest(),
+                      "parcel_counts":counts,
+                      "inventory":{name:{"export_kg":actual,"native_kg":expected,
+                                        "residual_kg":actual-expected,
+                                        "passed":isclose(actual,expected,rel_tol=1e-4,abs_tol=5e-12)}
+                                   for name,(actual,expected) in inventories.items()},
+                      "total_diameter_counts":diameter_counts(parcels),
+                      "airborne_diameter_counts":diameter_counts(moving)},allow_nan=False),flush=True)
+    if not all(isclose(actual,expected,rel_tol=1e-4,abs_tol=5e-12)
+               for actual,expected in inventories.values()):
+        raise ValueError("Snapshot inventory disagrees with audited native mass; see complete inventory comparison")
     cells=spatial_optics(moving,grid,samples)
     rays=[]
     for view in config["views"]:

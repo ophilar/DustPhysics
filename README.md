@@ -2,6 +2,10 @@
 
 Physics-first research into dynamic particulate media and electromagnetic propagation across wavelengths. Particle transport, scattering and radiative transport precede sensor-specific measurement models.
 
+## Research objective
+
+See the [polarization-assisted visibility research program](docs/research-program.md) for the scientific hypothesis, quantitative acceptance criteria, experiment roadmap and funding-petition deliverables.
+
 ## Research reference code
 
 Twelve retained executable checks cover many-particle scattering, reduction bounds, polarization, stochastic transport, Rayleigh scaling, coupled dynamics, population balance, collision kernels, conservative discretization and exact nominal collision enclosures. See [reference](reference/README.md).
