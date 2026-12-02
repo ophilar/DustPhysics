@@ -46,7 +46,6 @@
     }
   ],
   "imaging": {
-    "scope": "Visible spectral and directional screening on one audited prescribed-source wake, normalized monochromatic target and solar inputs, not calibrated vehicle radiometry or LWIR thermal transport.",
     "camera_up": [
       0,
       0,
@@ -57,15 +56,6 @@
     "film_height": 6,
     "target_width_m": 2,
     "target_height_m": 1.5,
-    "target_radiance": 0.1,
-    "seeds": [
-      42,
-      43,
-      44,
-      45
-    ],
-    "spp": 8192,
-    "clean_spp": 1024,
     "phase": {
       "initial_intervals": 64,
       "max_intervals": 65536,
@@ -88,44 +78,100 @@
       3,
       10
     ],
-    "target_radiance_multipliers": [
-      1,
-      0.1,
-      0.01
-    ],
-    "wavelengths_nm": [
-      470,
-      520,
-      660
-    ],
-    "illuminations": [
-      {
-        "name": "transverse_45deg",
-        "direction": [
-          0,
-          0.7071067811865476,
-          -0.7071067811865476
-        ],
-        "irradiance": 1
-      },
-      {
-        "name": "downstream_45deg",
-        "direction": [
-          0.7071067811865476,
-          0,
-          -0.7071067811865476
-        ],
-        "irradiance": 1
-      },
-      {
-        "name": "upstream_45deg",
-        "direction": [
-          -0.7071067811865476,
-          0,
-          -0.7071067811865476
-        ],
-        "irradiance": 1
-      }
-    ]
+    "visible": {
+      "scope": "Visible spectral and directional screening on one audited prescribed-source wake, normalized monochromatic target and solar inputs, not calibrated vehicle radiometry or LWIR thermal transport.",
+      "wavelengths_nm": [
+        470,
+        520,
+        660
+      ],
+      "target_radiance": 0.1,
+      "seeds": [
+        42,
+        43,
+        44,
+        45
+      ],
+      "spp": 8192,
+      "clean_spp": 1024,
+      "target_radiance_multipliers": [
+        1,
+        0.1,
+        0.01
+      ],
+      "illuminations": [
+        {
+          "name": "transverse_45deg",
+          "direction": [
+            0,
+            0.7071067811865476,
+            -0.7071067811865476
+          ],
+          "irradiance": 1
+        },
+        {
+          "name": "downstream_45deg",
+          "direction": [
+            0.7071067811865476,
+            0,
+            -0.7071067811865476
+          ],
+          "irradiance": 1
+        },
+        {
+          "name": "upstream_45deg",
+          "direction": [
+            -0.7071067811865476,
+            0,
+            -0.7071067811865476
+          ],
+          "irradiance": 1
+        }
+      ]
+    },
+    "thermal": {
+      "scope": "Isothermal LTE dust, closed black diagnostic target and isotropic blackbody environment, no solar term; illustrative temperatures and geometry.",
+      "wavelengths_nm": [
+        8000,
+        10000,
+        12000,
+        14000
+      ],
+      "target_thickness_m": 0.02,
+      "seeds": [
+        42,
+        43,
+        44,
+        45
+      ],
+      "spp": 32768,
+      "clean_spp": 8192,
+      "temperature_cases": [
+        {
+          "name": "equilibrium_dust",
+          "environment_k": 293.15,
+          "dust_k": 293.15,
+          "target_k": 303.15
+        },
+        {
+          "name": "hot_dust",
+          "environment_k": 293.15,
+          "dust_k": 313.15,
+          "target_k": 303.15
+        },
+        {
+          "name": "cool_dust",
+          "environment_k": 293.15,
+          "dust_k": 283.15,
+          "target_k": 303.15
+        },
+        {
+          "name": "weak_warm_target_hot_dust",
+          "environment_k": 293.15,
+          "dust_k": 313.15,
+          "target_k": 294.15
+        }
+      ]
+    }
   }
 }

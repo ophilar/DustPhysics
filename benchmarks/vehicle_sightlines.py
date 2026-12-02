@@ -119,7 +119,8 @@ def run(args):
         from benchmarks.vehicle_imaging import render_vehicle_screen
         render_vehicle_screen(grid,moving,samples,config,args.imaging_output,
                               {"inventory":final,"material_provenance":provenance,
-                               "mass_audit_sha256":report["mass_audit_sha256"]},rays)
+                               "mass_audit_sha256":report["mass_audit_sha256"]},rays,
+                              mode=args.imaging_mode,wavelength_nm=args.imaging_wavelength_nm)
 
 
 if __name__=="__main__":
@@ -131,4 +132,9 @@ if __name__=="__main__":
     p.add_argument("--native-log",type=Path)
     p.add_argument("--time-s",type=float)
     p.add_argument("--imaging-output",type=Path,help="Native Eradiate source-separated image evidence")
-    run(p.parse_args())
+    p.add_argument("--imaging-mode",choices=("visible","thermal"))
+    p.add_argument("--imaging-wavelength-nm",type=int)
+    args=p.parse_args()
+    if args.imaging_output is not None and (args.imaging_mode is None or args.imaging_wavelength_nm is None):
+        p.error("Specify imaging mode and one published wavelength for imaging output")
+    run(args)

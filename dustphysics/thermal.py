@@ -112,3 +112,34 @@ def isothermal_emission_from_boundary_response(wavelength_m, temperature_k,
     residual=-boundary.copy()
     residual[...,0]+=1.
     return planck_wavelength(wavelength_m,temperature_k)*residual
+
+
+def thermal_acquisition(wavelength_m, *, dust_k, environment_k, target_k,
+                        unit_boundary, unit_target, clean_unit_target):
+    """Black surrounding/target boundaries with a warm target contrast.
+
+    The same closed target geometry is present in both hypotheses, at the
+    environment temperature in the background and target_k when present.
+    The cold-volume unit_boundary response includes unit emission from ALL
+    black faces and the environment. unit_target and clean_unit_target
+    isolate unit target emission with a dark environment. Uniform dust
+    temperature is prescribed, not solved. No solar contribution.
+    """
+    import numpy as np
+    if target_k<=environment_k:
+        raise ValueError("This warm-contrast screen requires target above environment temperature")
+    boundary,target,clean=(np.asarray(x,dtype=np.float64)
+                           for x in (unit_boundary,unit_target,clean_unit_target))
+    if boundary.shape!=target.shape or boundary.shape!=clean.shape:
+        raise ValueError("Thermal transfer images must share a sensor grid")
+    ambient=planck_wavelength(wavelength_m,environment_k)
+    dust=planck_wavelength(wavelength_m,dust_k)
+    contrast=planck_wavelength(wavelength_m,target_k)-ambient
+    emitted=isothermal_emission_from_boundary_response(wavelength_m,dust_k,boundary)
+    # Algebraically identical to ambient*boundary + emitted, but exact
+    # equilibrium at equal temperatures even with noisy boundary estimates.
+    background=(ambient-dust)*boundary
+    background[...,0]+=dust
+    clean_background=np.zeros_like(clean)
+    clean_background[...,0]=ambient
+    return background,contrast*target,contrast*clean,clean_background,emitted
