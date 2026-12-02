@@ -46,10 +46,7 @@
     }
   ],
   "imaging": {
-    "scope": "Initial normalized monochromatic diagnostic-target screen, not calibrated vehicle radiometry. Solar-only visible nodes; no LWIR thermal claims.",
-    "wavelengths_m": [
-      5.2e-7
-    ],
+    "scope": "Visible spectral and directional screening on one audited prescribed-source wake, normalized monochromatic target and solar inputs, not calibrated vehicle radiometry or LWIR thermal transport.",
     "camera_up": [
       0,
       0,
@@ -60,16 +57,12 @@
     "film_height": 6,
     "target_width_m": 2,
     "target_height_m": 1.5,
-    "solar_direction": [
-      0,
-      0.7071067811865476,
-      -0.7071067811865476
-    ],
-    "solar_irradiance": 1,
     "target_radiance": 0.1,
     "seeds": [
       42,
-      43
+      43,
+      44,
+      45
     ],
     "spp": 8192,
     "clean_spp": 1024,
@@ -99,6 +92,40 @@
       1,
       0.1,
       0.01
+    ],
+    "wavelengths_nm": [
+      470,
+      520,
+      660
+    ],
+    "illuminations": [
+      {
+        "name": "transverse_45deg",
+        "direction": [
+          0,
+          0.7071067811865476,
+          -0.7071067811865476
+        ],
+        "irradiance": 1
+      },
+      {
+        "name": "downstream_45deg",
+        "direction": [
+          0.7071067811865476,
+          0,
+          -0.7071067811865476
+        ],
+        "irradiance": 1
+      },
+      {
+        "name": "upstream_45deg",
+        "direction": [
+          -0.7071067811865476,
+          0,
+          -0.7071067811865476
+        ],
+        "irradiance": 1
+      }
     ]
   }
 }

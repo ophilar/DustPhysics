@@ -36,6 +36,8 @@ class VehicleScreenTests(unittest.TestCase):
         target=np.array([[[10.,0.,0.,0.]]])
         result=source_metrics(dust,target,target,[0,90])
         a,b=result["analyzers"]
+        self.assertAlmostEqual(result["background_intensity_weighted_dolp"],.8,places=6)
+        self.assertEqual(result["target_intensity_weighted_dolp"],0.)
         self.assertAlmostEqual(a["dust_rejected_fraction"],.1,places=6)
         self.assertAlmostEqual(b["dust_rejected_fraction"],.9,places=6)
         self.assertAlmostEqual(a["target_retained_fraction"],.5,places=6)
@@ -44,6 +46,8 @@ class VehicleScreenTests(unittest.TestCase):
         self.assertAlmostEqual(a["fixed_gain"],sqrt((25/92.5)/i),places=6)
         self.assertAlmostEqual(b["fixed_gain"],sqrt((25/12.5)/i),places=6)
         self.assertAlmostEqual(a["dual_gain"],sqrt((25/92.5+25/12.5)/i),places=6)
+        self.assertAlmostEqual(a["intensity_separation_relative_to_clean"],sqrt(i/20),places=6)
+        self.assertAlmostEqual(a["dual_separation_squared_increment_per_exposure_scale"],25/92.5+25/12.5-i,places=6)
         self.assertAlmostEqual(b["dual_gain"],a["dual_gain"],places=6)
         dark=source_metrics(np.zeros_like(dust),np.zeros_like(target),target,[0])["analyzers"][0]
         self.assertIsNone(dark["dual_gain"])

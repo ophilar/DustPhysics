@@ -28,7 +28,13 @@ def source_metrics(background, target, clean, angles_deg):
     total_background=float(background[...,0].sum())
     total_target=float(target[...,0].sum())
     clean_total=float(clean[...,0].sum())
-    result={"background_mean_radiance":float(background[...,0].mean()),
+    clean_separation=2*clean_total
+    def weighted_dolp(image):
+        total=float(image[...,0].sum())
+        return float(np.hypot(image[...,1],image[...,2]).sum())/total if total>0 else None
+    result={"background_intensity_weighted_dolp":weighted_dolp(background),
+            "target_intensity_weighted_dolp":weighted_dolp(target),
+            "background_mean_radiance":float(background[...,0].mean()),
             "target_mean_radiance":float(target[...,0].mean()),
             "clean_target_mean_radiance":float(clean[...,0].mean()),
             "target_radiance_retained":total_target/clean_total if clean_total>0 else None,
@@ -51,6 +57,9 @@ def source_metrics(background, target, clean, angles_deg):
             "intensity_separation_squared_per_exposure_scale":i,
             "fixed_analyzer_separation_squared_per_exposure_scale":fixed,
             "dual_separation_squared_per_exposure_scale":p,
+            "dual_separation_squared_increment_per_exposure_scale":p-i,
+            "intensity_separation_relative_to_clean":float(np.sqrt(i/clean_separation)) if clean_separation>0 else None,
+            "dual_separation_relative_to_clean":float(np.sqrt(p/clean_separation)) if clean_separation>0 else None,
             "fixed_gain":float(np.sqrt(fixed/i)) if i>0 else None,
             "dual_gain":float(np.sqrt(p/i)) if i>0 else None})
     return result
@@ -92,7 +101,7 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
     settings=config["imaging"]
     output.mkdir()
     selected={s.wavelength_m:s for s in samples}
-    wavelengths=settings["wavelengths_m"]
+    wavelengths=[nm*1e-9 for nm in settings["wavelengths_nm"]]
     if not wavelengths or len(wavelengths)!=len(set(wavelengths)):
         raise ValueError("Require distinct explicit imaging wavelengths")
     from dustphysics.coupling import cell_parcels
@@ -101,6 +110,18 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                         for items in cells.values()),default=0.)
     cases=loading_cases(rays,settings["loading_reference_view"],
                         settings["loading_reference_wavelength_m"],settings["reference_optical_depths"])
+    illuminations=settings["illuminations"]
+    if not illuminations or len({item["name"] for item in illuminations})!=len(illuminations):
+        raise ValueError("Require distinct named illumination conditions")
+    for item in illuminations:
+        direction=np.asarray(item["direction"],dtype=float)
+        if direction.shape!=(3,) or not np.all(np.isfinite(direction)) or not np.isclose(np.linalg.norm(direction),1.,rtol=0,atol=1e-12):
+            raise ValueError("Require explicit unit illumination direction")
+        if not isfinite(item["irradiance"]) or item["irradiance"]<=0:
+            raise ValueError("Require positive finite illumination irradiance")
+    seeds=settings["seeds"]
+    if len(seeds)<2 or len(set(seeds))!=len(seeds):
+        raise ValueError("Require independent replicate seeds")
     multipliers=settings["target_radiance_multipliers"]
     if not multipliers or len(multipliers)!=len(set(multipliers)) or any(not isfinite(f) or f<=0 for f in multipliers):
         raise ValueError("Require distinct positive target radiance multipliers")
@@ -143,19 +164,19 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                     "sampler":{"type":"independent","sample_count":settings["spp"]}}
             if all(a<=x<a+h*n for x,a,h,n in zip(camera,grid.origin_m,grid.spacing_m,grid.shape)):
                 sensor["medium"]={"type":"ref","id":"dust_medium"}
-            def acquire(model, *, sun, emit, seed, spp):
+            def acquire(model, *, illumination, emit, seed, spp):
                 rectangle={"type":"rectangle","to_world":plane,
                            "bsdf":{"type":"diffuse","reflectance":0.}}
                 if emit:
                     rectangle["emitter"]={"type":"area","radiance":settings["target_radiance"]}
                 objects={"target":rectangle}
-                if sun:
-                    objects["sun"]={"type":"directional","direction":settings["solar_direction"],
-                                    "irradiance":settings["solar_irradiance"]}
+                if illumination is not None:
+                    objects["sun"]={"type":"directional","direction":illumination["direction"],
+                                    "irradiance":illumination["irradiance"]}
                 scene=polarized_scene(model,sensor=sensor,objects=objects,max_depth=-1)
                 return render_stokes(scene,seed=seed,spp=spp)
             prefix=f"wave{wi}_view{vi}"
-            clean_image=acquire(clean,sun=False,emit=True,seed=settings["seeds"][0],spp=settings["clean_spp"])
+            clean_image=acquire(clean,illumination=None,emit=True,seed=settings["seeds"][0],spp=settings["clean_spp"])
             arrays[f"{prefix}_clean"]=clean_image
             ray, = (ray for ray in rays if ray["name"]==view["name"])
             row, = (row for row in ray["spectrum"] if row["wavelength_m"]==wavelength)
@@ -166,22 +187,47 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                         "loading":case,"central_sightline_tau":row["optical_depth"]*case["factor"],
                         "component_count":model.component_count,"phase_weight_bytes":model.weight_bytes,
                         "array_prefix":case_prefix,"clean_array":f"{prefix}_clean","replicates":[]}
-                for seed in settings["seeds"]:
-                    background=acquire(model,sun=True,emit=False,seed=seed,spp=settings["spp"])
-                    target_image=acquire(model,sun=False,emit=True,seed=seed,spp=settings["spp"])
-                    arrays[f"{case_prefix}_seed{seed}_background"]=background
+                # Target-originated transport is independent of illumination.
+                # Reuse each paired target render across all solar geometries.
+                targets=[]
+                for seed in seeds:
+                    target_image=acquire(model,illumination=None,emit=True,seed=seed,spp=settings["spp"])
                     arrays[f"{case_prefix}_seed{seed}_target"]=target_image
-                    # Linear source scaling varies target brightness without
-                    # rerunning transport or changing the dust background.
+                    targets.append(target_image)
+                mean_target=np.mean(targets,axis=0)
+                for si,illumination in enumerate(illuminations):
+                    backgrounds=[]
+                    condition={**result,"illumination":illumination,
+                               "background_array_prefix":f"{case_prefix}_sun{si}",
+                               "replicates":[],"ensemble_mean":[]}
+                    for seed,target_image in zip(seeds,targets):
+                        background=acquire(model,illumination=illumination,emit=False,seed=seed,spp=settings["spp"])
+                        arrays[f"{case_prefix}_sun{si}_seed{seed}_background"]=background
+                        backgrounds.append(background)
+                        for multiplier in multipliers:
+                            metrics=source_metrics(background,multiplier*target_image,
+                                                   multiplier*clean_image,settings["analyzer_angles_deg"])
+                            condition["replicates"].append({"seed":seed,"target_radiance_multiplier":multiplier,**metrics})
+                    # Evaluate nonlinear metrics on ensemble-averaged radiance,
+                    # not just the average of noisy per-seed metric estimates.
+                    mean_background=np.mean(backgrounds,axis=0)
                     for multiplier in multipliers:
-                        metrics=source_metrics(background,multiplier*target_image,
+                        metrics=source_metrics(mean_background,multiplier*mean_target,
                                                multiplier*clean_image,settings["analyzer_angles_deg"])
-                        result["replicates"].append({"seed":seed,"target_radiance_multiplier":multiplier,**metrics})
+                        replicates=[row for row in condition["replicates"]
+                                    if row["target_radiance_multiplier"]==multiplier]
+                        for angle_index,analyzer in enumerate(metrics["analyzers"]):
+                            for key in ("fixed_gain","dual_gain","dual_separation_squared_increment_per_exposure_scale"):
+                                values=[row["analyzers"][angle_index][key] for row in replicates]
+                                valid=[value for value in values if value is not None]
+                                analyzer[f"{key}_replicate_range"]=[min(valid),max(valid)] if valid else None
+                        summary={"target_radiance_multiplier":multiplier,**metrics}
+                        condition["ensemble_mean"].append(summary)
                         print(json.dumps({"view":view["name"],"wavelength_m":wavelength,
-                                          "loading_factor":case["factor"],"tau":result["central_sightline_tau"],
-                                          "seed":seed,"target_radiance_multiplier":multiplier,**metrics},
-                                         allow_nan=False),flush=True)
-                report["views"].append(result)
+                                          "loading_factor":case["factor"],"tau":condition["central_sightline_tau"],
+                                          "illumination":illumination["name"],"replicate_count":len(seeds),
+                                          **summary},allow_nan=False),flush=True)
+                    report["views"].append(condition)
     np.savez_compressed(output/"stokes.npz",**arrays)
     with (output/"report.json").open("x") as stream:
         json.dump(report,stream,indent=2,allow_nan=False)
