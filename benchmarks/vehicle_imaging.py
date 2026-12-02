@@ -298,7 +298,7 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                         "component_count":model.component_count,"phase_weight_bytes":model.weight_bytes,
                         "array_prefix":case_prefix,"clean_array":f"{prefix}_clean","replicates":[]}
                 if cloud:
-                    from dustphysics.cloud_acquisition import cloud_maps
+                    from dustphysics.cloud_acquisition import cloud_maps, rejection_precision
                     from dustphysics.thermal import isothermal_cloud_acquisition
                     for si,illumination in enumerate(illuminations):
                         kind="equilibrium_boundary" if thermal else illumination["name"]
@@ -342,7 +342,8 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                             summary={**scenario,"array_prefix":key,**metrics,
                                      "dust_source_nonphysical_pixels":int(np.count_nonzero(
                                          (emission[...,0]<0)|(np.linalg.norm(emission[...,1:],axis=-1)>emission[...,0]))),
-                                     "replicates":per_seed}
+                                     "replicates":per_seed,
+                                     "pilot_precision":rejection_precision(per_seed,target_halfwidth_pp=.1)}
                             condition["cloud_cases"].append(summary)
                             print(json.dumps({"objective":"cloud","radiation_component":report["radiation_component"],"view":view["name"],"wavelength_m":wavelength,
                                 "loading":case,"illumination":kind,**{k:v for k,v in summary.items() if k!="replicates"}},

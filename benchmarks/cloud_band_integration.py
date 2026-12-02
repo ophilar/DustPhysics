@@ -4,7 +4,7 @@ from math import isclose
 import json
 from pathlib import Path
 import numpy as np
-from dustphysics.cloud_acquisition import cloud_maps, integrate_stokes
+from dustphysics.cloud_acquisition import cloud_maps, integrate_stokes, rejection_precision
 
 
 def read_shards(root):
@@ -109,12 +109,13 @@ def run(root,output,mode,profile, *, solar_reference=None):
             result["channels"].append({"channel":channel,"array_prefix":prefix,**metrics,
                 "dust_source_nonphysical_pixels":int(np.count_nonzero(
                     (source[...,0]<0)|(np.linalg.norm(source[...,1:],axis=-1)>source[...,0]))),
-                "replicates":per_seed})
+                "replicates":per_seed,
+                "pilot_precision":rejection_precision(per_seed,target_halfwidth_pp=.1)})
         report["conditions"].append(result)
         print(json.dumps({"mode":mode,"profile":profile,"radiation_component":report["radiation_component"],"illumination_spectrum":illumination_spectrum["kind"],
               "view":reference["view"]["name"],"reference_tau":key[1],"illumination":key[2],"scenario":key[3],
               "channels":[{"channel":ch["channel"],"unfiltered_radiance_sum":ch["unfiltered_radiance_sum"],
-                "analyzers":ch["analyzers"]} for ch in result["channels"]]},allow_nan=False),flush=True)
+                "analyzers":ch["analyzers"],"pilot_precision":ch["pilot_precision"]} for ch in result["channels"]]},allow_nan=False),flush=True)
     np.savez_compressed(output/"band_stokes.npz",**arrays)
     (output/"report.json").write_text(json.dumps(report,indent=2,allow_nan=False))
     print(json.dumps({"mode":mode,"profile":profile,"conditions":len(report["conditions"]),
