@@ -77,3 +77,56 @@ def integrate_stokes(wavelengths_m, images, response):
     if weight.ndim!=2 or weight.shape[0]!=len(wave) or not np.all(np.isfinite(weight)) or np.any(weight<0):
         raise ValueError("Require nonnegative wavelength-aligned response")
     return np.trapezoid(stokes[:,None,...]*weight[:,:,None,None,None],wave,axis=0)
+
+
+def rejection_precision(replicates, *, target_halfwidth_pp=None):
+    """Pilot precision of the ratio of pooled filtered/unfiltered radiances.
+
+    Replicate metrics must come from independent equal-effort batches;
+    spectral batches may contain paired wavelengths, retaining covariance.
+    Estimate uncertainty by linearizing the ratio, with a Student-t
+    multiplier for a nominal pointwise 95% interval. This is approximate
+    for a nonlinear ratio and small batch counts, not a sequential bound
+    or a confidence interval for a data-optimized analyzer orientation.
+    """
+    from math import ceil, isfinite, sqrt
+    from scipy.stats import t
+    if target_halfwidth_pp is not None and (not isfinite(target_halfwidth_pp)
+                                          or target_halfwidth_pp<=0):
+        raise ValueError("Require positive finite pilot precision target")
+    n=len(replicates)
+    if n<2:
+        raise ValueError("Require at least two independent pilot replicates")
+    angles=[a["angle_deg"] for a in replicates[0]["analyzers"]]
+    if any([a["angle_deg"] for a in m["analyzers"]]!=angles for m in replicates):
+        raise ValueError("Require matched fixed analyzer orientations")
+    intensity=np.array([m["unfiltered_radiance_sum"] for m in replicates],dtype=float)
+    if not np.all(np.isfinite(intensity)) or np.any(intensity<0):
+        raise ValueError("Require finite nonnegative unfiltered radiance")
+    mean_i=float(intensity.mean())
+    result={"replicate_count":n,"confidence_level_nominal":.95,
+            "method":"paired ratio delta method, Student-t, fixed angles",
+            "target_halfwidth_pp":target_halfwidth_pp,"analyzers":[]}
+    for j,angle in enumerate(angles):
+        filtered=np.array([m["analyzers"][j]["filtered_radiance_sum"] for m in replicates],dtype=float)
+        if (not np.all(np.isfinite(filtered)) or np.any(filtered<0)
+                or np.any(filtered>intensity+1e-12*intensity)):
+            raise ValueError("Require passive filtered radiance in every batch")
+        row={"angle_deg":angle,"rejection_percent":None,"standard_error_pp":None,
+             "nominal_95_halfwidth_pp":None,"estimated_independent_batches":None}
+        if mean_i>0:
+            fraction=float(filtered.mean()/mean_i)
+            # Include numerator/denominator covariance, rather than treating
+            # their photon noise independently or averaging per-seed ratios.
+            influence=100*(filtered-fraction*intensity)/mean_i
+            se=float(np.std(influence,ddof=1)/sqrt(n))
+            half=float(t.ppf(.975,n-1)*se)
+            row.update(rejection_percent=100*(1-fraction),standard_error_pp=se,
+                       nominal_95_halfwidth_pp=half)
+            if target_halfwidth_pp is not None and half>0:
+                row["estimated_independent_batches"]=max(n,ceil(n*(half/target_halfwidth_pp)**2))
+        result["analyzers"].append(row)
+    counts=[a["estimated_independent_batches"] for a in result["analyzers"]
+            if a["estimated_independent_batches"] is not None]
+    result["estimated_batches_for_all_tested_angles"]=max(counts) if counts else None
+    return result

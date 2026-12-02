@@ -1,0 +1,39 @@
+import unittest
+from math import sqrt
+from scipy.stats import t
+from dustphysics.cloud_acquisition import rejection_precision
+
+
+def batch(i, f):
+    return {"unfiltered_radiance_sum":i,
+            "analyzers":[{"angle_deg":0,"filtered_radiance_sum":f}]}
+
+
+class CloudPrecisionTests(unittest.TestCase):
+    def test_pooled_ratio_and_covariance(self):
+        rows=[batch(2.,.8),batch(4.,1.2),batch(6.,3.),batch(8.,4.)]
+        result=rejection_precision(rows,target_halfwidth_pp=.1)
+        a,=result["analyzers"]
+        fraction=9./20.
+        influence=[100*(f-fraction*i)/5. for i,f in [(2,.8),(4,1.2),(6,3),(8,4)]]
+        center=sum(influence)/4
+        expected=sqrt(sum((v-center)**2 for v in influence)/3/4)
+        self.assertAlmostEqual(a["rejection_percent"],55.)
+        self.assertAlmostEqual(a["standard_error_pp"],expected)
+        self.assertAlmostEqual(a["nominal_95_halfwidth_pp"],expected*t.ppf(.975,3))
+        self.assertGreater(a["estimated_independent_batches"],4)
+
+    def test_proportional_signal_cancels_shared_intensity_noise(self):
+        a,=rejection_precision([batch(2.,1.),batch(8.,4.)],
+                              target_halfwidth_pp=.1)["analyzers"]
+        self.assertEqual(a["rejection_percent"],50.)
+        self.assertEqual(a["standard_error_pp"],0.)
+        self.assertIsNone(a["estimated_independent_batches"])
+
+    def test_zero_signal_and_invalid_inputs(self):
+        a,=rejection_precision([batch(0.,0.),batch(0.,0.)])["analyzers"]
+        self.assertIsNone(a["rejection_percent"])
+        with self.assertRaises(ValueError):
+            rejection_precision([batch(1.,.5)])
+        with self.assertRaises(ValueError):
+            rejection_precision([batch(1.,1.1),batch(1.,.5)])
