@@ -24,6 +24,8 @@ on:
       - '.github/workflows/foam-replay.yml'
       - 'benchmarks/foam_replay*'
       - 'benchmarks/foam_mass_history.py'
+      - 'benchmarks/vehicle_sightlines.py'
+      - 'benchmarks/foam_pulse_optics.py'
       - 'dustphysics/mass_history.py'
       - 'dustphysics/coupling.py'
       - 'dustphysics/scattering.py'

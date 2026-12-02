@@ -59,3 +59,25 @@ class PulseOpticsTests(unittest.TestCase):
                 samples,provenance=spectrum(short,Path(directory)/"unused.zip")
             self.assertEqual([s.wavelength_m for s in samples[3:]],[8e-6,10e-6,12e-6,14e-6])
             self.assertEqual(provenance["shortwave"]["status"],"provisional transcription, spectral mean n")
+
+
+    def test_vehicle_export_includes_initial_time(self):
+        import json
+        from argparse import Namespace
+        from benchmarks.vehicle_sightlines import resolve_snapshot
+        with TemporaryDirectory() as directory:
+            base=Path(directory)
+            clouds=base/"VTK/lagrangian/cloud"
+            clouds.mkdir(parents=True)
+            (base/"dust-source.json").write_text(json.dumps(
+                {"end_time_s":1.,"write_interval_s":.5}))
+            lines=[]
+            for time,index in ((0,0),(.5,50),(1,100)):
+                name=f"cloud_{index}.vtk"
+                (clouds/name).touch()
+                lines.append(f'Time: {time}\n    Lagrangian: "/runner/VTK/lagrangian/cloud/{name}"\n')
+            (base/"log.foamToVTK").write_text("".join(lines))
+            args=Namespace(artifact=base,snapshot=None,time_s=None,native_log=None)
+            resolve_snapshot(args)
+            self.assertEqual(args.time_s,1.)
+            self.assertEqual(args.snapshot,clouds/"cloud_100.vtk")
