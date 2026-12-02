@@ -9,6 +9,8 @@ on:
       - 'dustphysics/phase.py'
       - 'dustphysics/coupling.py'
       - 'dustphysics/transport.py'
+      - 'dustphysics/imaging.py'
+      - 'dustphysics/instrument.py'
       - 'dustphysics/spatial_phase.py'
       - 'requirements.txt'
       - '.github/workflows/eradiate.yml'

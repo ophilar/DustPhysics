@@ -18,8 +18,8 @@ def transmitted_intensity(stokes, *, parallel, perpendicular, angle_rad):
     The caller owns the selected Mitsuba scalar polarized variant.
     """
     import mitsuba as mi
-    if mi.variant() != "scalar_spectral_polarized":
-        raise RuntimeError("Select scalar_spectral_polarized explicitly")
+    if mi.variant() not in ("scalar_spectral_polarized","scalar_mono_polarized"):
+        raise RuntimeError("Select a scalar polarized Mitsuba variant explicitly")
     if not all(isfinite(x) and 0<=x<=1 for x in (parallel,perpendicular)):
         raise ValueError("Require finite intensity transmissions in [0,1]")
     if not isfinite(angle_rad):
