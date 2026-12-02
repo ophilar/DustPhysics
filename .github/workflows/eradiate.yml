@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'integration/eradiate/**'
+      - 'benchmarks/vehicle_imaging.py'
       - 'dustphysics/polarization.py'
       - 'dustphysics/phase.py'
       - 'dustphysics/coupling.py'
