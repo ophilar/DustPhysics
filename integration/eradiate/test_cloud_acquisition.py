@@ -48,3 +48,34 @@ class CloudAcquisitionTests(unittest.TestCase):
         self.assertEqual(p["ideal_global_rejecting_angle_deg"],90.)
         _,zero=cloud_maps(np.zeros_like(s),np.zeros_like(s),[0])
         self.assertIsNone(zero["analyzers"][0]["rejection_percent"])
+
+
+    def test_directional_external_scattering_is_zero_without_scatterers(self):
+        from dustphysics.coupling import BulkOptics,UniformGrid
+        from dustphysics.imaging import polarized_scene,render_stokes
+        from dustphysics.spatial_phase import SpatialPhaseModel
+        from dustphysics.transport import make_volume
+        wave=10e-6
+        grid=UniformGrid((0,0,0),(.5,.5,.5),(2,2,2))
+        tr=mi.ScalarTransform4f
+        sensor={"type":"orthographic",
+                "to_world":tr.look_at(origin=[.5,.5,-1],target=[.5,.5,0],
+                    up=[0,1,0]) @ tr.scale([.025,.025,1]),
+                "film":{"type":"hdrfilm","width":1,"height":1,"rfilter":{"type":"box"}},
+                "sampler":{"type":"independent","sample_count":4096}}
+        objects={"source":{"type":"directional","direction":[1,0,0],"irradiance":1.}}
+        def image(extinction,albedo,depth,spp):
+            cells={(x,y,z):[BulkOptics(wave,extinction,extinction*(1-albedo),extinction*albedo)]
+                   for x in range(2) for y in range(2) for z in range(2)}
+            model=SpatialPhaseModel(make_volume(grid,wave,cells),{"type":"rayleigh_polarized"},1,0)
+            scene=polarized_scene(model,sensor=sensor,objects=objects,max_depth=depth)
+            return render_stokes(scene,seed=42,spp=spp)
+        np.testing.assert_array_equal(image(0.,0.,-1,4096),0.)
+        np.testing.assert_array_equal(image(.2,0.,-1,4096),0.)
+        scatter=image(.2,1.,2,262144)
+        # 90 degree single scattering from the directional source:
+        # integral through a unit slab, side illumination distance .5 m.
+        expected=3/(16*np.pi)*np.exp(-.1)*(1-np.exp(-.2))
+        self.assertAlmostEqual(float(scatter[0,0,0]),expected,delta=.06*expected)
+        _,metrics=cloud_maps(scatter,np.zeros_like(scatter),[0,90])
+        self.assertGreater(metrics["ideal_global_max_rejection_percent"],98.)

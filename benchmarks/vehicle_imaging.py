@@ -137,8 +137,9 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
     mi.set_variant("scalar_mono_polarized")
     settings=config["imaging"]
     band=settings[mode]
-    thermal=mode=="thermal"
-    cloud=settings["profiles"][profile].get("objective")=="cloud"
+    controls=settings["profiles"][profile]
+    cloud=controls.get("objective")=="cloud"
+    thermal=mode=="thermal" and controls.get("radiation_component")!="external_scattering"
     output.mkdir()
     selected={s.wavelength_m:s for s in samples}
     # Match configured decimal nanometre nodes to already loaded material
@@ -154,7 +155,6 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
     cells=cell_parcels(parcels,grid)
     solid_fraction=max((fsum(p.multiplicity*pi/6*p.diameter_m**3 for p in items)/grid.cell_volume_m3
                         for items in cells.values()),default=0.)
-    controls=settings["profiles"][profile]
     if "wavelength_nm" in controls and wavelength_nm!=controls["wavelength_nm"]:
         raise ValueError("Wavelength does not match acquisition profile")
     all_cases=loading_cases(reference_rays,settings["loading_reference_view"],
@@ -173,7 +173,8 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
             raise ValueError("Require distinct named temperature cases")
         from dustphysics.thermal import thermal_acquisition
     else:
-        illuminations=band["illuminations"]
+        # Matched propagation directions across visible and LWIR scattering.
+        illuminations=settings["visible"]["illuminations"] if cloud and mode=="thermal" else band["illuminations"]
         if not illuminations or len({item["name"] for item in illuminations})!=len(illuminations):
             raise ValueError("Require distinct named illumination conditions")
         for item in illuminations:
@@ -182,10 +183,13 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                 raise ValueError("Require explicit unit illumination direction")
             if not isfinite(item["irradiance"]) or item["irradiance"]<=0:
                 raise ValueError("Require positive finite illumination irradiance")
-        multipliers=band["target_radiance_multipliers"]
-        if not multipliers or len(multipliers)!=len(set(multipliers)) or any(not isfinite(f) or f<=0 for f in multipliers):
-            raise ValueError("Require distinct positive target radiance multipliers")
-        scenarios=[{"target_radiance_multiplier":factor} for factor in multipliers]
+        if cloud:
+            scenarios=[{"name":"external_scatter"}]
+        else:
+            multipliers=band["target_radiance_multipliers"]
+            if not multipliers or len(multipliers)!=len(set(multipliers)) or any(not isfinite(f) or f<=0 for f in multipliers):
+                raise ValueError("Require distinct positive target radiance multipliers")
+            scenarios=[{"target_radiance_multiplier":factor} for factor in multipliers]
     def metrics_for(background,target,clean,scenario,wavelength):
         if thermal:
             off,signal,clean_signal,clean_off,emitted=thermal_acquisition(
@@ -205,7 +209,8 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
         if case["max_cell_solid_fraction"]>=1:
             raise ValueError("Unphysical scaled solid volume fraction")
     report={"loading_model":"uniform multiplicity scaling of one audited frozen CFD snapshot",
-            "loading_cases":cases,"scope":band["scope"],"mode":mode,"profile":profile,
+            "loading_cases":cases,"scope":controls.get("scope",band["scope"]),"mode":mode,"profile":profile,
+            "radiation_component":("total_thermal_observed" if thermal else "external_scattering") if cloud else "target_study",
             "reference_loading_rays":reference_rays,
             "radiance_units":"W m^-3 sr^-1" if thermal else "normalized monochromatic radiance","snapshot":snapshot,
             "grid":asdict(grid),"configuration":config,"packages":{
@@ -291,7 +296,7 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                             raw.append(image)
                         ensemble=np.mean(raw,axis=0)
                         condition={**result,"illumination":illumination,"cloud_cases":[]}
-                        cloud_scenarios=scenarios if thermal else [{"name":"solar_scatter"}]
+                        cloud_scenarios=scenarios
                         for ci,scenario in enumerate(cloud_scenarios):
                             def observed(image):
                                 if thermal:
@@ -317,7 +322,7 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                                          (emission[...,0]<0)|(np.linalg.norm(emission[...,1:],axis=-1)>emission[...,0]))),
                                      "replicates":per_seed}
                             condition["cloud_cases"].append(summary)
-                            print(json.dumps({"objective":"cloud","view":view["name"],"wavelength_m":wavelength,
+                            print(json.dumps({"objective":"cloud","radiation_component":report["radiation_component"],"view":view["name"],"wavelength_m":wavelength,
                                 "loading":case,"illumination":kind,**{k:v for k,v in summary.items() if k!="replicates"}},
                                 allow_nan=False),flush=True)
                         report["views"].append(condition)
