@@ -34,6 +34,8 @@ class Efficiencies:
     def __post_init__(self):
         if not all(isfinite(v) for v in (self.extinction, self.absorption, self.scattering)):
             raise ValueError("Nonfinite solver output")
+        if min(self.extinction, self.absorption, self.scattering) < 0:
+            raise ValueError("Negative passive solver efficiency")
 
 def mie_properties(case):
     """Efficiencies and mean scattering-angle cosine from the same upstream call."""
@@ -80,6 +82,14 @@ def _read_adda_quantities(path, keys):
 def read_adda_efficiencies(path):
     values = _read_adda_quantities(path, {"Qext","Qabs"})
     ext, absorption = values["Qext"], values["Qabs"]
+    if ext < 0:
+        raise ValueError("Negative ADDA extinction efficiency")
+    # ADDA reports Qabs and Qext separately. Permit only the same bounded
+    # roundoff allowance used for the subtraction in the Mie reference.
+    rounding = 8 * ulp(max(ext, abs(absorption)))
+    if absorption < -rounding or absorption - ext > rounding:
+        raise ValueError("ADDA absorption is outside the passive range [0, Qext]")
+    absorption = min(ext, max(0.0, absorption))
     return Efficiencies(ext, absorption, ext-absorption)
 
 def read_adda_cross_sections(path):

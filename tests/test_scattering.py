@@ -26,3 +26,24 @@ class ScatteringTests(unittest.TestCase):
             path = Path(d)/"CrossSec-Y"
             path.write_text("Cext = 135.0449046\nQext = 3.79114961\nCabs = 0\nQabs = 0\n")
             self.assertEqual(read_adda_efficiencies(path), Efficiencies(3.79114961,0,3.79114961))
+
+    def test_nonpassive_adda_output_cannot_enter_comparison(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d)/"CrossSec-Y"
+            for ext, absorption in ((1.0, 1.1), (1.0, -0.1), (-0.1, 0.0)):
+                with self.subTest(ext=ext, absorption=absorption):
+                    path.write_text(f"Qext = {ext}\nQabs = {absorption}\n")
+                    with self.assertRaises(ValueError):
+                        read_adda_efficiencies(path)
+
+    def test_adda_passivity_allows_only_roundoff_at_boundaries(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d)/"CrossSec-Y"
+            path.write_text("Qext = 1\nQabs = 1.0000000000000002\n")
+            self.assertEqual(read_adda_efficiencies(path), Efficiencies(1, 1, 0))
+            path.write_text("Qext = 1\nQabs = -2.220446049250313e-16\n")
+            self.assertEqual(read_adda_efficiencies(path), Efficiencies(1, 0, 1))
+
+    def test_discrepancy_cannot_receive_negative_solver_efficiency(self):
+        with self.assertRaisesRegex(ValueError, "Negative passive solver efficiency"):
+            discrepancy(Efficiencies(1, 1.1, -0.1), Efficiencies(1, .9, .1), .21, 0)
