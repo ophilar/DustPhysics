@@ -1,4 +1,4 @@
-"""Export independent native optical snapshots for the shared NOFE experiment.
+"""Export independent native optical snapshots and pulse-replay reports for the shared NOFE experiment.
 
 Run from repository root: python -m benchmarks.nofe_optical_fields
   --train TRAIN.json --test TEST.json --points N --seed SEED --output dataset.json
@@ -15,8 +15,7 @@ import numpy as np
 from dustphysics.transport import load_spatial_report
 
 
-def sample_report(path, points, rng):
-    report = json.loads(path.read_text())
+def sample_snapshot(report, points, rng):
     wavelengths = sorted({row["wavelength_m"] for row in report["material"]})
     if not wavelengths:
         raise ValueError("No material spectrum")
@@ -32,7 +31,58 @@ def sample_report(path, points, rng):
                              for a in (v.extinction, v.albedo)])
     if not np.isfinite(values).all():
         raise ValueError("Nonfinite optical field")
-    return wavelengths, {"x": xyz.tolist(), "y": values.tolist()}
+    return wavelengths, {"x": xyz.tolist(), "y": values.tolist(),
+                         "cell_volume_m3": float(grid.cell_volume_m3),
+                         "total_grid_cells": n, "sampled_cell_indices": indices.tolist()}
+
+
+def load_report(path, points, rng):
+    raw = path.read_bytes()
+    report = json.loads(raw)
+    if report.get("native_volume_queries_verified") is not True:
+        raise ValueError("Require a verified native optical report")
+    revision = report.get("openfoam_revision")
+    if not isinstance(revision, str) or not revision:
+        raise ValueError("Require native OpenFOAM revision")
+    # Group all time slices of one native replay in the same split.
+    snapshots = report.get("snapshots", [report])
+    if not snapshots:
+        raise ValueError("Empty native snapshot collection")
+    run_identity = report.get("mass_history_sha256", report.get("cloud_sha256"))
+    if not isinstance(run_identity, str) or len(run_identity) != 64:
+        raise ValueError("Missing immutable native run identity")
+    rows = []
+    for snapshot in snapshots:
+        cloud = snapshot.get("cloud_sha256")
+        if not isinstance(cloud, str) or len(cloud) != 64:
+            raise ValueError("Missing immutable native cloud identity")
+        waves, field = sample_snapshot({**report, "cells": snapshot["cells"]}, points, rng)
+        field.update({"cloud_sha256": cloud, "run_identity": run_identity,
+                      "openfoam_revision": revision, "time_s": snapshot.get("time_s"),
+                      "source_sha256": hashlib.sha256(raw).hexdigest()})
+        rows.append((waves, field))
+    return rows
+
+
+def build_dataset(train, test, points, seed):
+    rng = np.random.default_rng(seed)
+    splits = [[row for path in group for row in load_report(path, points, rng)]
+              for group in (train, test)]
+    rows = splits[0] + splits[1]
+    if not all(splits):
+        raise ValueError("Require independent training and test runs")
+    clouds = [field["cloud_sha256"] for _, field in rows]
+    if len(clouds) != len(set(clouds)):
+        raise ValueError("Duplicate native snapshot")
+    run_ids = [{field["run_identity"] for _, field in group} for group in splits]
+    if run_ids[0] & run_ids[1]:
+        raise ValueError("Native replay leakage between splits")
+    if any(w != rows[0][0] for w, _ in rows):
+        raise ValueError("Wavelength channels must agree across snapshots")
+    return {"causal": False, "train": [s for _, s in splits[0]],
+            "test": [s for _, s in splits[1]], "wavelengths_m": rows[0][0],
+            "channel_order": ["extinction_m_inv", "albedo"],
+            "coordinate_units": "metres"}
 
 
 def main():
@@ -43,18 +93,7 @@ def main():
     p.add_argument("--seed", type=int, required=True)
     p.add_argument("--output", type=Path, required=True)
     a = p.parse_args()
-    hashes = [hashlib.sha256(f.read_bytes()).hexdigest() for f in a.train+a.test]
-    if len(set(hashes)) != len(hashes):
-        p.error("Duplicate snapshot across or within splits")
-    rng = np.random.default_rng(a.seed)
-    rows = [sample_report(f, a.points, rng) for f in a.train+a.test]
-    if any(w != rows[0][0] for w, _ in rows):
-        p.error("Wavelength channels must agree across snapshots")
-    dataset = {"causal": False, "train": [s for _, s in rows[:len(a.train)]],
-               "test": [s for _, s in rows[len(a.train):]],
-               "source_hashes": hashes, "wavelengths_m": rows[0][0],
-               "channel_order": ["extinction_m_inv", "albedo"],
-               "coordinate_units": "metres"}
+    dataset = build_dataset(a.train, a.test, a.points, a.seed)
     a.output.write_text(json.dumps(dataset, allow_nan=False)+"\n")
 
 
