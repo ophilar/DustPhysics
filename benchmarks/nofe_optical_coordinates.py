@@ -3,7 +3,10 @@
 The inverse guarantees nonnegative coefficients and optical balance, but not
 integrated cross-section conservation. No test truth or global total is used.
 """
+import argparse
 import copy
+import json
+from pathlib import Path
 import numpy as np
 
 
@@ -38,10 +41,10 @@ def transform_dataset(dataset):
     if dataset['channel_order'] != ['extinction_m_inv', 'albedo']:
         raise ValueError('Unknown source channel order')
     data = copy.deepcopy(dataset)
-    data['channel_order'] = ['sqrt_absorption_m_inv', 'sqrt_scattering_m_inv']
-    for split in ('train', 'test'):
-        for sample in data[split]:
-            sample['y'] = encode(sample['y']).tolist()
+    data['channel_order'] = ['sqrt_absorption_m_neg_half', 'sqrt_scattering_m_neg_half']
+    for split in ('train', 'validation', 'test'):
+        for source, sample in zip(dataset.get(split, []), data.get(split, [])):
+            sample['y'] = encode(source['y']).tolist()
     return data
 
 
@@ -52,3 +55,13 @@ def decode_predictions(predictions):
             if key in record:
                 record[key] = {name: decode(values).tolist() for name, values in record[key].items()}
     return records
+
+
+if __name__ == '__main__':
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--dataset', type=Path, required=True)
+    p.add_argument('--output', type=Path, required=True)
+    a = p.parse_args()
+    data = transform_dataset(json.loads(a.dataset.read_text()))
+    with a.output.open('x') as f:
+        json.dump(data, f, allow_nan=False)
