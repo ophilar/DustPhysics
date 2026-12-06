@@ -6,6 +6,8 @@ from pathlib import Path
 
 import numpy as np
 
+from nofe_optical_coordinates import transform_dataset, decode_predictions
+
 
 def metrics(truth, estimate, volume, wavelengths):
     if truth.ndim != 2 or truth.shape != estimate.shape or truth.shape[1] != 2*len(wavelengths):
@@ -60,17 +62,31 @@ def audit(dataset, predictions):
     return result
 
 
+def audit_artifacts(dataset_bytes, predictions, coordinate_bytes=None):
+    """Verify the exact fitted input and transform lineage before physical scoring."""
+    dataset = json.loads(dataset_bytes)
+    reference_hash = hashlib.sha256(dataset_bytes).hexdigest()
+    fitted_hash = hashlib.sha256(coordinate_bytes).hexdigest() if coordinate_bytes is not None else reference_hash
+    if predictions['input_sha256'] != fitted_hash:
+        raise ValueError('Prediction dataset hash mismatch')
+    if coordinate_bytes is not None:
+        if json.loads(coordinate_bytes) != transform_dataset(dataset):
+            raise ValueError('Coordinate dataset does not derive from the physical reference')
+        predictions = {**predictions, 'samples': decode_predictions(predictions['samples'])}
+    return {'input_sha256': fitted_hash, 'reference_sha256': reference_hash,
+            'representation': 'sqrt_absorption_scattering' if coordinate_bytes is not None else 'raw',
+            'scope': 'sampled cells only, not full-domain conservation unless all cells sampled',
+            'samples': audit(dataset, predictions)}
+
+
 if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--dataset', type=Path, required=True)
+    p.add_argument('--dataset', type=Path, required=True, help='Physical reference dataset')
+    p.add_argument('--coordinate-dataset', type=Path, help='Exact transformed input used by the fitted model')
     p.add_argument('--predictions', type=Path, required=True)
     p.add_argument('--output', type=Path, required=True)
     a = p.parse_args()
-    raw = a.dataset.read_bytes()
-    predictions = json.loads(a.predictions.read_text())
-    digest = hashlib.sha256(raw).hexdigest()
-    if predictions['input_sha256'] != digest:
-        p.error('Prediction dataset hash mismatch')
+    result = audit_artifacts(a.dataset.read_bytes(), json.loads(a.predictions.read_text()),
+                             a.coordinate_dataset.read_bytes() if a.coordinate_dataset else None)
     with a.output.open('x') as f:
-        json.dump({'input_sha256': digest, 'scope': 'sampled cells only, not full-domain conservation unless all cells sampled',
-                   'samples': audit(json.loads(raw), predictions)}, f, indent=2, allow_nan=False)
+        json.dump(result, f, indent=2, allow_nan=False)
