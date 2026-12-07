@@ -43,3 +43,37 @@ class CinematicColorTests(unittest.TestCase):
             self.assertAlmostEqual(float(xyz[0,0,1]),683*106.7502594e-3,delta=.02)
             self.assertTrue((out/"linear_rgb.exr").is_file())
             self.assertTrue((out/"preview.png").read_bytes().startswith(b"\x89PNG"))
+
+
+    def test_end_to_end_native_planet_color(self):
+        """An actual native orbit image at planetary scale, synthetic admission only."""
+        from dustphysics.aerosol import export_optics
+        from dustphysics.coupling import MaterialSample
+        from dustphysics.planetary_scene import render_snapshot
+        waves=np.arange(360.,831.,5.)*1e-9
+        radius=6_371_000.
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            optics=root/"optics.json"
+            export_optics(optics,counts={1e-7:1.},density_kg_m3=2500.,
+                          spectrum=tuple(MaterialSample(float(w),1.5,.01) for w in waves),
+                          material_sha256="a"*64,material_reference="Synthetic admission only")
+            scene=root/"scene.json"
+            scene.write_text(json.dumps({
+                "schema":"dustphysics.spherical-scene.v1",
+                "radius_m":radius,"outer_radius_m":radius+100_000.,
+                "optics_sha256":fingerprint(optics),"particle_density_kg_m3":[0.,0.],
+                "spectral":[{"wavelength_m":float(w),"gas_absorption_m_inv":[0.,0.],
+                    "rayleigh_scattering_m_inv":[0.,0.],"surface_reflectance":.3,
+                    "stellar_irradiance_w_m2_m":1e6} for w in waves],
+                "camera":{"origin_m":[0.,0.,3*radius],"target_m":[0.,0.,0.],
+                          "up":[0.,1.,0.],"width":1,"height":1,"spp":128,"fov_deg":.1},
+                "stellar_direction":[0.,0.,-1.]}))
+            run=root/"render"
+            render_snapshot(scene,optics,run,variant=CPU_VARIANT,seed=42)
+            out=root/"display"
+            render_color(run,out,exposure=.01,max_frame_bytes=4096)
+            xyz=np.load(out/"xyz.npy",allow_pickle=False)
+            self.assertAlmostEqual(float(xyz[0,0,1]),
+                .3/np.pi*683*106.7502594e-3,delta=.2)
+            self.assertTrue((out/"preview.png").is_file())
