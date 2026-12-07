@@ -3,7 +3,7 @@ import hashlib
 import io
 from pathlib import PurePosixPath
 from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import Request, HTTPRedirectHandler, build_opener
 from zipfile import ZipFile
 
 
@@ -12,10 +12,16 @@ def fetch_source(url, *, allowed_hosts, max_download_bytes):
         raise ValueError("Require positive download budget")
     def validate(value):
         parsed = urlsplit(value)
-        if parsed.scheme != "https" or parsed.hostname not in allowed_hosts:
+        if (parsed.scheme != "https" or parsed.hostname not in allowed_hosts
+                or parsed.username is not None or parsed.password is not None
+                or parsed.port not in (None, 443)):
             raise ValueError("Unexpected scientific source endpoint")
+    class RestrictedRedirect(HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            validate(newurl)
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
     validate(url)
-    with urlopen(Request(url, headers={"User-Agent": "DustPhysics scientific verification"}),
+    with build_opener(RestrictedRedirect()).open(Request(url, headers={"User-Agent": "DustPhysics scientific verification"}),
                  timeout=60) as response:
         resolved = response.geturl()
         validate(resolved)

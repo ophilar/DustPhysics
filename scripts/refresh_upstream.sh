@@ -14,5 +14,5 @@ for path in "$@"; do
     fi
 done
 git submodule sync -- "$@"
-git submodule update --init --remote --checkout -- "$@"
+git submodule update --init --checkout -- "$@"
 git submodule status -- "$@"

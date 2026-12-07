@@ -95,7 +95,11 @@ def read_adda_efficiencies(path):
 def read_adda_cross_sections(path):
     """Native ADDA Cext/Cabs/Csca are in µm²; return SI cross sections."""
     values = _read_adda_quantities(path, {"Cext","Cabs","Csca"})
-    return tuple(values[key]*1e-12 for key in ("Cext","Cabs","Csca"))
+    ext, absorption, scattering = (values[key] for key in ("Cext","Cabs","Csca"))
+    if min(ext, absorption, scattering) < 0 or absorption - ext > 8*ulp(max(ext, absorption)):
+        raise ValueError("Nonphysical ADDA cross sections")
+    # Preserve the independently integrated Csca for the caller's energy-budget audit.
+    return tuple(v*1e-12 for v in (ext, absorption, scattering))
 
 def run_adda(case, grid, residual_exponent, executable, directory, timeout_seconds, *, shape, options=(), dipole_spacing_m=None, materials=None):
     """Run a native ADDA shape with explicit geometry and retain the complete output."""
