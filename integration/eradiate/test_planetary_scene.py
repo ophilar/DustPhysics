@@ -8,7 +8,8 @@ from dustphysics.planetary_scene import _radial_volume, spherical_scene
 class SphericalSceneTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        select_polarized_variant(CPU_VARIANT)
+        from os import environ
+        select_polarized_variant(environ.get('DUSTPHYSICS_TEST_VARIANT', CPU_VARIANT))
 
     def test_radial_field(self):
         import mitsuba as mi
@@ -37,3 +38,19 @@ class SphericalSceneTests(unittest.TestCase):
         hazy=render_stokes(spherical_scene(snapshot,optics,0),seed=8,spp=4096)
         self.assertTrue(np.isfinite(hazy).all())
         self.assertGreater(hazy[...,0].mean(),0.)
+
+        # Native Mie phase plus native Rayleigh with a radial scattering-weight field.
+        from dustphysics.aerosol import mass_optics
+        from dustphysics.coupling import MaterialSample
+        from dataclasses import asdict
+        wave=550e-9
+        rows,_,_=mass_optics({1e-7:1},2500,
+            (MaterialSample(wave,1.5,.01),MaterialSample(600e-9,1.5,.01)))
+        optics["spectral"][0]=asdict(rows[0])
+        optics["population"]=[{"diameter_m":1e-7,"number_weight":1.}]
+        optics["refractive_index_samples"][0]["k"]=.01
+        snapshot["particle_density_kg_m3"]=[1e-4,5e-5]
+        snapshot["angular"]={"initial_intervals":16,"max_intervals":2048,"tolerance":.001}
+        mixed=render_stokes(spherical_scene(snapshot,optics,0),seed=9,spp=4096)
+        self.assertTrue(np.isfinite(mixed).all())
+        self.assertGreater(mixed[...,0].mean(),0.)

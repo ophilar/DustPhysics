@@ -22,12 +22,14 @@ def _radial_volume(values, radius, top):
     import numpy as np
     import mitsuba as mi
     data = np.asarray(values, dtype=np.float64)
+    if np.any(np.abs(data)>np.finfo(np.float32).max):
+        raise ValueError("Radial volume coefficients exceed native float32 storage")
     stored = data.astype(np.float32)
     if not np.isfinite(stored).all() or np.any((data != 0) & (stored == 0)):
         raise ValueError("Radial volume coefficients outside native float32 storage")
     return mi.load_dict({
         "type": "sphericalcoordsvolume", "rmin": radius/top, "rmax": 1.,
-        "to_world": mi.ScalarTransform4f.scale(top),
+        "to_world": mi.ScalarTransform4f.scale([top]*3),
         "fillmin": 0., "fillmax": 0.,
         "volume": {"type": "gridvolume", "grid": mi.VolumeGrid(stored.reshape(1,1,-1,1)),
                    "filter_type": "nearest", "raw": True},
@@ -126,11 +128,18 @@ def render_snapshot(scene_path,optics_path,output,*,variant,seed):
         raise ValueError("Require explicit unsigned 32-bit seed")
     snapshot = json.loads(Path(scene_path).read_text(encoding="utf-8"))
     optics = json.loads(Path(optics_path).read_text(encoding="utf-8"))
+    if snapshot.get("optics_sha256") is not None and snapshot["optics_sha256"] != fingerprint(optics_path):
+        raise ValueError("Particle optics differs from the scene fingerprint")
     waves = [r["wavelength_m"] for r in snapshot["spectral"]]
     if (len(waves)<2 or len(waves)>4096 or len(waves)!=len(optics["spectral"])
             or not all(isfinite(w) and w>0 for w in waves)
             or any(a>=b for a,b in zip(waves,waves[1:]))):
         raise ValueError("Require matched increasing spectral grids")
+    if len(optics["refractive_index_samples"]) != len(waves):
+        raise ValueError("Particle material spectrum differs from the scene grid")
+    # Validate the entire spectral contract before any native rendering.
+    for i in range(len(waves)):
+        _spectral_row(snapshot,optics,i)
     select_polarized_variant(variant)
     output = Path(output)
     output.mkdir(parents=True,exist_ok=False)
