@@ -19,6 +19,15 @@ class CinematicColorTests(unittest.TestCase):
         self.assertAlmostEqual(weights[:,1].sum(),683*106.7502594e-9,delta=2e-8)
         with self.assertRaises(ValueError):
             observer_weights(waves[::2])
+        with self.assertRaises(ValueError):
+            observer_weights(waves[1:])
+        with self.assertRaises(ValueError):
+            observer_weights(waves,max_gap_nm=4.)
+        import mitsuba as mi
+        d65=np.asarray([float(mi.cie_d65(float(w*1e9))) for w in waves])
+        xyz=d65@weights
+        rgb=np.asarray(mi.xyz_to_srgb(mi.Color3f(*xyz)),dtype=float).reshape(3)
+        np.testing.assert_allclose(rgb/rgb[1],np.ones(3),rtol=.01)
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp)
             frame=np.zeros((2,2,4))

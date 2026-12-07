@@ -14,19 +14,20 @@ from .socrates import fingerprint
 from .imaging import CPU_VARIANT, select_polarized_variant
 
 
-def observer_weights(wavelengths_m):
+def observer_weights(wavelengths_m, *, max_gap_nm=5.):
     """Weights for exact integration of linear radiance and native linear CMFs."""
     import mitsuba as mi
     wave = np.asarray(wavelengths_m, dtype=float)*1e9
     if (wave.ndim!=1 or not 2<=len(wave)<=4096 or not np.isfinite(wave).all()
-            or np.any(np.diff(wave)<=0) or wave[0]>360+1e-9 or wave[-1]<830-1e-9):
+            or np.any(wave<=0) or np.any(np.diff(wave)<=0) or wave[0]>360+1e-9 or wave[-1]<830-1e-9
+            or not isfinite(max_gap_nm) or not 0<max_gap_nm<=5):
         raise ValueError("Require complete ordered visible spectrum covering 360–830 nm")
     # Snap only numerical endpoint noise; no physical extrapolation.
     wave = np.where(np.abs(wave-360)<1e-9,360.,wave)
     wave = np.where(np.abs(wave-830)<1e-9,830.,wave)
     inside = (wave[:-1]<830)&(wave[1:]>360)
-    if np.max(np.diff(wave)[inside])>5+1e-8:
-        raise ValueError("Visible spectral spacing must be at most 5 nm")
+    if np.max(np.diff(wave)[inside])>max_gap_nm+1e-8:
+        raise ValueError("Visible spectral spacing exceeds declared limit (maximum 5 nm)")
     grid = np.unique(np.r_[np.arange(360.,831.,5.),wave[(wave>360)&(wave<830)]])
     lo,hi=grid[:-1],grid[1:]
     mid=(lo+hi)/2
@@ -45,7 +46,7 @@ def observer_weights(wavelengths_m):
     return weights
 
 
-def render_color(run,output,*,exposure, max_frame_bytes):
+def render_color(run,output,*,exposure, max_frame_bytes, max_gap_nm=5.):
     """Preserve absolute XYZ and signed linear RGB; apply exposure only to PNG."""
     import mitsuba as mi
     from importlib.metadata import version
@@ -62,7 +63,7 @@ def render_color(run,output,*,exposure, max_frame_bytes):
     if report["kernel"]!=version("eradiate-mitsuba"):
         raise ValueError("Color conversion must use the recorded native kernel release")
     select_polarized_variant(CPU_VARIANT)
-    weights=observer_weights(report["wavelengths_m"])
+    weights=observer_weights(report["wavelengths_m"],max_gap_nm=max_gap_nm)
     keys=[f"wavelength_{i:04d}" for i in range(len(weights))]
     with ZipFile(source) as z:
         members=z.infolist()
@@ -94,14 +95,18 @@ def render_color(run,output,*,exposure, max_frame_bytes):
     output.mkdir(parents=True,exist_ok=False)
     np.save(output/"xyz.npy",xyz,allow_pickle=False)
     np.save(output/"linear_rgb.npy",rgb,allow_pickle=False)
-    mi.Bitmap(rgb.astype(np.float32)).write(str(output/"linear_rgb.exr"))
+    hdr=mi.Bitmap(np.ascontiguousarray(rgb,dtype=np.float32))
+    hdr.set_srgb_gamma(False)
+    hdr.write(str(output/"linear_rgb.exr"))
     display=mi.Bitmap(np.clip(exposed,0,1).astype(np.float32))
+    display.set_srgb_gamma(False)
     display.convert(mi.Bitmap.PixelFormat.RGB,mi.Struct.Type.UInt8,True).write(str(output/"preview.png"))
     result={"schema":"dustphysics.cinematic-color.v1","source_sha256":report["stokes_sha256"],
             "kernel":report["kernel"],"observer":"native CIE 1931 2-degree 5 nm table",
             "integration":"piecewise-linear radiance and CMF, exact two-point Gauss-Legendre",
             "xyz_y_units":"cd/m2","hdr_rgb":"linear Rec.709/sRGB primaries, signed and unexposed",
-            "exposure":exposure,"display":"sRGB transfer, explicit exposure, hard gamut clipping",
+            "exposure":exposure,"max_gap_nm":max_gap_nm,
+            "source_report_sha256":fingerprint(run/"report.json"),"display":"sRGB transfer, explicit exposure, hard gamut clipping",
             "clipped_pixel_fraction":float(np.mean(np.any((exposed<0)|(exposed>1),axis=-1))),
             "outputs":{name:fingerprint(output/name) for name in
                        ("xyz.npy","linear_rgb.npy","linear_rgb.exr","preview.png")}}
@@ -116,8 +121,9 @@ def main():
     p.add_argument("--output",type=Path,required=True)
     p.add_argument("--exposure",type=float,required=True)
     p.add_argument("--max-frame-bytes",type=int,required=True)
+    p.add_argument("--max-gap-nm",type=float,default=5.)
     a=p.parse_args()
-    render_color(a.run,a.output,exposure=a.exposure,max_frame_bytes=a.max_frame_bytes)
+    render_color(a.run,a.output,exposure=a.exposure,max_frame_bytes=a.max_frame_bytes,max_gap_nm=a.max_gap_nm)
 
 
 if __name__=="__main__":
