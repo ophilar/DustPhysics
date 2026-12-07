@@ -5,7 +5,7 @@ not as RGB color or an approximation to a spectral sensor. Grid cells use
 nearest-neighbor interpolation to preserve piecewise-constant coefficients.
 """
 from dataclasses import dataclass
-from math import isfinite
+from math import isfinite, prod
 from .coupling import UniformGrid, BulkOptics
 
 @dataclass(frozen=True)
@@ -15,12 +15,17 @@ class OpticalVolume:
     extinction: object
     albedo: object
 
-def make_volume(grid, wavelength_m, cells):
+MAX_OPTICAL_VOLUME_BYTES = 512 * 1024**2
+
+def make_volume(grid, wavelength_m, cells, *, max_volume_bytes=MAX_OPTICAL_VOLUME_BYTES):
     import numpy as np
     if not isfinite(wavelength_m) or wavelength_m <= 0:
         raise ValueError("Wavelength must be finite and positive")
     # Mitsuba volume arrays are (z, y, x, channel).
     shape = tuple(reversed(grid.shape))+(1,)
+    required = prod(grid.shape) * 2 * np.dtype(np.float32).itemsize
+    if type(max_volume_bytes) is not int or max_volume_bytes <= 0 or required > max_volume_bytes:
+        raise ValueError("Dense optical volume budget exceeded")
     extinction = np.zeros(shape,dtype=np.float32)
     albedo = np.zeros(shape,dtype=np.float32)
     for index, rows in cells.items():

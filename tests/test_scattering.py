@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from dustphysics.scattering import SphereCase, Efficiencies, mie_sphere, discrepancy, read_adda_efficiencies
+from dustphysics.scattering import SphereCase, Efficiencies, mie_sphere, discrepancy, read_adda_efficiencies, read_adda_cross_sections
 
 class ScatteringTests(unittest.TestCase):
     def test_index_matched_sphere(self):
@@ -47,3 +47,11 @@ class ScatteringTests(unittest.TestCase):
     def test_discrepancy_cannot_receive_negative_solver_efficiency(self):
         with self.assertRaisesRegex(ValueError, "Negative passive solver efficiency"):
             discrepancy(Efficiencies(1, 1.1, -0.1), Efficiencies(1, .9, .1), .21, 0)
+
+    def test_cross_sections_reject_nonpassive_output(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d)/"CrossSec-Y"
+            for ext, absorption, scattering in ((1, 2, 0), (1, 0, -1), (-1, 0, 0)):
+                path.write_text(f"Cext = {ext}\nCabs = {absorption}\nCsca = {scattering}\n")
+                with self.assertRaises(ValueError):
+                    read_adda_cross_sections(path)

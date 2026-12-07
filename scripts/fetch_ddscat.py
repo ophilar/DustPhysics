@@ -6,7 +6,8 @@ from pathlib import Path
 import re
 import tarfile
 from urllib.parse import urljoin, urlsplit
-from urllib.request import urlopen, Request
+from scripts.source_acquisition import fetch_source
+from pathlib import PurePosixPath
 import argparse
 
 DOWNLOADS = "https://ddscat.wikidot.com/downloads"
@@ -46,24 +47,44 @@ def select_archive(html, base=DOWNLOADS):
         raise ValueError(f"Ambiguous newest source archive: {sorted(latest)}")
     return latest.pop()
 
-def fetch(url):
-    with urlopen(Request(url,headers={"User-Agent":"DustPhysics scientific verification"}),timeout=60) as response:
-        if urlsplit(response.geturl()).hostname not in HOSTS or urlsplit(response.geturl()).scheme != "https":
-            raise ValueError("Unexpected DDSCAT download host")
-        return response.read()
+def fetch(url, *, max_bytes):
+    return fetch_source(url, allowed_hosts=HOSTS, max_download_bytes=max_bytes)[0]
+
+def extract_source(archive, destination, *, max_bytes, max_members):
+    # Reject special files and links; only ordinary source files/directories are needed.
+    with tarfile.open(archive, "r:gz") as bundle:
+        total = 0
+        members = []
+        names = set()
+        for entry in bundle:
+            name = PurePosixPath(entry.name)
+            if (name.is_absolute() or ".." in name.parts or "\\" in entry.name
+                    or not (entry.isfile() or entry.isdir()) or name in names):
+                raise ValueError("Unsafe or duplicate DDSCAT archive member")
+            names.add(name)
+            total += entry.size
+            members.append(entry)
+            if total > max_bytes or len(members) > max_members:
+                raise ValueError("DDSCAT archive budget exceeded")
+        bundle.extractall(destination, members=members, filter="data")
+
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("output",type=Path)
+    p.add_argument("--max-download-bytes",type=int,default=100*1024**2)
+    p.add_argument("--max-uncompressed-bytes",type=int,default=512*1024**2)
+    p.add_argument("--max-members",type=int,default=10000)
     args = p.parse_args()
     args.output.mkdir(parents=True,exist_ok=False)
-    url = select_archive(fetch(DOWNLOADS).decode("utf-8"))
-    data = fetch(url)
+    if min(args.max_download_bytes,args.max_uncompressed_bytes,args.max_members) <= 0:
+        p.error("Budgets must be positive")
+    url = select_archive(fetch(DOWNLOADS,max_bytes=1024**2).decode("utf-8"))
+    data = fetch(url,max_bytes=args.max_download_bytes)
     archive = args.output/Path(urlsplit(url).path).name
     archive.write_bytes(data)
     (args.output/"source.json").write_text(json.dumps({"url":url,"sha256":hashlib.sha256(data).hexdigest()},indent=2))
-    with tarfile.open(archive,"r:gz") as bundle:
-        bundle.extractall(args.output/"source",filter="data")
+    extract_source(archive,args.output/"source",max_bytes=args.max_uncompressed_bytes,max_members=args.max_members)
 
 if __name__ == "__main__":
     main()
