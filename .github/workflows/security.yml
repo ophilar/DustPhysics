@@ -71,7 +71,20 @@ jobs:
       - name: Run static security analysis
         if: matrix.profile == 'base'
         run: |
-          "$RUNNER_TEMP/audit-env/bin/python" -m bandit -r dustphysics scripts benchmarks -ll
+          "$RUNNER_TEMP/audit-env/bin/python" -m bandit -r dustphysics scripts benchmarks -f json -o "$RUNNER_TEMP/bandit.json" --exit-zero
+          python - "$RUNNER_TEMP/bandit.json" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+          report = json.loads(Path(sys.argv[1]).read_text())
+          for finding in report["results"]:
+              print(f'{finding["issue_severity"]} {finding["test_id"]} {finding["filename"]}:{finding["line_number"]}: {finding["issue_text"]}')
+          if report["errors"]:
+              print(report["errors"])
+              raise SystemExit("Static analysis incomplete")
+          if any(finding["issue_severity"] != "LOW" for finding in report["results"]):
+              raise SystemExit("Medium/high or unknown severity findings")
+          PY
       - name: Run regression tests in the resolved environment
         if: matrix.profile == 'base'
         run: |
