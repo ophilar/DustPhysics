@@ -55,3 +55,11 @@ class ScatteringTests(unittest.TestCase):
                 path.write_text(f"Cext = {ext}\nCabs = {absorption}\nCsca = {scattering}\n")
                 with self.assertRaises(ValueError):
                     read_adda_cross_sections(path)
+
+    def test_cross_sections_preserve_explicit_roundoff_evidence(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d)/"CrossSec-Y"
+            path.write_text("Cext = 1\nCabs = -1e-9\nCsca = 1\n")
+            with self.assertRaises(ValueError):
+                read_adda_cross_sections(path)
+            self.assertAlmostEqual(read_adda_cross_sections(path, absorption_roundoff_fraction=1e-8)[1], -1e-21)

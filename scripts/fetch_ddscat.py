@@ -1,4 +1,4 @@
-"""Resolve the newest source archive advertised by the official DDSCAT downloads page."""
+"""Fetch the reviewed DDSCAT source archive and verify its digest before extraction."""
 import hashlib
 from html.parser import HTMLParser
 import json
@@ -11,6 +11,9 @@ from pathlib import PurePosixPath
 import argparse
 
 DOWNLOADS = "https://ddscat.wikidot.com/downloads"
+# Source provenance from the successful native cross-check, run 46485440030.
+REVIEWED_ARCHIVE = "https://ddscat.wikidot.com/local--files/downloads/ddscat7.3.4_250505.tgz"
+REVIEWED_SHA256 = "ccbb03bc3002f5b6c53c10c187a938f68c910361c6fbe6c3786195c1f5d164b5"
 SOURCE = re.compile(r"ddscat(\d+(?:\.\d+)+)_(\d{6,8})\.(?:tgz|tar\.gz)$",re.I)
 HOSTS = {"ddscat.wikidot.com","ddscat.wdfiles.com","www.ddscat.org","ddscat.org"}
 
@@ -50,6 +53,10 @@ def select_archive(html, base=DOWNLOADS):
 def fetch(url, *, max_bytes):
     return fetch_source(url, allowed_hosts=HOSTS, max_download_bytes=max_bytes)[0]
 
+def verify_source(data):
+    if hashlib.sha256(data).hexdigest() != REVIEWED_SHA256:
+        raise ValueError("DDSCAT source SHA256 mismatch")
+
 def extract_source(archive, destination, *, max_bytes, max_members):
     # Reject special files and links; only ordinary source files/directories are needed.
     with tarfile.open(archive, "r:gz") as bundle:
@@ -79,8 +86,9 @@ def main():
     args.output.mkdir(parents=True,exist_ok=False)
     if min(args.max_download_bytes,args.max_uncompressed_bytes,args.max_members) <= 0:
         p.error("Budgets must be positive")
-    url = select_archive(fetch(DOWNLOADS,max_bytes=1024**2).decode("utf-8"))
+    url = REVIEWED_ARCHIVE
     data = fetch(url,max_bytes=args.max_download_bytes)
+    verify_source(data)
     archive = args.output/Path(urlsplit(url).path).name
     archive.write_bytes(data)
     (args.output/"source.json").write_text(json.dumps({"url":url,"sha256":hashlib.sha256(data).hexdigest()},indent=2))

@@ -43,3 +43,8 @@ class SpatialTests(unittest.TestCase):
             expected = bulk_optics([p for p in self.parcels if self.grid.cell(p.position_m)==cell],
                                    self.grid.cell_volume_m3,self.spectrum)
             self.assertEqual(rows,expected)
+
+    def test_dense_volume_budget_checked_before_allocation(self):
+        from dustphysics.transport import make_volume
+        with self.assertRaisesRegex(ValueError, "budget"):
+            make_volume(self.grid, 550e-9, {}, max_volume_bytes=1)

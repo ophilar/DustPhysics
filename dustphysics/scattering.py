@@ -92,11 +92,13 @@ def read_adda_efficiencies(path):
     absorption = min(ext, max(0.0, absorption))
     return Efficiencies(ext, absorption, ext-absorption)
 
-def read_adda_cross_sections(path):
+def read_adda_cross_sections(path, *, absorption_roundoff_fraction=0.0):
     """Native ADDA Cext/Cabs/Csca are in µm²; return SI cross sections."""
     values = _read_adda_quantities(path, {"Cext","Cabs","Csca"})
     ext, absorption, scattering = (values[key] for key in ("Cext","Cabs","Csca"))
-    if min(ext, absorption, scattering) < 0 or absorption - ext > 8*ulp(max(ext, absorption)):
+    if not isfinite(absorption_roundoff_fraction) or not 0 <= absorption_roundoff_fraction < 1:
+        raise ValueError("Invalid absorption roundoff budget")
+    if ext < 0 or scattering < 0 or absorption < -absorption_roundoff_fraction*ext or absorption - ext > 8*ulp(max(ext, absorption)):
         raise ValueError("Nonphysical ADDA cross sections")
     # Preserve the independently integrated Csca for the caller's energy-budget audit.
     return tuple(v*1e-12 for v in (ext, absorption, scattering))

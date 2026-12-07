@@ -75,8 +75,8 @@ def solve_cluster(constituent,geometry_path,spacing_m,executable,directory,*,tim
                     shape=("read",str(geometry_path.resolve())),dipole_spacing_m=spacing_m,materials=materials,
                     options=("-sym","no","-Csca","-alldir_inp",str(angular_input),"-scat_matr","none"))
     # Arbitrary geometry requires both orthogonal incident polarizations.
-    x=read_adda_cross_sections(result/"CrossSec-X")
-    y=read_adda_cross_sections(result/"CrossSec-Y")
+    x=read_adda_cross_sections(result/"CrossSec-X", absorption_roundoff_fraction=absorption_roundoff_fraction)
+    y=read_adda_cross_sections(result/"CrossSec-Y", absorption_roundoff_fraction=absorption_roundoff_fraction)
     cross=tuple((a+b)/2 for a,b in zip(x,y))
     for e,a,s in (x,y,cross):
         if not all(isfinite(v) for v in (e,a,s)) or e<=0 or s<0 or a < -absorption_roundoff_fraction*e:

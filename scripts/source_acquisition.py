@@ -4,6 +4,7 @@ import io
 from pathlib import PurePosixPath
 from urllib.parse import urlsplit
 from urllib.request import Request, HTTPRedirectHandler, build_opener
+from time import monotonic
 from zipfile import ZipFile
 
 
@@ -25,7 +26,18 @@ def fetch_source(url, *, allowed_hosts, max_download_bytes):
                  timeout=60) as response:
         resolved = response.geturl()
         validate(resolved)
-        raw = response.read(max_download_bytes + 1)
+        deadline = monotonic() + 60
+        chunks = bytearray()
+        while True:
+            if monotonic() > deadline:
+                raise TimeoutError("Scientific download deadline exceeded")
+            block = response.read1(min(65536, max_download_bytes + 1 - len(chunks)))
+            if not block:
+                break
+            chunks.extend(block)
+            if len(chunks) > max_download_bytes:
+                raise ValueError("Download budget exceeded")
+        raw = bytes(chunks)
     if len(raw) > max_download_bytes:
         raise ValueError("Download budget exceeded")
     return raw, resolved
