@@ -113,8 +113,27 @@ def acquisition_profile(config, mode, profile):
         parent=settings["profiles"][controls["refines"]]
         if "refines" in parent:
             raise ValueError("Require one-level refinement of a canonical acquisition profile")
-        controls={**parent,**{key:value for key,value in controls.items() if key!="refines"}}
+        controls=deepcopy({**parent,**{key:value for key,value in controls.items() if key!="refines"}})
         settings["profiles"][profile]=controls
+    if "mixed_illumination" in controls:
+        spec=controls["mixed_illumination"]
+        ratios=spec["direct_to_sky_irradiance"]
+        if not ratios or len(set(ratios))!=len(ratios) or any(
+                not isfinite(r) or r<=0 for r in ratios):
+            raise ValueError("Require distinct positive finite directional-to-sky irradiance ratios")
+        source, = (s for s in settings["visible"]["illuminations"]
+                   if s["name"]==spec["direction_name"])
+        direction=np.asarray(source["direction"],dtype=float)
+        if direction.shape!=(3,) or not np.all(np.isfinite(direction)) or not np.isclose(
+                np.linalg.norm(direction),1.,rtol=0,atol=1e-12):
+            raise ValueError("Require explicit unit directional illumination")
+        for band_name in controls["modes"]:
+            sky, = (s for s in controls["diffuse_illuminations"][band_name]
+                    if s["name"]==spec["diffuse_name"])
+            controls["diffuse_illuminations"][band_name]=[
+                {**sky,"name":f"sky_ground_direct_{ratio:g}",
+                 "direct_to_sky_irradiance":ratio,"direction":source["direction"]}
+                for ratio in ratios]
     if mode not in controls["modes"]:
         raise ValueError("Profile is not configured for this spectral band")
     if "wavelength_nm" in controls and controls["wavelength_nm"] not in settings[mode]["wavelengths_nm"]:
@@ -303,6 +322,15 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                         else:
                             upper,lower=illumination["sky_radiance"],illumination["ground_radiance"]
                         objects["environment"]=diffuse_environment(upper,lower,**controls["diffuse_environment"])
+                        if "direct_to_sky_irradiance" in illumination:
+                            # E is the irradiance normal to the collimated beam.
+                            # pi*L_sky is the diffuse irradiance onto a horizontal
+                            # plane for the uniform upper hemisphere alone.
+                            irradiance=illumination["direct_to_sky_irradiance"]*pi*upper
+                            if not isfinite(irradiance) or irradiance<=0:
+                                raise ValueError("Require positive finite directional irradiance")
+                            objects["sun"]={"type":"directional","direction":illumination["direction"],
+                                            "irradiance":irradiance}
                     else:
                         objects["sun"]={"type":"directional","direction":illumination["direction"],
                                         "irradiance":illumination["irradiance"]}

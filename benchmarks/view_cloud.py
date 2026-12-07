@@ -65,13 +65,15 @@ def case_html(data,view,case,units):
     if not angles:
         raise ValueError("No declared analyzer angles")
     png=image_grid(data,case["array_prefix"],angles)
-    rows="".join("<tr>"+"".join(f"<td>{escape(number(x))}</td>" for x in
-        (a["angle_deg"],a["filtered_radiance_sum"],a["rejection_percent"],
-         a["selective_rejection_percentage_points"]))+"</tr>" for a in case["analyzers"])
+    pixel_count=np.asarray(data[case["array_prefix"]+"_observed"]).shape[0]*np.asarray(data[case["array_prefix"]+"_observed"]).shape[1]
+    no_filter_rejection=0. if case["unfiltered_radiance_sum"]>0 else None
+    rows=f'<tr><td>No filter</td><td>{number(case["mean_intensity"])}</td><td>{number(no_filter_rejection)}</td></tr>'
+    rows+="".join("<tr>"+"".join(f"<td>{escape(number(x))}</td>" for x in
+        (a["angle_deg"],a["filtered_radiance_sum"]/pixel_count,a["rejection_percent"]))+"</tr>" for a in case["analyzers"])
     return f'''<details><summary>{escape(title)}</summary>
 <p>Central optical depth: {number(view["central_sightline_tau"])} · Mean I: {number(case["mean_intensity"])} {escape(units)} · Global ideal maximum rejection: {number(case["ideal_global_max_rejection_percent"])}%</p>
 <img alt="Stokes and analyzer maps for this condition" loading="lazy" src="data:image/png;base64,{png}">
-<table><thead><tr><th>Angle (°)</th><th>Filtered radiance sum</th><th>Rejection (%)</th><th>Above 50% baseline (pp)</th></tr></thead><tbody>{rows}</tbody></table>
+<table><thead><tr><th>Angle (°)</th><th>Mean radiance</th><th>Rejection (%)</th></tr></thead><tbody>{rows}</tbody></table>
 </details>
 '''
 
@@ -94,7 +96,7 @@ table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #d9e0e8;
 </style><h1>DustPhysics — cloud optics</h1>""")
         for key in ("profile","mode","radiation_component","native_variant","scope","radiance_units"):
             html.write(f"<p><b>{escape(key.replace('_',' ').title())}:</b> {escape(str(report[key]))}</p>")
-        html.write("<p>Expand a condition. Unfiltered and filtered intensity maps share a radiance scale within that condition. Polarization components share a signed scale. Images are native diagnostic pixels, not photographs. Rejection includes ordinary ideal-filter attenuation.</p>")
+        html.write("<p>Expand a condition. Unfiltered and filtered intensity maps share a radiance scale within that condition. Polarization components share a signed scale. Images are native diagnostic pixels, not photographs. Rejection is relative to the same acquisition without a filter (0% rejection for a nonzero signal).</p>")
         for view in report["views"]:
             for case in view["cloud_cases"]:
                 html.write(case_html(data,view,case,report["radiance_units"]))

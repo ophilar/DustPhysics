@@ -25,3 +25,22 @@ class CloudConvergenceProfileTests(unittest.TestCase):
                     self.assertLess(resolved["imaging"]["phase"]["tolerance"],reference["imaging"]["phase"]["tolerance"])
                 else:
                     self.assertGreater(resolved["imaging"][mode]["spp"],reference["imaging"][mode]["spp"])
+
+    def test_mixed_profiles_preserve_parent_and_physical_units(self):
+        base=json.loads((Path(__file__).resolve().parents[1]/"benchmarks/vehicle-sightlines.json").read_text())
+        for mode in ("visible","thermal"):
+            resolved,controls=acquisition_profile(base,mode,"cloud_mixed_grid")
+            parent=resolved["imaging"]["profiles"]["cloud_diffuse_dense"]
+            lights=controls["diffuse_illuminations"][mode]
+            self.assertEqual([s["direct_to_sky_irradiance"] for s in lights],[.1,1.,10.])
+            self.assertEqual(len({s["name"] for s in lights}),3)
+            sky=parent["diffuse_illuminations"][mode][1]
+            for light in lights:
+                self.assertEqual({k:light[k] for k in sky if k!="name"},
+                                 {k:v for k,v in sky.items() if k!="name"})
+            self.assertEqual(parent["diffuse_illuminations"],base["imaging"]["profiles"]["cloud_diffuse_dense"]["diffuse_illuminations"])
+            self.assertEqual(controls["grid_refinement"],2)
+            self.assertEqual(controls["loading_selection"],[3,10])
+            _,fine=acquisition_profile(base,mode,"cloud_diffuse_grid4")
+            self.assertEqual(fine["grid_refinement"],4)
+            self.assertEqual(fine["loading_selection"],[10])

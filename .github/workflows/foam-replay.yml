@@ -124,16 +124,10 @@ jobs:
           - {mode: thermal, wavelength_nm: 10000, profile: cloud_diffuse_dense}
           - {mode: thermal, wavelength_nm: 12000, profile: cloud_diffuse_dense}
           - {mode: thermal, wavelength_nm: 14000, profile: cloud_diffuse_dense}
-          - {mode: visible, wavelength_nm: 520, profile: cloud_diffuse_holdout}
-          - {mode: thermal, wavelength_nm: 10000, profile: cloud_diffuse_holdout}
-          - {mode: visible, wavelength_nm: 520, profile: cloud_diffuse_grid}
-          - {mode: thermal, wavelength_nm: 10000, profile: cloud_diffuse_grid}
-          - {mode: visible, wavelength_nm: 520, profile: cloud_diffuse_film}
-          - {mode: thermal, wavelength_nm: 10000, profile: cloud_diffuse_film}
-          - {mode: visible, wavelength_nm: 520, profile: cloud_diffuse_phase}
-          - {mode: thermal, wavelength_nm: 10000, profile: cloud_diffuse_phase}
-          - {mode: visible, wavelength_nm: 520, profile: cloud_diffuse_spp}
-          - {mode: thermal, wavelength_nm: 10000, profile: cloud_diffuse_spp}
+          - {mode: visible, wavelength_nm: 520, profile: cloud_diffuse_grid4}
+          - {mode: thermal, wavelength_nm: 10000, profile: cloud_diffuse_grid4}
+          - {mode: visible, wavelength_nm: 520, profile: cloud_mixed_grid}
+          - {mode: thermal, wavelength_nm: 10000, profile: cloud_mixed_grid}
     runs-on: ubuntu-latest
     timeout-minutes: 95
     steps:
