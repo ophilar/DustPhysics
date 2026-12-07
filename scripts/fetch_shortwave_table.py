@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from io import BytesIO
 from zipfile import ZipFile
-from xml.etree import ElementTree
+from defusedxml import ElementTree
 from scripts.source_acquisition import fetch_source, inspect_archive, read_bounded_file
 
 def reconcile(raw, data):
@@ -16,8 +16,8 @@ def reconcile(raw, data):
     ns = {"s": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
     with ZipFile(BytesIO(raw)) as workbook:
         strings = ["".join(node.itertext()) for node in
-                   ElementTree.fromstring(workbook.read("xl/sharedStrings.xml")).findall("s:si", ns)]
-        sheet = ElementTree.fromstring(workbook.read("xl/worksheets/sheet1.xml"))
+                   ElementTree.fromstring(workbook.read("xl/sharedStrings.xml"), forbid_dtd=True).findall("s:si", ns)]
+        sheet = ElementTree.fromstring(workbook.read("xl/worksheets/sheet1.xml"), forbid_dtd=True)
     cells = {}
     for cell in sheet.findall(".//s:sheetData/s:row/s:c", ns):
         value = cell.findtext("s:v", namespaces=ns)
