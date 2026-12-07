@@ -1,4 +1,4 @@
-sympy
-miepython
-vtk
-PyYAML
+sympy==1.14.0
+miepython==3.4.0
+vtk==9.7.2
+PyYAML==6.0.4

@@ -4,17 +4,16 @@ cd "$(dirname "$0")"
 mkdir -p evidence
 rm -f evidence/PASS
 command -v elan >/dev/null || { echo 'Install elan first; see README.' >&2; exit 1; }
-# Resolve the toolchain required by current upstream Mathlib, not an independent Lean release.
-url=https://github.com/leanprover-community/mathlib4.git
-revision=$(git ls-remote "$url" refs/heads/master | cut -f1)
+# Use the reviewed Mathlib revision declared in lakefile.toml.
+revision=$(python3 -c 'import tomllib; print(next(r["rev"] for r in tomllib.load(open("lakefile.toml", "rb"))["require"] if r["name"] == "mathlib"))')
 [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
 curl --fail --silent --show-error --location "https://raw.githubusercontent.com/leanprover-community/mathlib4/$revision/lean-toolchain" -o lean-toolchain
 elan toolchain install "$(cat lean-toolchain)"
 lake --version | tee evidence/lake-version.txt
-# Always resolve the moving upstream dependency. Reject upstream races.
+# Resolve the declared immutable revision and check the resulting checkout.
 lake update
 actual=$(git -C .lake/packages/mathlib rev-parse HEAD)
-[[ "$actual" == "$revision" ]] || { echo 'Mathlib moved during resolution; rerun verification.' >&2; exit 1; }
+[[ "$actual" == "$revision" ]] || { echo 'Mathlib checkout differs from the declared revision.' >&2; exit 1; }
 cmp lean-toolchain .lake/packages/mathlib/lean-toolchain
 lake env lean --version | tee evidence/lean-version.txt
 lake exe cache get

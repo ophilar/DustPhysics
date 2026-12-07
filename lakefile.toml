@@ -5,7 +5,7 @@ defaultTargets = ["DustProofObligations"]
 [[require]]
 name = "mathlib"
 git = "https://github.com/leanprover-community/mathlib4.git"
-rev = "master"
+rev = "ef744b5f99a199e11bcdcb3efc88fd3e1546653f"
 
 [[lean_lib]]
 name = "DustProofObligations"

@@ -11,7 +11,7 @@ See the [polarization-assisted visibility research program](docs/research-progra
 Twelve retained executable checks cover many-particle scattering, reduction bounds, polarization, stochastic transport, Rayleigh scaling, coupled dynamics, population balance, collision kernels, conservative discretization and exact nominal collision enclosures. See [reference](reference/README.md).
 
 ```bash
-python -m pip install --upgrade -r requirements.txt
+python -m pip install -r requirements.txt
 python replay_reference.py
 ```
 
@@ -28,7 +28,7 @@ python -m unittest discover -s tests
 
 ## Upstream engine integration
 
-The first cross-solver benchmark uses [miepython](https://github.com/scottprahl/miepython) and [ADDA](https://github.com/adda-team/adda) rather than new electromagnetic solvers. Install current Python dependencies from requirements.txt. Native engines are tracked as upstream Git submodules. See [engine ownership](docs/engine-ownership.md). The CLI takes explicit physical parameters, mesh resolutions, iterative tolerance, time budget and absolute/relative comparison budgets. It stops after two successive grid resolutions meet the Mie reference budget, or reports failure at the supplied limit. It retains raw solver output, executable hash, commands and every measured discrepancy.
+The first cross-solver benchmark uses [miepython](https://github.com/scottprahl/miepython) and [ADDA](https://github.com/adda-team/adda) rather than new electromagnetic solvers. Install current Python dependencies from requirements.txt. Native engines are tracked as pinned upstream Git submodules; review new upstream revisions before updating the recorded gitlinks. See [engine ownership](docs/engine-ownership.md). The CLI takes explicit physical parameters, mesh resolutions, iterative tolerance, time budget and absolute/relative comparison budgets. It stops after two successive grid resolutions meet the Mie reference budget, or reports failure at the supplied limit. It retains raw solver output, executable hash, commands and every measured discrepancy.
 
 ```bash
 python -m benchmarks.sphere --help
@@ -49,7 +49,7 @@ The optical adapter uses the native VTK reader and the existing Mie backend. Sup
 
 ## Independent DDA cross-check
 
-Install the latest benchmark tooling with `python -m pip install --upgrade -r requirements-dda.txt`. Obtain the current DDSCAT source from https://ddscat.wikidot.com/ and build it following its bundled guide; use the already built current ADDA executable.
+Install the pinned benchmark tooling with `python -m pip install -r requirements-dda.txt`. Obtain the current DDSCAT source from https://ddscat.wikidot.com/ and build it following its bundled guide; use the already built current ADDA executable.
 
 ```bash
 python -m benchmarks.dda_crosscheck --help
@@ -59,7 +59,7 @@ The cross-check uses upstream dda-bench and ddscatcli for execution and extracti
 
 ## Radiative-transport interface
 
-Install the latest Mitsuba package with `python -m pip install --upgrade -r requirements-transport.txt`. The `dustphysics.transport` module consumes the spatial coefficient report, maps extinction and single-scattering albedo into native Mitsuba volume plugins, and constructs a heterogeneous medium with an explicitly supplied phase function. One wavelength at a time uses scalar optical coefficients; no RGB spectral inference or unvalidated phase function is provided. Nearest-neighbor cell reconstruction preserves the piecewise-constant coefficient field, subject to the upstream float32 representation.
+Install the pinned Mitsuba package with `python -m pip install -r requirements-transport.txt`. The `dustphysics.transport` module consumes the spatial coefficient report, maps extinction and single-scattering albedo into native Mitsuba volume plugins, and constructs a heterogeneous medium with an explicitly supplied phase function. One wavelength at a time uses scalar optical coefficients; no RGB spectral inference or unvalidated phase function is provided. Nearest-neighbor cell reconstruction preserves the piecewise-constant coefficient field, subject to the upstream float32 representation.
 
 ```bash
 python -m unittest discover -s integration -p test_transport.py
@@ -83,8 +83,12 @@ Install [elan](https://github.com/leanprover/elan) using its official instructio
 ./verify.sh
 ```
 
-The runner always resolves current upstream Mathlib and its required Lean toolchain; these must be compatible. No fixed release is mandated. It records resolved commits, toolchain, manifest, source hashes, compiler output and axiom reports in evidence/ for replay. The original six scalar identities passed kernel and axiom checks. The expanded suite also checks the quadratic bias bound, finite aggregation of count/mass preservation, and sufficient positivity for explicit updates; consult the latest workflow for evidence. Historical reference checks are not general mathematical or physical validation.
+The runner resolves the reviewed Mathlib commit in lakefile.toml and its required Lean toolchain. Update that revision explicitly after review. It records resolved commits, toolchain, manifest, source hashes, compiler output and axiom reports in evidence/ for replay. The original six scalar identities passed kernel and axiom checks. The expanded suite also checks the quadratic bias bound, finite aggregation of count/mass preservation, and sufficient positivity for explicit updates; consult the latest workflow for evidence. Historical reference checks are not general mathematical or physical validation.
 
 All fifteen previous obligations passed Lean kernel and transitive axiom checks. Nine additional macroscopic population and direct-transmission obligations passed ([24 total](https://github.com/ophilar/DustPhysics/actions/runs/46616325375)). See [consolidated evidence and restart](docs/engine-ownership.md#2026-12-01-consolidated-verification-and-restart).
 
 See [engine ownership](docs/engine-ownership.md) for native coupled-cluster evidence, empirical numerical budgets and physical limitations. Sensor models remain downstream.
+
+## Security and dependency updates
+
+Use reviewed exact releases and native Git revisions. Update these explicitly with numerical regression and vulnerability checks. Dense scalar optical arrays have a default 512 MiB allocation budget; native renderer memory is separate. Direct version pins are not a transitive hash lock; resolve and audit the environment before claiming security acceptance.

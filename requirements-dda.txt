@@ -1,2 +1,3 @@
 -r requirements.txt
-dda-bench
+dda-bench==0.1.1
+ddscatcli==1.0.3
