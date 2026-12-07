@@ -144,11 +144,11 @@ def average(optics, spectrum, executable, output, *, weighting, temperature_k=No
     command_input = "\n".join(["spectrum.sf", "aerosol.mon", weight, *extra,
                                "1", "n", "y", "averaged.dat", "1", "n", ""])
     with (output / "native.log").open("w") as log:
-        subprocess.run([str(binary)], input=command_input, text=True, cwd=output,
-                       stdout=log, stderr=subprocess.STDOUT, check=True, timeout=timeout_seconds)
-    if not (output / "averaged.dat").is_file() or not (output / "averaged.dat").stat().st_size:
+        process = subprocess.run([str(binary)], input=command_input, text=True, cwd=output,
+                                 stdout=log, stderr=subprocess.STDOUT, check=False, timeout=timeout_seconds)
+    if process.returncode or not (output / "averaged.dat").is_file() or not (output / "averaged.dat").stat().st_size:
         diagnostic = (output / "native.log").read_text(errors="replace")[-4000:]
-        raise RuntimeError(f"SOCRATES produced no band data; native diagnostic:\n{diagnostic}")
+        raise RuntimeError(f"SOCRATES failed (exit {process.returncode}); native diagnostic:\n{diagnostic}")
     result = {"schema": BAND_SCHEMA, "optics_sha256": fingerprint(optics),
               "spectrum_sha256": fingerprint(output / "spectrum.sf"),
               "spectrum_k_sha256": fingerprint(output / "spectrum.sf_k") if companion.is_file() else None,
