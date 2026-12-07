@@ -32,16 +32,22 @@ jobs:
       matrix:
         include:
           - profile: base
+            python: '3.14'
             requirements: "-r requirements.txt pytest==9.2.0"
           - profile: dda
+            python: '3.14'
             requirements: "-r requirements-dda.txt"
           - profile: transport
+            python: '3.14'
             requirements: "-r requirements-transport.txt"
           - profile: eradiate
+            python: '3.12'
             requirements: "-r requirements.txt eradiate-mitsuba==0.6.0"
           - profile: catalog
+            python: '3.14'
             requirements: "dvas-api-client==0.7.3"
           - profile: carla
+            python: '3.12'
             requirements: "carla==0.9.16 numpy==2.5.5"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -49,7 +55,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
-          python-version: '3.12'
+          python-version: ${{ matrix.python }}
       - name: Resolve exact environment and audit dependencies
         env:
           REQUIREMENTS: ${{ matrix.requirements }}
