@@ -35,7 +35,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.14'
-      - run: python -m pip install --require-hashes --only-binary=:all: -r locks/base.txt
+      - run: python -m pip install --require-hashes --only-binary=':all:' -r locks/base.txt
       - run: scripts/refresh_upstream.sh vendor/refractiveindex.info-database
       - run: python -m benchmarks.material_data --database vendor/refractiveindex.info-database --output material-evidence --wavelengths-from benchmarks/mixed_spectrum.json
       - if: always()
@@ -52,7 +52,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.14'
-      - run: python -m pip install --require-hashes --only-binary=:all: -r locks/base.txt
+      - run: python -m pip install --require-hashes --only-binary=':all:' -r locks/base.txt
       - run: python -m unittest discover -s tests -p test_lwir_data.py
       - run: python -m scripts.fetch_lwir_data --output longwave-evidence --max-download-bytes 20000000 --max-uncompressed-bytes 100000000
       - run: python -m benchmarks.lwir_cloud --source longwave-evidence/source.zip --output longwave-evidence/lwir-screen.json
