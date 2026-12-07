@@ -12,6 +12,7 @@ on:
       - 'dustphysics/transport.py'
       - 'dustphysics/imaging.py'
       - 'dustphysics/planetary_scene.py'
+      - 'dustphysics/cinematic_color.py'
       - 'dustphysics/photometric.py'
       - 'dustphysics/stokes_archive.py'
       - 'scripts/verify_native_wheel.py'
