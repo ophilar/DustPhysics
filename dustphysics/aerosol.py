@@ -1,0 +1,108 @@
+"""Portable aerosol optical properties for climate and particulate applications.
+
+Independent homogeneous spheres, unit-index lossless host, prescribed size
+distribution and material samples. No climate or radiative solver is duplicated.
+"""
+from dataclasses import asdict, dataclass
+from importlib.metadata import version
+from math import fsum, isfinite, pi
+import json
+from pathlib import Path
+import re
+
+from .scattering import SphereCase, mie_cross_sections
+
+SCHEMA = "dustphysics.aerosol-optics.v1"
+
+
+@dataclass(frozen=True)
+class SpectralOptics:
+    wavelength_m: float
+    absorption_m2_kg: float
+    scattering_m2_kg: float
+    asymmetry: float
+
+    def __post_init__(self):
+        if (not all(isfinite(v) for v in (self.wavelength_m, self.absorption_m2_kg,
+                                         self.scattering_m2_kg, self.asymmetry))
+                or self.wavelength_m <= 0 or min(self.absorption_m2_kg, self.scattering_m2_kg) < 0
+                or not -1 <= self.asymmetry <= 1
+                or (self.scattering_m2_kg == 0 and self.asymmetry != 0)):
+            raise ValueError("Nonphysical aerosol optical properties")
+
+
+def mass_optics(counts, density_kg_m3, spectrum):
+    """Size-bin number weights; normalize by total particle mass, not air mass."""
+    if not isfinite(density_kg_m3) or density_kg_m3 <= 0:
+        raise ValueError("Require positive material density")
+    if not counts or any(not isfinite(d) or d <= 0 or not isfinite(n) or n < 0
+                         for d, n in counts.items()):
+        raise ValueError("Require valid diameter population")
+    total = fsum(counts.values())
+    if not isfinite(total) or total <= 0:
+        raise ValueError("Require nonzero particle population")
+    weights = tuple((d / 2, n / total) for d, n in counts.items() if n > 0)
+    mean_volume = fsum(w * (4 * pi / 3) * r**3 for r, w in weights)
+    effective_radius = fsum(w * r**3 for r, w in weights) / fsum(w * r**2 for r, w in weights)
+    mass = density_kg_m3 * mean_volume
+    if not isfinite(mass) or mass <= 0:
+        raise ValueError("Nonrepresentable particle mass")
+    samples = tuple(spectrum)
+    if len(samples) < 2 or any(a.wavelength_m >= b.wavelength_m for a, b in zip(samples, samples[1:])):
+        raise ValueError("Require increasing distinct spectral samples")
+    rows = []
+    for sample in samples:
+        terms = []
+        for radius, weight in weights:
+            (_, absorption, scattering), g = mie_cross_sections(
+                SphereCase(radius, sample.wavelength_m, sample.n, sample.k))
+            if scattering and (not isfinite(g) or not -1 <= g <= 1):
+                raise ValueError("Invalid native Mie asymmetry")
+            terms.append((weight * absorption, weight * scattering,
+                          weight * scattering * g if scattering else 0.0))
+        a, s, moment = (fsum(t[i] for t in terms) for i in range(3))
+        rows.append(SpectralOptics(sample.wavelength_m, a / mass, s / mass, moment / s if s else 0.0))
+    return tuple(rows), mean_volume, effective_radius
+
+
+def export_optics(path, *, counts, density_kg_m3, spectrum, material_sha256, material_reference):
+    if not re.fullmatch(r"[a-f0-9]{64}", material_sha256) or not material_reference.strip():
+        raise ValueError("Require explicit material source fingerprint and reference")
+    samples = tuple(spectrum)
+    rows, volume, radius = mass_optics(counts, density_kg_m3, samples)
+    report = {"schema": SCHEMA, "closure": "independent-homogeneous-spheres-unit-index-host",
+              "solver": {"miepython": version("miepython")},
+              "material": {"sha256": material_sha256, "reference": material_reference,
+                           "density_kg_m3": density_kg_m3},
+              "population": [{"diameter_m": d, "number_weight": n} for d, n in sorted(counts.items())],
+              "mean_particle_volume_m3": volume, "effective_radius_m": radius,
+              "refractive_index_samples": [asdict(s) for s in samples],
+              "spectral": [asdict(r) for r in rows]}
+    with Path(path).open("x", encoding="utf-8") as stream:
+        json.dump(report, stream, indent=2, allow_nan=False)
+        stream.write("\n")
+    return report
+
+
+def main():
+    import argparse
+    from .material_data import TabulatedMaterial
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--material", type=Path, required=True)
+    parser.add_argument("--density", type=float, required=True, help="Particle material density, kg/m3")
+    parser.add_argument("--population", type=Path, required=True, help="JSON list of diameter_m and number_weight")
+    parser.add_argument("--wavelengths", type=Path, required=True, help="JSON array of wavelengths in metres")
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    material = TabulatedMaterial.from_yaml(args.material)
+    population = json.loads(args.population.read_text(encoding="utf-8"))
+    counts = {row["diameter_m"]: row["number_weight"] for row in population}
+    if len(counts) != len(population):
+        raise ValueError("Duplicate diameter bins")
+    samples = tuple(material.sample(w) for w in json.loads(args.wavelengths.read_text(encoding="utf-8")))
+    export_optics(args.output, counts=counts, density_kg_m3=args.density, spectrum=samples,
+                  material_sha256=material.source_sha256, material_reference=material.reference)
+
+
+if __name__ == "__main__":
+    main()
