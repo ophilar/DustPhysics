@@ -14,15 +14,29 @@ permissions:
   contents: read
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Check audit parser
         run: python3 -m unittest discover -s tests -p test_audit.py
-      - name: Install elan
+      - name: Install exact elan release with publisher asset digest
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          curl --proto '=https' --tlsv1.2 -sSf https://raw.githubusercontent.com/leanprover/elan/36ddaff586712bd1b667caf5ee2a55137eb5a89a/elan-init.sh | sh -s -- -y --default-toolchain none
+          set -euo pipefail
+          tag=v4.5.0
+          asset=elan-x86_64-unknown-linux-gnu.tar.gz
+          digest=$(gh api "repos/leanprover/elan/releases/tags/$tag" --jq '.assets[] | select(.name == "elan-x86_64-unknown-linux-gnu.tar.gz") | .digest')
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          printf '%s %s %s\n' "$tag" "$asset" "$digest"
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          curl --fail --show-error --silent --location --proto '=https' --proto-redir '=https' --connect-timeout 20 --max-time 180 --max-filesize 50000000 "https://github.com/leanprover/elan/releases/download/$tag/$asset" -o "$tmp/$asset"
+          printf '%s  %s\n' "${digest#sha256:}" "$tmp/$asset" | sha256sum --check
+          tar -xzf "$tmp/$asset" -C "$tmp" elan-init
+          "$tmp/elan-init" -y --default-toolchain none --no-modify-path
+          "$HOME/.elan/bin/elan" --version | grep -F "elan ${tag#v}"
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
       - name: Verify proofs and axioms
         run: ./verify.sh

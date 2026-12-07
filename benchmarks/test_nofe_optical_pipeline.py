@@ -52,6 +52,12 @@ def test_native_report_export_and_split_gates(tmp_path):
     test.write_text(json.dumps({**base,"cloud_sha256":"b"*64}))
     data=build_dataset([train],[test],4,42)
     assert data==build_dataset([train],[test],4,42)
+    with pytest.raises(ValueError,match="Local file budget"):
+        build_dataset([train],[test],4,42,max_report_bytes=1)
+    with pytest.raises(ValueError,match="retained sample budget"):
+        build_dataset([train],[test],4,42,max_dataset_values=47)
+    with pytest.raises(ValueError,match="volume budget"):
+        build_dataset([train],[test],4,42,max_volume_bytes=1)
     for field in (data["train"][0],data["test"][0]):
         assert sorted(field["sampled_cell_indices"])==[0,1,2,3]
         assert sum(row[0] for row in field["y"])==4.0

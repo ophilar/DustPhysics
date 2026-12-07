@@ -58,3 +58,13 @@ class SpatialTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"volume budget"):
             spatial_phase_medium(parcels(),huge,self.spectrum[0],initial_intervals=4,
                                  max_intervals=8,tolerance=.1,max_components=2,max_weight_bytes=1)
+
+    def test_explicit_phase_resource_limits(self):
+        from dustphysics.spatial_phase import spatial_phase_medium
+        limits=dict(initial_intervals=4,max_intervals=8,tolerance=.1,max_components=10,max_weight_bytes=10000)
+        with self.assertRaisesRegex(ValueError,"parcel budget"):
+            spatial_phase_medium(self.parcels,self.grid,self.spectrum[0],**limits,max_parcels=1)
+        with self.assertRaisesRegex(ValueError,"volume budget"):
+            spatial_phase_medium(self.parcels,self.grid,self.spectrum[0],**limits,max_volume_bytes=1)
+        with self.assertRaisesRegex(ValueError,"angular table budget"):
+            spatial_phase_medium(self.parcels,self.grid,self.spectrum[0],**limits,max_table_values=1)
