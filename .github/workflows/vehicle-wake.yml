@@ -14,7 +14,7 @@ permissions:
 jobs:
   wake:
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Read reviewed native package lock
@@ -32,14 +32,15 @@ jobs:
           key: openfoam-dev-noble-${{ runner.arch }}-${{ steps.openfoam.outputs.sha256 }}
       - name: Download exact reviewed package on cache miss
         if: steps.package-cache.outputs.cache-hit != 'true'
-        timeout-minutes: 20
+        # Observed 134 MB transfer requires approximately 23-24 minutes.
+        timeout-minutes: 50
         env:
           VERSION: ${{ steps.openfoam.outputs.version }}
         run: |
           mkdir -p "$RUNNER_TEMP/openfoam-package"
           cd "$RUNNER_TEMP/openfoam-package"
           curl --fail --show-error --location --proto '=https' --proto-redir '=https' \
-            --retry 2 --connect-timeout 20 --max-time 900 --max-filesize 200000000 \
+            --retry 1 --retry-max-time 2400 --connect-timeout 20 --max-time 2400 --max-filesize 200000000 \
             "https://downloads.sourceforge.net/project/foam/foam/ubuntu/dists/noble/dev/binary-amd64/openfoam-dev_${VERSION}_amd64.deb" \
             --output openfoam-dev.deb
       - name: Verify package against independently recorded SHA-256
