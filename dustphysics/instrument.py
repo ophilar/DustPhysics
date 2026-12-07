@@ -15,11 +15,11 @@ def transmitted_intensity(stokes, *, parallel, perpendicular, angle_rad):
     Only the intensity channel is returned. For a nonideal LWIR element,
     add independently specified self-emission/reflection and detector
     response downstream; transmission alone does not determine emissivity.
-    The caller owns the selected Mitsuba scalar polarized variant.
+    The caller owns the selected native polarized variant.
     """
     import mitsuba as mi
-    if mi.variant() not in ("scalar_spectral_polarized","scalar_mono_polarized"):
-        raise RuntimeError("Select a scalar polarized Mitsuba variant explicitly")
+    if mi.variant() not in ("scalar_spectral_polarized","scalar_mono_polarized","cuda_mono_polarized"):
+        raise RuntimeError("Select a supported polarized Mitsuba variant explicitly")
     if not all(isfinite(x) and 0<=x<=1 for x in (parallel,perpendicular)):
         raise ValueError("Require finite intensity transmissions in [0,1]")
     if not isfinite(angle_rad):
@@ -35,7 +35,7 @@ def transmitted_intensity(stokes, *, parallel, perpendicular, angle_rad):
     from math import remainder, pi
     matrix=mi.mueller.rotated_element(remainder(angle_rad,pi),
                                       mi.mueller.diattenuator(parallel,perpendicular))
-    row=np.array([float(matrix[0,j]) for j in range(4)],dtype=np.float64)
+    row=np.array([float(np.asarray(matrix[0,j]).item()) for j in range(4)],dtype=np.float64)
     result=np.einsum("...j,j->...",s,row)
     # Native scalar matrices use float32. Permit only bounded roundoff
     # at the passive intensity limits; reject a larger physical violation.
