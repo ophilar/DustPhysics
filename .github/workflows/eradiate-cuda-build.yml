@@ -1,0 +1,42 @@
+name: Experimental CUDA native kernel build
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/build_eradiate_cuda.sh'
+      - 'locks/eradiate-source.txt'
+      - 'locks/eradiate-build.txt'
+      - '.github/workflows/eradiate-cuda-build.yml'
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+      - name: Acquire reviewed native source and exact nested gitlinks
+        run: |
+          read -r rev < locks/eradiate-source.txt
+          [[ "$rev" =~ ^[0-9a-f]{40}$ ]]
+          src="$RUNNER_TEMP/eradiate-source"
+          git init "$src"
+          git -C "$src" remote add origin https://github.com/eradiate/mitsuba3.git
+          git -C "$src" -c protocol.allow=never -c protocol.https.allow=always fetch --depth=1 origin "$rev"
+          git -C "$src" checkout --detach "$rev"
+          git -C "$src" -c protocol.allow=never -c protocol.https.allow=always submodule update --init --recursive --checkout --jobs 2
+      - name: Compile the pinned native CUDA and scalar variants
+        run: bash scripts/build_eradiate_cuda.sh "$RUNNER_TEMP/eradiate-source" "$GITHUB_WORKSPACE/cuda-build-evidence" 2
+      - name: Preserve build evidence (compile only, no GPU admission)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: experimental-eradiate-cuda-build
+          path: cuda-build-evidence/
+          if-no-files-found: warn

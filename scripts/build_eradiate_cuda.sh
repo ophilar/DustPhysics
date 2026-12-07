@@ -9,7 +9,8 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 src=$(realpath -e "$1")
 out=$(realpath -m "$2")
 jobs=$3
-revision=a45f3a6b486f01b7f802ff3c9b55590b960bf6aa
+read -r revision < "$root/locks/eradiate-source.txt"
+[[ "$revision" =~ ^[0-9a-f]{40}$ ]]
 [[ "$(git -C "$src" rev-parse HEAD)" == "$revision" ]]
 [[ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]]
 git -C "$src" submodule foreach --recursive 'test -z "$(git status --porcelain --untracked-files=all --ignored)"'
@@ -38,6 +39,7 @@ ninja --version > "$out/ninja-version.txt"
 "${CC:-cc}" --version > "$out/compiler-version.txt"
 # No build isolation, dependency download, or automatic compiler fallback.
 CMAKE_BUILD_PARALLEL_LEVEL="$jobs" python -m pip wheel --no-deps --no-build-isolation \
-    --no-index --config-settings=cmake.define.MI_DEFAULT_VARIANTS=scalar_rgb,scalar_mono_polarized,cuda_mono_polarized \
+    --no-index --config-settings=cmake.define.FETCHCONTENT_FULLY_DISCONNECTED=ON \
+    --config-settings=cmake.define.MI_DEFAULT_VARIANTS=scalar_rgb,scalar_mono_polarized,cuda_mono_polarized \
     --wheel-dir "$out" "$src" 2>&1 | tee "$out/build.log"
 (cd "$out" && sha256sum ./*.whl > wheel-sha256.txt)
