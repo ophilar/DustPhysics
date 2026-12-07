@@ -6,6 +6,7 @@ on:
     paths:
       - 'DustProofObligations.lean'
       - 'lakefile.toml'
+      - 'locks/elan-linux-amd64.txt'
       - 'verify.sh'
       - 'audit.py'
       - 'tests/test_audit.py'
@@ -21,14 +22,11 @@ jobs:
       - name: Check audit parser
         run: python3 -m unittest discover -s tests -p test_audit.py
       - name: Install exact elan release with publisher asset digest
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag=v4.5.0
-          asset=elan-x86_64-unknown-linux-gnu.tar.gz
-          digest=$(gh api "repos/leanprover/elan/releases/tags/$tag" --jq '.assets[] | select(.name == "elan-x86_64-unknown-linux-gnu.tar.gz") | .digest')
-          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          read -r tag asset digest < locks/elan-linux-amd64.txt
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$asset" == elan-x86_64-unknown-linux-gnu.tar.gz && "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          [[ "$(uname -m)" == x86_64 ]]
           printf '%s %s %s\n' "$tag" "$asset" "$digest"
           tmp=$(mktemp -d)
           trap 'rm -rf "$tmp"' EXIT
