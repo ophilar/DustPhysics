@@ -37,9 +37,13 @@ python -m pip freeze --all > "$out/build-packages.txt"
 cmake --version > "$out/cmake-version.txt"
 ninja --version > "$out/ninja-version.txt"
 "${CC:-cc}" --version > "$out/compiler-version.txt"
+# Non-AD CUDA JIT loops still reference drjit-extra (ad_call, ad_var_*).
+# Eradiate links that library only when MI_ENABLE_AUTODIFF is enabled.
+# Keep the existing non-AD renderer variant and strict undefined-symbol checks.
 # No build isolation, dependency download, or automatic compiler fallback.
 CMAKE_BUILD_PARALLEL_LEVEL="$jobs" python -m pip wheel --no-deps --no-build-isolation \
     --no-index --config-settings=cmake.define.FETCHCONTENT_FULLY_DISCONNECTED=ON \
+    --config-settings=cmake.define.MI_ENABLE_AUTODIFF=ON \
     --config-settings=cmake.define.MI_DEFAULT_VARIANTS=scalar_rgb,scalar_mono_polarized,cuda_mono_polarized \
     --wheel-dir "$out" "$src" 2>&1 | tee "$out/build.log"
 (cd "$out" && sha256sum ./*.whl > wheel-sha256.txt)
