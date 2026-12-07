@@ -18,6 +18,9 @@ from dustphysics.transport import direct_spectral_sightline
 
 
 def resolve_snapshot(args):
+    requested=getattr(args,"artifact_time_label_s",None)
+    if args.artifact is None and requested is not None:
+        raise ValueError("Artifact time labels require a native replay artifact")
     if args.artifact is not None:
         if args.snapshot is not None or args.time_s is not None or args.native_log is not None:
             raise ValueError("Artifact and explicit snapshot inputs are mutually exclusive")
@@ -33,8 +36,11 @@ def resolve_snapshot(args):
         # after foamRun writes fields. Noninitial exports carry the preceding
         # physical cloud state, not the subsequent log state at the file label.
         # This is explicit for the existing frozen-carrier function-object case.
-        args.snapshot_label_s=float(end)
-        args.time_s=float(end-dt)
+        label=end if requested is None else Decimal(str(requested))
+        if not label.is_finite() or label<=0 or label>end or label%step:
+            raise ValueError("Select a positive native snapshot label on the write grid")
+        args.snapshot_label_s=float(label)
+        args.time_s=float(label-dt)
         args.snapshot=paths[args.snapshot_label_s]
         args.snapshot_series=[(float(step*i),float(step*i-dt),paths[float(step*i)])
                               for i in range(1,int(end/step)+1)]
@@ -80,19 +86,34 @@ def load_audited_vehicle(args):
     states={s["time_s"]:s for s in audit["states"]}
     counts={s["time_s"]:{k:v for k,v in s.items() if k!="time_s"} for s in audit["parcel_counts"]}
     series=[]
+    selected=None
     for label,time,path in args.snapshot_series:
         moving,details=audited_snapshot(path,label,time,states[time],counts[time])
         series.append(details)
-    return moving,series
+        if label==args.snapshot_label_s and time==args.time_s:
+            selected=moving
+    if selected is None:
+        raise ValueError("Selected native snapshot was not audited")
+    return selected,series
 
 
 def run(args):
     moving,series=load_audited_vehicle(args)
-    final=series[-1]
+    reference=series[-1]
+    selected, = (item for item in series if item["snapshot_label_s"]==args.snapshot_label_s
+                  and item["time_s"]==args.time_s)
+    reference_moving=moving
+    if selected!=reference:
+        # Earlier frames retain the final-frame loading reference, not a
+        # newly normalized optical depth that would erase time evolution.
+        reference_path=args.snapshot_series[-1][2]
+        if sha256(reference_path.read_bytes()).hexdigest()!=reference["snapshot_sha256"]:
+            raise ValueError("Final loading-reference snapshot changed after audit")
+        reference_moving,_=read_foam_cloud_with_density(reference_path,moving_only=True)
     config=json.loads(args.config.read_text())
     samples,provenance=spectrum(args.shortwave,args.longwave)
-    def sightlines(grid, views):
-        cells=spatial_optics(moving,grid,samples)
+    def sightlines(parcels, grid, views):
+        cells=spatial_optics(parcels,grid,samples)
         rays=[]
         for view in views:
             if any(v["name"]==view["name"] for v in rays):
@@ -104,23 +125,23 @@ def run(args):
             raise ValueError("Require explicit camera/target coordinates")
         return cells,rays
     reference_grid=UniformGrid(**config["grid"])
-    cells,reference_rays=sightlines(reference_grid,config["views"])
+    cells,reference_rays=sightlines(reference_moving,reference_grid,config["views"])
     if args.imaging_output is not None:
         from benchmarks.vehicle_imaging import acquisition_profile
         config,controls=acquisition_profile(config,args.imaging_mode,args.imaging_profile)
     grid=UniformGrid(**config["grid"])
-    if grid==reference_grid:
+    if grid==reference_grid and selected==reference:
         rays=reference_rays
     else:
-        cells,rays=sightlines(grid,config["views"])
+        cells,rays=sightlines(moving,grid,config["views"])
     report={"scope":"uncollided scene transmission only; no scattered radiance, thermal emission or polarization claim",
-            "snapshot_sha256":final["snapshot_sha256"],"snapshot_label_s":args.snapshot_label_s,
-            "snapshot_inventory_series":series,
+            "snapshot_sha256":selected["snapshot_sha256"],"snapshot_label_s":args.snapshot_label_s,
+            "snapshot_inventory_series":series,"loading_reference_inventory":reference,
             "config":config,"material_provenance":provenance,
             "material":[asdict(s) for s in samples],
-            "exported_mass_kg":final["inventory"]["total"]["export_kg"],
-            "airborne_mass_kg":final["inventory"]["airborne"]["export_kg"],
-            "deposited_mass_kg":final["inventory"]["deposited"]["export_kg"],"time_s":args.time_s,
+            "exported_mass_kg":selected["inventory"]["total"]["export_kg"],
+            "airborne_mass_kg":selected["inventory"]["airborne"]["export_kg"],
+            "deposited_mass_kg":selected["inventory"]["deposited"]["export_kg"],"time_s":args.time_s,
             "mass_audit_sha256":sha256(args.mass_audit.read_bytes()).hexdigest(),
             "occupied_cells":len(cells),"views":rays}
     with args.output.open("x") as stream:
@@ -129,7 +150,7 @@ def run(args):
     if args.imaging_output is not None:
         from benchmarks.vehicle_imaging import render_vehicle_screen
         render_vehicle_screen(grid,moving,samples,config,args.imaging_output,
-                              {"inventory":final,"material_provenance":provenance,
+                              {"inventory":selected,"loading_reference_inventory":reference,"material_provenance":provenance,
                                "mass_audit_sha256":report["mass_audit_sha256"]},rays,
                               mode=args.imaging_mode,wavelength_nm=args.imaging_wavelength_nm,
                               profile=args.imaging_profile,reference_rays=reference_rays,variant=args.imaging_variant,
@@ -144,6 +165,8 @@ if __name__=="__main__":
     p.add_argument("--snapshot",type=Path)
     p.add_argument("--native-log",type=Path)
     p.add_argument("--time-s",type=float)
+    p.add_argument("--artifact-time-label-s",type=Decimal,
+                   help="Positive native output label; default final frame. All frames share the final-frame loading reference.")
     p.add_argument("--imaging-output",type=Path,help="Native Eradiate source-separated image evidence")
     p.add_argument("--imaging-mode",choices=("visible","thermal"))
     p.add_argument("--imaging-wavelength-nm",type=int)
