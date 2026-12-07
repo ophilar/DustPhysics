@@ -1,7 +1,7 @@
 """Bounded acquisition and provenance of published scientific inputs."""
 import hashlib
 import io
-from pathlib import PurePosixPath
+from pathlib import PurePosixPath, Path
 from urllib.parse import urlsplit
 from urllib.request import Request, HTTPRedirectHandler, build_opener
 from time import monotonic
@@ -43,11 +43,28 @@ def fetch_source(url, *, allowed_hosts, max_download_bytes):
     return raw, resolved
 
 
-def inspect_archive(raw, *, max_uncompressed_bytes):
+def read_bounded_file(path, *, max_bytes):
+    """Read only ordinary local files and enforce the limit before parsing."""
+    if type(max_bytes) is not int or max_bytes <= 0:
+        raise ValueError("Require positive file budget")
+    path = Path(path)
+    if not path.is_file() or path.is_symlink():
+        raise ValueError("Expected ordinary input file")
+    with path.open("rb") as stream:
+        raw = stream.read(max_bytes + 1)
+    if len(raw) > max_bytes:
+        raise ValueError("Local file budget exceeded")
+    return raw
+
+
+def inspect_archive(raw, *, max_uncompressed_bytes, max_members=10000):
     if type(max_uncompressed_bytes) is not int or max_uncompressed_bytes <= 0:
         raise ValueError("Require positive archive budget")
     with ZipFile(io.BytesIO(raw)) as archive:
-        files = [entry for entry in archive.infolist() if not entry.is_dir()]
+        entries = archive.infolist()
+        if type(max_members) is not int or not 0 < len(entries) <= max_members:
+            raise ValueError("Archive member budget exceeded")
+        files = [entry for entry in entries if not entry.is_dir()]
         names = [entry.filename for entry in files]
         if not files or len(names) != len(set(names)):
             raise ValueError("Require nonempty archive with unique member names")
@@ -58,7 +75,16 @@ def inspect_archive(raw, *, max_uncompressed_bytes):
             name = PurePosixPath(entry.filename)
             if name.is_absolute() or ".." in name.parts or "\\" in entry.filename:
                 raise ValueError("Unsafe archive member path")
-            data = archive.read(entry)  # zip CRC checked by stdlib
-            members.append({"name": entry.filename, "bytes": len(data),
-                            "sha256": hashlib.sha256(data).hexdigest()})
+            digest = hashlib.sha256()
+            count = 0
+            with archive.open(entry) as stream:
+                while block := stream.read(65536):
+                    count += len(block)
+                    if count > entry.file_size:
+                        raise ValueError("Archive member exceeds declared size")
+                    digest.update(block)
+            if count != entry.file_size:
+                raise ValueError("Archive member size mismatch")
+            members.append({"name": entry.filename, "bytes": count,
+                            "sha256": digest.hexdigest()})
     return members

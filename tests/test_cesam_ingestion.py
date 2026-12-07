@@ -1,4 +1,7 @@
 import unittest
+import tempfile
+from pathlib import Path
+from scripts.source_acquisition import read_bounded_file
 from scripts.ingest_cesam_measurements import parse_edf,overlap,MASS_NAMES,ORIGIN
 
 
@@ -41,3 +44,11 @@ class CesamIngestionTests(unittest.TestCase):
         m=parse_edf(fixture("mass",[(2,1),(4,1)]),"mass")
         self.assertEqual(overlap(f,m)["overlap_s"],[2,3])
         self.assertFalse(overlap(f,m)["joint_calibration_permitted"])
+
+    def test_local_ingestion_file_bound(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory)/"measurement"
+            source.write_bytes(b"1234")
+            self.assertEqual(read_bounded_file(source, max_bytes=4), b"1234")
+            with self.assertRaisesRegex(ValueError, "budget"):
+                read_bounded_file(source, max_bytes=3)

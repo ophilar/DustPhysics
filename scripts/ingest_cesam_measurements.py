@@ -9,6 +9,7 @@ import json
 import re
 from math import isfinite
 from pathlib import Path
+from scripts.source_acquisition import read_bounded_file
 
 MASS_NAMES=("MCtot","MC(<2µm)","MC(2-5µm)","MC(>5µm)","Deff")
 ORIGIN="seconds since 2014-02-17 10:28:39 Local time"
@@ -96,7 +97,7 @@ def overlap(a,b):
 
 def ingest(root):
     root=Path(root)
-    manifest=json.loads((root/"manifest.json").read_text())
+    manifest=json.loads(read_bounded_file(root/"manifest.json", max_bytes=1024**2))
     if not manifest["passed"] or manifest["doi"].casefold()!="10.25326/fajb-0944":
         raise ValueError("Require verified Niger acquisition")
     results={}
@@ -104,7 +105,10 @@ def ingest(root):
         rows=[r for r in manifest["files"] if r["name"]==name]
         if len(rows)!=1 or not rows[0]["verified"]:
             raise ValueError("Missing verified measurement")
-        raw=(root/name).read_bytes()
+        expected=rows[0]["expected_bytes"]
+        if type(expected) is not int or not 0 < expected <= 2*1024**2:
+            raise ValueError("Invalid measurement byte budget")
+        raw=read_bounded_file(root/name, max_bytes=expected)
         if len(raw)!=rows[0]["expected_bytes"] or hashlib.sha256(raw).hexdigest()!=rows[0]["sha256"]:
             raise ValueError("Measurement bytes differ from acquisition evidence")
         results[kind]=parse_edf(raw,kind)

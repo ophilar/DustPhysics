@@ -7,6 +7,15 @@ load_openfoam() {
         echo 'Initialize the OpenFOAM submodule first.' >&2
         return 1
     }
+    local module expected
+    for module in vendor/OpenFOAM-dev vendor/ThirdParty-dev; do
+        expected=$(git rev-parse "HEAD:$module") || return 1
+        [[ "$(git -C "$module" rev-parse HEAD)" == "$expected" ]] &&
+            git -C "$module" diff --quiet HEAD -- || {
+                echo "Unreviewed upstream checkout: $module" >&2
+                return 1
+            }
+    done
     # The function has no positional arguments; do not pass script parameters
     # to the upstream startup's parameter evaluator.
     set +e
@@ -35,8 +44,8 @@ load_openfoam() {
 check_openfoam_binaries() {
     local name
     for name in blockMesh createZones foamRun foamToVTK; do
-        [[ -x "$FOAM_APPBIN/$name" ]] || {
-            echo "Required upstream binary missing: $FOAM_APPBIN/$name" >&2
+        [[ -x "$FOAM_APPBIN/$name" && "$(command -v "$name")" == "$FOAM_APPBIN/$name" ]] || {
+            echo "Required upstream binary missing or shadowed: $FOAM_APPBIN/$name" >&2
             return 1
         }
     done

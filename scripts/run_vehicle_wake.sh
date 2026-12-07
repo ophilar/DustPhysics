@@ -34,7 +34,7 @@ case "$backend" in
     *) echo "Unknown explicit backend: $backend" >&2; exit 2 ;;
 esac
 for binary in foamDictionary blockMesh decomposePar snappyHexMesh checkMesh foamRun reconstructPar foamListTimes foamToVTK; do
-    [[ -x "$FOAM_APPBIN/$binary" ]] || { echo "Missing native binary: $binary" >&2; exit 1; }
+    [[ -x "$FOAM_APPBIN/$binary" && "$(command -v "$binary")" == "$FOAM_APPBIN/$binary" ]] || { echo "Missing or shadowed native binary: $binary" >&2; exit 1; }
 done
 mkdir "$destination"
 case_dir=$(realpath "$destination")

@@ -29,6 +29,8 @@ class LwirDataTests(unittest.TestCase):
             inspect_archive(bundle([("../data.txt", b"x")]), max_uncompressed_bytes=100)
         with self.assertRaisesRegex(ValueError, "budget"):
             inspect_archive(bundle([("data.txt", b"xy")]), max_uncompressed_bytes=1)
+        with self.assertRaisesRegex(ValueError, "member budget"):
+            inspect_archive(bundle([("a", b"x"), ("b", b"y")]), max_uncompressed_bytes=100, max_members=1)
 
 
 class LongwaveTableTests(unittest.TestCase):

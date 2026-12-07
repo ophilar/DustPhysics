@@ -10,7 +10,8 @@ from scripts.source_acquisition import fetch_source
 
 class CesamSourceTests(unittest.TestCase):
     def test_reject_non_https_or_unapproved_host(self):
-        for url in ("http://example.org/a", "https://other.org/a"):
+        for url in ("http://example.org/a", "https://other.org/a",
+                    "https://user@example.org/a", "https://example.org:8443/a"):
             with self.assertRaisesRegex(ValueError, "endpoint"):
                 fetch_source(url, allowed_hosts={"example.org"}, max_download_bytes=10)
 
