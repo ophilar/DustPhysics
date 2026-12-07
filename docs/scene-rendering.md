@@ -36,3 +36,7 @@ integrate_stokes with an explicit response. Native tests use synthetic
 sphere/radial fields; these are integration witnesses, not world calibration.
 Scope: radial atmosphere, Lambertian sphere, collimated stellar illumination,
 independent scatterers; no terrain, thermal emission or cloud geometry yet.
+
+## Physical color image
+
+Use `python -m dustphysics.photometric --run <render-run> --output <new-display-dir> --white-luminance-cd-m2 <explicit-reference> --max-gap-nm <explicit-gap>` in the same existing Eradiate environment. Render the full native CIE 360–830 nm support with adequately resolved wavelength nodes. Native CIE matching functions and XYZ conversion are reused; exact piecewise-linear quadrature integrates Stokes I and produces photometric XYZ (cd/m²), signed linear RGB EXR relative to reference white, and an sRGB PNG preview. Only the preview is clipped. No automatic white balance, artistic color grading, or inferred spectral samples. The gap budget is not a spectral convergence certificate; repeat at finer wavelength spacing and higher spp for qualification.
