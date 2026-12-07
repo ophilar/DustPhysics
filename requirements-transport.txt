@@ -1,2 +1,2 @@
 -r requirements.txt
-mitsuba
+mitsuba==3.9.1
