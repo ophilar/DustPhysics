@@ -132,6 +132,9 @@ def average(optics, spectrum, executable, output, *, weighting, temperature_k=No
     output = Path(output).resolve()
     output.mkdir(parents=True, exist_ok=False)
     shutil.copyfile(spectrum, output / "spectrum.sf")
+    companion = Path(str(spectrum) + "_k")
+    if companion.is_file():
+        shutil.copyfile(companion, output / "spectrum.sf_k")
     if solar_spectrum is not None:
         shutil.copyfile(solar_spectrum, output / "solar.dat")
     density = write_mon(output / "aerosol.mon", report, rows)
@@ -143,8 +146,12 @@ def average(optics, spectrum, executable, output, *, weighting, temperature_k=No
     with (output / "native.log").open("w") as log:
         subprocess.run([str(binary)], input=command_input, text=True, cwd=output,
                        stdout=log, stderr=subprocess.STDOUT, check=True, timeout=timeout_seconds)
+    if not (output / "averaged.dat").is_file() or not (output / "averaged.dat").stat().st_size:
+        diagnostic = (output / "native.log").read_text(errors="replace")[-4000:]
+        raise RuntimeError(f"SOCRATES produced no band data; native diagnostic:\n{diagnostic}")
     result = {"schema": BAND_SCHEMA, "optics_sha256": fingerprint(optics),
               "spectrum_sha256": fingerprint(output / "spectrum.sf"),
+              "spectrum_k_sha256": fingerprint(output / "spectrum.sf_k") if companion.is_file() else None,
               "executable_sha256": fingerprint(binary), "weighting": weighting,
               "agni_mon_sha256": fingerprint(output / "dust.mon"),
               "agni_reference_density_kg_m3": AGNI_DUST_REFERENCE_DENSITY,
