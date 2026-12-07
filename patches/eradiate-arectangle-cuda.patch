@@ -1,0 +1,40 @@
+diff --git a/src/eradiate_plugins/shapes/arectangle.cpp b/src/eradiate_plugins/shapes/arectangle.cpp
+--- a/src/eradiate_plugins/shapes/arectangle.cpp
++++ b/src/eradiate_plugins/shapes/arectangle.cpp
+@@ -10,7 +10,4 @@
+ #include <mitsuba/render/shape.h>
+ 
+-#if defined(MI_ENABLE_CUDA)
+-    #include "optix/arectangle.cuh"
+-#endif
+ 
+ NAMESPACE_BEGIN(mitsuba)
+@@ -97,5 +94,7 @@
+     using typename Base::ScalarIndex;
+ 
+-    AnalyticalRectangle(const Properties &props) : Base(props) {
++    AnalyticalRectangle(const Properties &props) : Base(props) {
++        if constexpr (dr::is_cuda_v<Float>)
++            Throw("Analytical rectangle has no native OptiX program in this revision; use a supported explicit shape.");
+         if (props.get<bool>("flip_normals", false))
+             m_to_world =
+@@ -564,19 +563,4 @@
+     }
+ 
+-#if defined(MI_ENABLE_CUDA)
+-    using Base::m_optix_data_ptr;
+-
+-    void optix_prepare_geometry() override {
+-        if constexpr (dr::is_cuda_v<Float>) {
+-            if (!m_optix_data_ptr)
+-                m_optix_data_ptr = jit_malloc(AllocType::Device, sizeof(OptixRectangleData));
+-
+-            OptixRectangleData data = { bbox(), m_to_world.scalar().inverse() };
+-
+-            jit_memcpy(JitBackend::CUDA, m_optix_data_ptr, &data,
+-                       sizeof(OptixRectangleData));
+-        }
+-    }
+-#endif
+ 
+     std::string to_string() const override {

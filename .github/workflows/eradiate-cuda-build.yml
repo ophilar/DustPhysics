@@ -6,6 +6,7 @@ on:
     paths:
       - 'scripts/build_eradiate_cuda.sh'
       - 'locks/eradiate-source.txt'
+      - 'patches/eradiate-arectangle-cuda.patch'
       - 'locks/eradiate-build.txt'
       - '.github/workflows/eradiate-cuda-build.yml'
 permissions:

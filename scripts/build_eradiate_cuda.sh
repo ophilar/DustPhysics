@@ -30,6 +30,12 @@ export PATH="$tmp/build-env/bin:$PATH"
 python -m pip install --require-hashes --only-binary=:all: -r "$root/locks/eradiate-build.txt"
 python -m pip check
 mkdir "$out"
+# Reviewed compatibility patch: preserve CPU analytical rectangle, reject its unsupported CUDA use.
+patch="$root/patches/eradiate-arectangle-cuda.patch"
+git -C "$src" apply --check "$patch"
+git -C "$src" apply "$patch"
+sha256sum "$patch" > "$out/source-patch-sha256.txt"
+git -C "$src" diff --check
 printf '%s\n' "$revision" > "$out/source-commit.txt"
 printf '%s\n' "$status" > "$out/submodules.txt"
 sha256sum "$root/locks/eradiate-build.txt" > "$out/build-lock-sha256.txt"
