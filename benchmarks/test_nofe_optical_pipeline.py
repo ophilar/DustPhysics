@@ -36,3 +36,32 @@ def test_transformed_audit_provenance_and_physical_units():
     predictions['input_sha256']=hashlib.sha256(changed).hexdigest()
     with pytest.raises(ValueError,match='does not derive'):
         audit_artifacts(raw,predictions,changed)
+
+
+def test_native_report_export_and_split_gates(tmp_path):
+    from benchmarks.nofe_optical_fields import build_dataset, sample_snapshot
+    wave=5e-7
+    base={"grid":{"origin_m":[0,0,0],"spacing_m":[1,1,1],"shape":[2,2,1]},
+          "material":[{"wavelength_m":wave,"n":1.5,"k":0.01}],
+          "native_volume_queries_verified":True,"openfoam_revision":"c"*40,
+          "cells":[{"index":[1,1,0],"coefficients":[{"wavelength_m":wave,
+                   "extinction_m_inv":4.0,"absorption_m_inv":3.0,"scattering_m_inv":1.0}]}]}
+    train=tmp_path/"train.json"
+    test=tmp_path/"test.json"
+    train.write_text(json.dumps({**base,"cloud_sha256":"a"*64}))
+    test.write_text(json.dumps({**base,"cloud_sha256":"b"*64}))
+    data=build_dataset([train],[test],4,42)
+    assert data==build_dataset([train],[test],4,42)
+    for field in (data["train"][0],data["test"][0]):
+        assert sorted(field["sampled_cell_indices"])==[0,1,2,3]
+        assert sum(row[0] for row in field["y"])==4.0
+        assert sum(row[1] for row in field["y"])==0.25
+        assert field["y"][field["sampled_cell_indices"].index(3)]==[4.0,0.25]
+    with pytest.raises(ValueError,match="Duplicate native snapshot"):
+        build_dataset([train],[train],4,42)
+    with pytest.raises(ValueError,match="sample budget"):
+        sample_snapshot(base,4,np.random.default_rng(42),remaining_values=23)
+    test.write_text(json.dumps({**base,"cloud_sha256":"b"*64,"mass_history_sha256":"a"*64}))
+    with pytest.raises(ValueError,match="replay leakage"):
+        build_dataset([train],[test],4,42)
+    assert transform_dataset(data)["test"][0]["y"]

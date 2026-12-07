@@ -48,3 +48,13 @@ class SpatialTests(unittest.TestCase):
         from dustphysics.transport import make_volume
         with self.assertRaisesRegex(ValueError, "budget"):
             make_volume(self.grid, 550e-9, {}, max_volume_bytes=1)
+
+    def test_phase_rejects_excessive_volume_before_reading_parcels(self):
+        from dustphysics.spatial_phase import spatial_phase_medium
+        huge = UniformGrid((0,0,0),(1,1,1),(1024,1024,1024))
+        def parcels():
+            raise AssertionError("Parcels consumed before volume budget validation")
+            yield
+        with self.assertRaisesRegex(ValueError,"volume budget"):
+            spatial_phase_medium(parcels(),huge,self.spectrum[0],initial_intervals=4,
+                                 max_intervals=8,tolerance=.1,max_components=2,max_weight_bytes=1)

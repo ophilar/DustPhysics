@@ -15,16 +15,23 @@ import numpy as np
 
 from dustphysics.transport import load_spatial_report
 from dustphysics.coupling import UniformGrid
+from scripts.source_acquisition import read_bounded_file
+
+# Bound serialized inputs and retained Python sample values independently.
+MAX_REPORT_BYTES = 128 * 1024**2
+MAX_DATASET_VALUES = 2_000_000
 
 
-def sample_snapshot(report, points, rng):
+def sample_snapshot(report, points, rng, *, remaining_values=MAX_DATASET_VALUES):
     wavelengths = sorted({row["wavelength_m"] for row in report["material"]})
     if not wavelengths:
         raise ValueError("No material spectrum")
     grid = UniformGrid(**report["grid"])
     n = prod(grid.shape)
-    if not 4 <= points <= n:
+    if type(points) is not int or not 4 <= points <= n:
         raise ValueError("Requested sample exceeds grid or contains fewer than four cells")
+    if points*(4+2*len(wavelengths)) > remaining_values:
+        raise ValueError("NOFE retained sample budget exceeded")
     indices = rng.choice(n, points, replace=False)
     zyx = np.column_stack(np.unravel_index(indices, tuple(reversed(grid.shape))))
     xyz = np.array(grid.origin_m) + (zyx[:, ::-1] + .5) * np.array(grid.spacing_m)
@@ -42,8 +49,9 @@ def sample_snapshot(report, points, rng):
                          "total_grid_cells": n, "sampled_cell_indices": indices.tolist()}
 
 
-def load_report(path, points, rng):
-    raw = path.read_bytes()
+def load_report(path, points, rng, *, remaining_values=MAX_DATASET_VALUES):
+    raw = read_bounded_file(path, max_bytes=MAX_REPORT_BYTES)
+    source_hash = hashlib.sha256(raw).hexdigest()
     report = json.loads(raw)
     if report.get("native_volume_queries_verified") is not True:
         raise ValueError("Require a verified native optical report")
@@ -57,6 +65,9 @@ def load_report(path, points, rng):
     run_identity = report.get("mass_history_sha256", report.get("cloud_sha256"))
     if not isinstance(run_identity, str) or len(run_identity) != 64:
         raise ValueError("Missing immutable native run identity")
+    required = len(snapshots)*points*(4+2*len({row['wavelength_m'] for row in report['material']}))
+    if required > remaining_values:
+        raise ValueError("NOFE retained sample budget exceeded")
     rows = []
     for snapshot in snapshots:
         cloud = snapshot.get("cloud_sha256")
@@ -65,15 +76,22 @@ def load_report(path, points, rng):
         waves, field = sample_snapshot({**report, "cells": snapshot["cells"]}, points, rng)
         field.update({"cloud_sha256": cloud, "run_identity": run_identity,
                       "openfoam_revision": revision, "time_s": snapshot.get("time_s"),
-                      "source_sha256": hashlib.sha256(raw).hexdigest()})
+                      "source_sha256": source_hash})
         rows.append((waves, field))
     return rows
 
 
 def build_dataset(train, test, points, seed):
     rng = np.random.default_rng(seed)
-    splits = [[row for path in group for row in load_report(path, points, rng)]
-              for group in (train, test)]
+    remaining = MAX_DATASET_VALUES
+    splits = []
+    for group in (train, test):
+        split = []
+        for path in group:
+            loaded = load_report(path, points, rng, remaining_values=remaining)
+            remaining -= sum(points*(4+2*len(waves)) for waves, _ in loaded)
+            split.extend(loaded)
+        splits.append(split)
     rows = splits[0] + splits[1]
     if not all(splits):
         raise ValueError("Require independent training and test runs")
