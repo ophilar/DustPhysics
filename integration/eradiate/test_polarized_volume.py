@@ -18,7 +18,9 @@ from dustphysics.transport import make_volume, mitsuba_volumes
 class PolarizedVolumeAdmission(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        mi.set_variant("scalar_mono_polarized")
+        from os import environ
+        from dustphysics.imaging import select_polarized_variant, CPU_VARIANT
+        select_polarized_variant(environ.get("DUSTPHYSICS_TEST_VARIANT",CPU_VARIANT))
 
     def test_native_heterogeneous_single_scatter(self):
         wavelength = 550e-9

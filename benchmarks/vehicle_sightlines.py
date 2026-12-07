@@ -132,7 +132,7 @@ def run(args):
                               {"inventory":final,"material_provenance":provenance,
                                "mass_audit_sha256":report["mass_audit_sha256"]},rays,
                               mode=args.imaging_mode,wavelength_nm=args.imaging_wavelength_nm,
-                              profile=args.imaging_profile,reference_rays=reference_rays)
+                              profile=args.imaging_profile,reference_rays=reference_rays,variant=args.imaging_variant)
 
 
 if __name__=="__main__":
@@ -147,6 +147,8 @@ if __name__=="__main__":
     p.add_argument("--imaging-mode",choices=("visible","thermal"))
     p.add_argument("--imaging-wavelength-nm",type=int)
     p.add_argument("--imaging-profile")
+    from dustphysics.imaging import CPU_VARIANT, CUDA_VARIANT
+    p.add_argument("--imaging-variant",choices=(CPU_VARIANT,CUDA_VARIANT),default=CPU_VARIANT)
     args=p.parse_args()
     if args.imaging_output is not None and (args.imaging_mode is None or args.imaging_wavelength_nm is None or args.imaging_profile is None):
         p.error("Specify imaging mode, profile and one published wavelength for imaging output")

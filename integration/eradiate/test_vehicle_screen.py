@@ -11,7 +11,9 @@ from dustphysics.spatial_phase import spatial_phase_medium
 class VehicleScreenTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        mi.set_variant("scalar_mono_polarized")
+        from os import environ
+        from dustphysics.imaging import select_polarized_variant, CPU_VARIANT
+        select_polarized_variant(environ.get("DUSTPHYSICS_TEST_VARIANT",CPU_VARIANT))
 
     def test_one_reference_loading_and_phase_invariance(self):
         rays=[{"name":"50m","spectrum":[{"wavelength_m":520e-9,"optical_depth":.02}]}]

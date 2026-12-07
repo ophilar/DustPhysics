@@ -9,6 +9,22 @@ import numpy as np
 
 from .transport import mitsuba_volumes
 
+CPU_VARIANT = "scalar_mono_polarized"
+CUDA_VARIANT = "cuda_mono_polarized"
+
+
+def select_polarized_variant(variant=CPU_VARIANT):
+    """Select the exact requested native kernel variant; never fall back."""
+    import mitsuba as mi
+    if variant not in (CPU_VARIANT, CUDA_VARIANT):
+        raise ValueError("Unsupported native polarized renderer variant")
+    if variant not in mi.variants():
+        raise RuntimeError(f"Requested native variant {variant} is not built")
+    mi.set_variant(variant)
+    if mi.variant()!=variant:
+        raise RuntimeError("Native variant selection disagrees with request")
+    return variant
+
 
 def polarized_scene(model, *, sensor, objects, max_depth, hide_emitters=False,
                     tracking=None):
@@ -21,8 +37,8 @@ def polarized_scene(model, *, sensor, objects, max_depth, hide_emitters=False,
     For a camera inside the dust domain, attach the same medium by reference.
     """
     import mitsuba as mi
-    if mi.variant() != "scalar_mono_polarized":
-        raise RuntimeError("Select the Eradiate scalar_mono_polarized variant")
+    if mi.variant() not in (CPU_VARIANT, CUDA_VARIANT):
+        raise RuntimeError("Select an explicit Eradiate polarized variant")
     grid = model.volume.grid
     extent = [n*h for n,h in zip(grid.shape,grid.spacing_m)]
     center = [a+e/2 for a,e in zip(grid.origin_m,extent)]

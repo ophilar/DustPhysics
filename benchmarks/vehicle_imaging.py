@@ -14,7 +14,7 @@ from importlib.metadata import version
 from math import radians, fsum, pi, isfinite
 import numpy as np
 
-from dustphysics.imaging import polarized_scene, render_stokes
+from dustphysics.imaging import polarized_scene, render_stokes, select_polarized_variant, CPU_VARIANT
 from dustphysics.instrument import ideal_dual_channel_detectability, linear_rejection
 from dustphysics.spatial_phase import spatial_phase_medium
 
@@ -133,9 +133,9 @@ def acquisition_profile(config, mode, profile):
     return resolved,controls
 
 
-def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays, *, mode, wavelength_nm, profile, reference_rays):
+def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays, *, mode, wavelength_nm, profile, reference_rays, variant=CPU_VARIANT):
     import mitsuba as mi
-    mi.set_variant("scalar_mono_polarized")
+    select_polarized_variant(variant)
     settings=config["imaging"]
     band=settings[mode]
     controls=settings["profiles"][profile]
@@ -215,7 +215,9 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
             "radiation_component":("total_thermal_observed" if thermal else "external_scattering") if cloud else "target_study",
             "reference_loading_rays":reference_rays,
             "radiance_units":"W m^-3 sr^-1" if thermal or (diffuse and mode=="thermal") else "normalized monochromatic radiance","snapshot":snapshot,
-            "grid":asdict(grid),"configuration":config,"packages":{
+            "grid":asdict(grid),"configuration":config,"native_variant":mi.variant(),
+            "backend_admission":"reference" if variant==CPU_VARIANT else "experimental CUDA; compare with CPU before acceptance",
+            "packages":{
             name:version(name) for name in ("eradiate-mitsuba","miepython","numpy")},
             "objective":"cloud" if cloud else "target","complete":False,"views":[]}
     arrays={}

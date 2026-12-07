@@ -12,7 +12,9 @@ from dustphysics.instrument import transmitted_intensity
 class ImagingTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        mi.set_variant("scalar_mono_polarized")
+        from os import environ
+        from dustphysics.imaging import select_polarized_variant, CPU_VARIANT
+        select_polarized_variant(environ.get("DUSTPHYSICS_TEST_VARIANT",CPU_VARIANT))
 
     def test_multiple_scattering_and_target_acquisition(self):
         sample = MaterialSample(550e-9,1.5,.01)

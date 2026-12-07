@@ -13,7 +13,9 @@ from dustphysics.transport import make_volume
 class IsothermalVolumeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        mi.set_variant("scalar_mono_polarized")
+        from os import environ
+        from dustphysics.imaging import select_polarized_variant, CPU_VARIANT
+        select_polarized_variant(environ.get("DUSTPHYSICS_TEST_VARIANT",CPU_VARIANT))
 
     def test_heterogeneous_absorption_and_conservative_scattering(self):
         wavelength=10e-6

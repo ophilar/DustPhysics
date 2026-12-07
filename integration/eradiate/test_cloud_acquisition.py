@@ -7,7 +7,9 @@ from dustphysics.thermal import isothermal_cloud_acquisition
 class CloudAcquisitionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        mi.set_variant("scalar_mono_polarized")
+        from os import environ
+        from dustphysics.imaging import select_polarized_variant, CPU_VARIANT
+        select_polarized_variant(environ.get("DUSTPHYSICS_TEST_VARIANT",CPU_VARIANT))
 
     def test_selective_attenuation_and_equilibrium(self):
         s=np.array([[[10.,6.,0.,0.]]])
