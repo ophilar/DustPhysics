@@ -36,3 +36,24 @@ class SocratesTests(unittest.TestCase):
                              weighting="uniform", timeout_seconds=120)
             self.assertEqual(len(result["bands"]), 6)
             self.assertTrue(all(row["absorption_m2_kg"] > 0 and row["scattering_m2_kg"] > 0 for row in result["bands"]))
+
+            # The native output, not a fixture, crosses the project boundary.
+            # Only the consumer's stdlib interface is loaded; no environment merger.
+            if os.environ.get("IRRIMPHYSICS_SOURCE"):
+                import json
+                import sys
+                sys.path.insert(0, os.environ["IRRIMPHYSICS_SOURCE"])
+                try:
+                    from irrimphysics.engines.aerosol import evaluate_column
+                    column = path / "column.json"
+                    column.write_text(json.dumps([
+                        {"air_column_kg_m2": 100., "aerosol_mass_mixing_ratio_kg_kg": .001},
+                        {"air_column_kg_m2": 100., "aerosol_mass_mixing_ratio_kg_kg": 0.}]))
+                    report = evaluate_column(path / "native/bands.json", spectrum, column, path / "column-result.json")
+                    for native, planetary, clear in zip(result["bands"], report["layers"][0]["bands"],
+                                                        report["layers"][1]["bands"], strict=True):
+                        self.assertAlmostEqual(planetary["tau_absorption"], .1*native["absorption_m2_kg"])
+                        self.assertAlmostEqual(planetary["tau_scattering"], .1*native["scattering_m2_kg"])
+                        self.assertEqual(clear["tau_extinction"], 0.)
+                finally:
+                    sys.path.remove(os.environ["IRRIMPHYSICS_SOURCE"])

@@ -40,7 +40,16 @@ jobs:
           ./build_code
           make -C bin -j2
           test -x bin/scatter_average_90
-      - name: Exercise real native band averaging
+      - name: Fetch reviewed IrrimPhysics consumer
+        run: |
+          mkdir -p "$RUNNER_TEMP/irrimphysics"
+          git -C "$RUNNER_TEMP/irrimphysics" init
+          git -C "$RUNNER_TEMP/irrimphysics" remote add origin https://github.com/ophilar/IrrimPhysics.git
+          git -C "$RUNNER_TEMP/irrimphysics" fetch --depth 1 origin a1071919bf8de3d2bdd5ab86c378b50644848b71
+          git -C "$RUNNER_TEMP/irrimphysics" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/irrimphysics" rev-parse HEAD)" = a1071919bf8de3d2bdd5ab86c378b50644848b71
+      - name: Exercise real native band averaging and cross-project consumption
         run: |
           export SOCRATES_ROOT="$RUNNER_TEMP/socrates"
+          export IRRIMPHYSICS_SOURCE="$RUNNER_TEMP/irrimphysics/src"
           python -m unittest discover -s tests -p test_socrates.py -v
