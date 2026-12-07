@@ -109,6 +109,12 @@ def acquisition_profile(config, mode, profile):
     resolved=deepcopy(config)
     settings=resolved["imaging"]
     controls=settings["profiles"][profile]
+    if "refines" in controls:
+        parent=settings["profiles"][controls["refines"]]
+        if "refines" in parent:
+            raise ValueError("Require one-level refinement of a canonical acquisition profile")
+        controls={**parent,**{key:value for key,value in controls.items() if key!="refines"}}
+        settings["profiles"][profile]=controls
     if mode not in controls["modes"]:
         raise ValueError("Profile is not configured for this spectral band")
     if "wavelength_nm" in controls and controls["wavelength_nm"] not in settings[mode]["wavelengths_nm"]:

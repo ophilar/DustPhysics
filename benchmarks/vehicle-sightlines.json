@@ -174,6 +174,11 @@
       ]
     },
     "profiles": {
+      "cloud_diffuse_holdout": {"refines":"cloud_diffuse_dense","seeds":[101,102,103,104],"loading_selection":[10]},
+      "cloud_diffuse_grid": {"refines":"cloud_diffuse_dense","seeds":[101,102,103,104],"loading_selection":[10],"grid_refinement":2},
+      "cloud_diffuse_film": {"refines":"cloud_diffuse_dense","seeds":[101,102,103,104],"loading_selection":[10],"film_refinement":2},
+      "cloud_diffuse_phase": {"refines":"cloud_diffuse_dense","seeds":[101,102,103,104],"loading_selection":[10],"phase_tolerance":0.0005},
+      "cloud_diffuse_spp": {"refines":"cloud_diffuse_dense","seeds":[101,102,103,104],"loading_selection":[10],"spp":16384},
       "screen": {
         "modes": [
           "visible",
