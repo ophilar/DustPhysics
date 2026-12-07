@@ -15,9 +15,10 @@ def verify_wheel(wheel, expected_sha256):
     if sha256_file(wheel)!=expected_sha256:
         raise ValueError("Reviewed wheel hash mismatch")
     dist=distribution("eradiate-mitsuba")
-    import mitsuba as mi
+    from importlib.util import find_spec
     package=Path(dist.locate_file("mitsuba")).resolve()
-    if Path(mi.__file__).resolve().parent!=package:
+    spec=find_spec("mitsuba")
+    if spec is None or spec.origin is None or Path(spec.origin).resolve().parent!=package:
         raise ValueError("Imported Mitsuba differs from installed distribution")
     checked={}
     with ZipFile(wheel) as archive:

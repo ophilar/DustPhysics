@@ -35,6 +35,7 @@ def check():
         "dda": "requirements-dda.txt",
         "transport": "requirements-transport.txt",
         "eradiate": "requirements-eradiate.txt",
+        "eradiate-build": "requirements-eradiate-build.txt",
         "carla": "requirements-carla.txt",
         "catalog": "requirements-catalog.txt",
         "audit-3.14": "requirements-audit.txt",

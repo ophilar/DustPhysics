@@ -1,0 +1,7 @@
+nanobind==2.14.0
+drjit==1.5.0
+scikit_build_core==1.1.2
+typing_extensions==4.16.0
+setuptools-scm==10.3.4
+cmake==4.5.1
+ninja==1.13.2
