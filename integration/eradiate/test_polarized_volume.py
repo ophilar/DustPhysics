@@ -22,6 +22,22 @@ class PolarizedVolumeAdmission(unittest.TestCase):
         from dustphysics.imaging import select_polarized_variant, CPU_VARIANT
         select_polarized_variant(environ.get("DUSTPHYSICS_TEST_VARIANT",CPU_VARIANT))
 
+    def test_explicit_native_variant_admission(self):
+        from os import environ
+        from dustphysics.imaging import select_polarized_variant, CPU_VARIANT, CUDA_VARIANT
+        selected = environ.get("DUSTPHYSICS_TEST_VARIANT",CPU_VARIANT)
+        self.assertEqual(mi.variant(),selected)
+        if selected==CUDA_VARIANT:
+            import drjit as dr
+            self.assertTrue(dr.has_backend(dr.JitBackend.CUDA))
+            self.assertTrue(mi.is_cuda)
+        elif CUDA_VARIANT not in mi.variants():
+            with self.assertRaisesRegex(RuntimeError,"not built"):
+                select_polarized_variant(CUDA_VARIANT)
+        with self.assertRaises(ValueError):
+            select_polarized_variant("scalar_rgb")
+        self.assertEqual(mi.variant(),selected)
+
     def test_native_heterogeneous_single_scatter(self):
         wavelength = 550e-9
         grid = UniformGrid((0,0,0),(.5,.5,.5),(2,2,2))
@@ -124,4 +140,4 @@ class PolarizedVolumeAdmission(unittest.TestCase):
                 actual,pdf = phase.eval_pdf(mi.PhaseFunctionContext(None),it,wo)
                 np.testing.assert_allclose(actual.numpy().squeeze(),
                                            expected.numpy().squeeze(),rtol=.003,atol=.0002)
-                self.assertAlmostEqual(float(pdf),float(matrix[0,0]),delta=.0002)
+                self.assertAlmostEqual(float(np.asarray(pdf).item()),float(matrix[0,0]),delta=.0002)
