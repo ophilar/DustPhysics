@@ -1,0 +1,4 @@
+# Linux x86_64 / CPython 3.14; audited run 47794821188, artifact 16047303316.
+-r base.txt
+drjit==1.5.0 --hash=sha256:0baf0ff1e69ee86b4c6738ff5d5788946e2bef409466756dc57c0ab07ddeaee6
+mitsuba==3.9.1 --hash=sha256:10bb1c2342404fd39dba025849f238720cee2dbbd8c779a2fb71bf566d501d58
