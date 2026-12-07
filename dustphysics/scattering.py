@@ -37,10 +37,10 @@ class Efficiencies:
         if min(self.extinction, self.absorption, self.scattering) < 0:
             raise ValueError("Negative passive solver efficiency")
 
-def mie_properties(case):
-    """Efficiencies and mean scattering-angle cosine from the same upstream call."""
+def mie_observables(case):
+    """Efficiencies, mean scattering-angle cosine and optical backscatter efficiency."""
     import miepython
-    qext, qsca, _, g = miepython.efficiencies_mx(complex(case.n, -case.k),
+    qext, qsca, qback, g = miepython.efficiencies_mx(complex(case.n, -case.k),
                                                2*pi*case.radius_m/case.wavelength_m)
     qext,qsca=float(qext),float(qsca)
     if not all(isfinite(v) and v>=0 for v in (qext,qsca)):
@@ -52,7 +52,11 @@ def mie_properties(case):
         if qsca-qext>8*ulp(max(qext,qsca)):
             raise ArithmeticError("Native Mie extinction smaller than scattering beyond roundoff")
         qext=qsca
-    return Efficiencies(qext,qext-qsca,qsca),float(g)
+    return Efficiencies(qext,qext-qsca,qsca),float(g),float(qback)
+
+def mie_properties(case):
+    eff, g, _ = mie_observables(case)
+    return eff, g
 
 def mie_cross_sections(case):
     """Extinction, absorption, scattering (m²), and asymmetry from one Mie call."""

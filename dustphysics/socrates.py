@@ -15,6 +15,9 @@ import subprocess
 from .aerosol import SCHEMA, SpectralOptics
 
 REFERENCE_VOLUME_FRACTION = 1e-9
+# SOCRATES make_block_11 divides type-2 coefficients by volume fraction * 1000.
+# This is a conventional normalization, not the physical material density.
+AGNI_DUST_REFERENCE_DENSITY = 1000.0
 BAND_SCHEMA = "dustphysics.socrates-bands.v1"
 
 
@@ -51,14 +54,14 @@ def read_optics(path):
     return report, rows
 
 
-def write_mon(path, report, rows):
+def write_mon(path, report, rows, *, reference_density=None):
     rho = float(report["material"]["density_kg_m3"])
     volume = float(report["mean_particle_volume_m3"])
     radius = float(report["effective_radius_m"])
     if not all(isfinite(x) and x > 0 for x in (rho, volume, radius)):
         raise ValueError("Invalid particle normalization")
     fraction = REFERENCE_VOLUME_FRACTION
-    density = fraction * rho
+    density = fraction * (rho if reference_density is None else reference_density)
     number = fraction / volume
     if not all(isfinite(x) and x > 0 for x in (density, number)):
         raise ValueError("Invalid reference number/mass density")
@@ -132,6 +135,7 @@ def average(optics, spectrum, executable, output, *, weighting, temperature_k=No
     if solar_spectrum is not None:
         shutil.copyfile(solar_spectrum, output / "solar.dat")
     density = write_mon(output / "aerosol.mon", report, rows)
+    write_mon(output / "dust.mon", report, rows, reference_density=AGNI_DUST_REFERENCE_DENSITY)
     # Native interactive protocol, thin weighting, no filter, one phase moment,
     # no fitting. Avoid upstream shell wrapper's predictable /tmp files.
     command_input = "\n".join(["spectrum.sf", "aerosol.mon", weight, *extra,
@@ -142,6 +146,9 @@ def average(optics, spectrum, executable, output, *, weighting, temperature_k=No
     result = {"schema": BAND_SCHEMA, "optics_sha256": fingerprint(optics),
               "spectrum_sha256": fingerprint(output / "spectrum.sf"),
               "executable_sha256": fingerprint(binary), "weighting": weighting,
+              "agni_mon_sha256": fingerprint(output / "dust.mon"),
+              "agni_reference_density_kg_m3": AGNI_DUST_REFERENCE_DENSITY,
+              "wavelength_coverage_m": [rows[0].wavelength_m, rows[-1].wavelength_m],
               "temperature_k": temperature_k,
               "solar_sha256": fingerprint(output / "solar.dat") if solar_spectrum else None,
               "bands": read_averages(output / "averaged.dat", bands, density)}
