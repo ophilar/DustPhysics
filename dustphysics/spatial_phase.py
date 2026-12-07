@@ -68,34 +68,52 @@ def _prepare(parcels, grid, sample, initial_intervals, max_intervals,
                     weights[d][cell] = weight
     return coefficients, properties, weights
 
-def _weight_budget(grid, count, max_components, max_weight_bytes):
-    required = max(0,count-1)*prod(grid.shape)*4
-    if count>max_components:
-        raise ValueError("Phase component budget exceeded")
-    if required>max_weight_bytes:
-        raise ValueError("Dense phase weight budget exceeded")
-    return required
+def blend_phases(grid, leaves, *, max_components, max_weight_bytes):
+    """Exact conditional mixtures using occupied-support native weight grids.
 
-def _blend(grid, leaves):
-    """Balanced tree of upstream blendphase plugins with native weight volumes."""
+    Outside a node's scattering support its weight is immaterial: the
+    ancestor selects that node with probability zero. Empty root cells have
+    zero scattering. Crop each node to its occupied bounding box without
+    changing the physical cell size or nearest reconstruction. Count actual
+    float32 grid bytes, and reject before each allocation would exceed budget.
+    """
     import numpy as np
-    shape = tuple(reversed(grid.shape))+(1,)
+    from .coupling import UniformGrid
+    if len(leaves)>max_components:
+        raise ValueError("Phase component budget exceeded")
+    used = 0
+
     def build(items):
+        nonlocal used
         if len(items)==1:
             return items[0]
         mid = len(items)//2
         left,lw = build(items[:mid])
         right,rw = build(items[mid:])
-        field = np.zeros(shape,dtype=np.float32)
-        merged = {}
-        for cell in lw.keys() | rw.keys():
-            r = rw.get(cell,0.0)
-            total = fsum((lw.get(cell,0.0),r))
-            merged[cell] = total
-            field[tuple(reversed(cell))+(0,)] = r/total
+        merged = {cell:fsum((lw.get(cell,0.0),rw.get(cell,0.0)))
+                  for cell in lw.keys() | rw.keys()}
+        if merged:
+            lower = tuple(min(cell[i] for cell in merged) for i in range(3))
+            upper = tuple(max(cell[i] for cell in merged) for i in range(3))
+            shape = tuple(b-a+1 for a,b in zip(lower,upper))
+        else:
+            lower,shape = (0,0,0),(1,1,1)
+        required = prod(shape)*np.dtype(np.float32).itemsize
+        if used+required>max_weight_bytes:
+            raise ValueError("Dense phase weight budget exceeded")
+        used += required
+        subgrid = UniformGrid(tuple(a+i*h for a,i,h in zip(grid.origin_m,lower,grid.spacing_m)),
+                              grid.spacing_m,shape)
+        field = np.zeros(tuple(reversed(shape))+(1,),dtype=np.float32)
+        for cell,total in merged.items():
+            if total>0:
+                local = tuple(i-a for i,a in zip(cell,lower))
+                field[tuple(reversed(local))+(0,)] = rw.get(cell,0.0)/total
         return {"type":"blendphase","phase_0":left,"phase_1":right,
-                "weight":native_grid_volume(grid,field)},merged
-    return build(leaves)[0] if leaves else {"type":"isotropic"}
+                "weight":native_grid_volume(subgrid,field)},merged
+
+    phase = build(leaves)[0] if leaves else {"type":"isotropic"}
+    return phase,used
 
 def spatial_phase_medium(parcels, grid, sample, *, initial_intervals,
                          max_intervals, tolerance, max_components,
@@ -109,7 +127,8 @@ def spatial_phase_medium(parcels, grid, sample, *, initial_intervals,
         max_intervals,tolerance,max_components,max_weight_bytes,exact=True,max_parcels=max_parcels,
         max_volume_bytes=max_volume_bytes,max_table_values=max_table_values)
     count = len(weights)
-    required = _weight_budget(grid,count,max_components,max_weight_bytes)
+    if count>max_components:
+        raise ValueError("Phase component budget exceeded")
     if max_intervals+1 > max_table_values or count*(max_intervals+1)*(1 if time_convention is None else 16) > max_table_values:
         raise ValueError("Phase angular table budget exceeded")
     volume = make_volume(grid,sample.wavelength_m,coefficients,max_volume_bytes=max_volume_bytes)
@@ -127,7 +146,8 @@ def spatial_phase_medium(parcels, grid, sample, *, initial_intervals,
                                            initial_intervals,max_intervals,tolerance,
                                            time_convention=time_convention)
         leaves.append((phase,local))
-    return SpatialPhaseModel(volume,_blend(grid,leaves),count,required)
+    phase,required = blend_phases(grid,leaves,max_components=max_components,max_weight_bytes=max_weight_bytes)
+    return SpatialPhaseModel(volume,phase,count,required)
 
 def _add_table(previous, values, weight):
     """Sum two piecewise-linear tables on the finer nested cosine grid."""
@@ -171,7 +191,8 @@ def compressed_spatial_phase_medium(parcels, grid, sample, *, initial_intervals,
             totals.setdefault(cell,[]).append(weight)
     totals = {cell:fsum(values) for cell,values in totals.items()}
     count = len(totals)
-    required = _weight_budget(grid,count,max_components,max_weight_bytes)
+    if count>max_components:
+        raise ValueError("Phase component budget exceeded")
     if max_intervals+1 > max_table_values or count*(max_intervals+1) > max_table_values:
         raise ValueError("Phase angular table budget exceeded")
     volume = make_volume(grid,sample.wavelength_m,coefficients,max_volume_bytes=max_volume_bytes)
@@ -198,7 +219,8 @@ def compressed_spatial_phase_medium(parcels, grid, sample, *, initial_intervals,
         table = PhaseTable(sample.wavelength_m,tuple(map(float,values/integral)),
                            *diagnostics[cell])
         leaves.append((table.mitsuba_config(),{cell:totals[cell]}))
-    return SpatialPhaseModel(volume,_blend(grid,leaves),count,required)
+    phase,required = blend_phases(grid,leaves,max_components=max_components,max_weight_bytes=max_weight_bytes)
+    return SpatialPhaseModel(volume,phase,count,required)
 
 def native_spatial_medium(*args,**kwargs):
     model = spatial_phase_medium(*args,**kwargs)
