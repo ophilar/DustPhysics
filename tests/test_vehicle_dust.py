@@ -2,7 +2,7 @@ import unittest
 import tempfile
 from pathlib import Path
 
-from benchmarks.vehicle_dust import injections, foam_dictionary_path
+from benchmarks.vehicle_dust import injections, foam_dictionary_path, refine_parcel_rate
 
 
 class VehicleDustSourceTests(unittest.TestCase):
@@ -22,6 +22,20 @@ class VehicleDustSourceTests(unittest.TestCase):
         self.assertIn("Umag 5;",models)
         self.assertIn("uniformParcelSize volume;",models)
         self.assertIn("thetaOuter 0;",models)
+
+    def test_parcel_refinement_preserves_physical_source(self):
+        config=self.config()
+        refined=refine_parcel_rate(config,8)
+        self.assertEqual(refined["sources"][0]["parcels_per_second"],800)
+        self.assertEqual(config["sources"][0]["parcels_per_second"],100)
+        refined["sources"][0]["parcels_per_second"]=100
+        self.assertEqual(refined,config)
+        _,mass=injections(config)
+        _,new_mass=injections(refine_parcel_rate(config,8))
+        self.assertEqual(mass,new_mass)
+        for factor in (0,-1,1.5,True):
+            with self.assertRaises(ValueError):
+                refine_parcel_rate(config,factor)
 
     def test_invalid_sources_rejected(self):
         for key,value in (("diameter_m",0),("velocity_m_s",[0,0,0]),

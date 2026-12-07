@@ -30,6 +30,27 @@ def foam_vector(v):
     return "("+" ".join(format(x,".17g") for x in v)+")"
 
 
+def refine_parcel_rate(config, factor):
+    """Increase computational sampling, without changing any physical source.
+
+    The native injector recomputes parcel multiplicity from the unchanged
+    mass flow and size. A factor is an experimental numerical control, not
+    a change to particle number flux or the prescribed entrainment model.
+    """
+    from copy import deepcopy
+    if type(factor) is not int or factor<1:
+        raise ValueError("Require a positive integer parcel-rate factor")
+    injections(config)
+    refined=deepcopy(config)
+    for item in refined["sources"]:
+        item["parcels_per_second"]=positive(item["parcels_per_second"])*factor
+    _,mass=injections(config)
+    _,refined_mass=injections(refined)
+    if refined_mass!=mass:
+        raise ArithmeticError("Parcel refinement changed physical source mass")
+    return refined
+
+
 def injections(config):
     """One native injector per explicit size-resolved source flux."""
     end=positive(config["end_time_s"])
@@ -91,9 +112,13 @@ def foam_dictionary_path(upstream, appbin):
     return str(executable)
 
 
-def configure(case, source, carrier_time, upstream):
+def configure(case, source, carrier_time, upstream, *, parcel_rate_factor=1):
+    from hashlib import sha256
     raw=read_bounded_file(source,max_bytes=1024**2)
-    config=json.loads(raw)
+    config=refine_parcel_rate(json.loads(raw),parcel_rate_factor)
+    canonical_digest=sha256(raw).hexdigest()
+    if parcel_rate_factor!=1:
+        raw=json.dumps(config,indent=2,allow_nan=False).encode()+b"\n"
     foam_dictionary=foam_dictionary_path(upstream,os.environ["FOAM_APPBIN"])
     models,expected=injections(config)
     carrier=positive(carrier_time)
@@ -140,6 +165,14 @@ def configure(case, source, carrier_time, upstream):
                       ("adjustTimeStep","no")):
         set_entry(control,key,value)
     (case/"dust-source.json").write_bytes(raw)
+    (case/"parcel-refinement.json").write_text(json.dumps({
+        "canonical_source_sha256":canonical_digest,
+        "effective_source_sha256":sha256(raw).hexdigest(),
+        "parcel_rate_factor":parcel_rate_factor,
+        "expected_introduced_mass_kg":expected,
+        "carrier_time":carrier,
+        "physical_source_unchanged":True
+    },indent=2,allow_nan=False)+"\n")
     print(json.dumps({"scope":"prescribed-source frozen RANS carrier replay, not calibrated entrainment",
                       "carrier_time":carrier,"expected_introduced_mass_kg":expected,
                       "source_count":len(config["sources"]),"deposition":"native stick; retain active field for airborne optics"}))
@@ -150,5 +183,7 @@ if __name__=="__main__":
     p.add_argument("--case",type=Path,required=True)
     p.add_argument("--source",type=Path,required=True)
     p.add_argument("--carrier-time",type=float,required=True)
+    p.add_argument("--parcel-rate-factor",type=int,default=1)
     args=p.parse_args()
-    configure(args.case.resolve(),args.source.resolve(),args.carrier_time,Path(os.environ["WM_PROJECT_DIR"]))
+    configure(args.case.resolve(),args.source.resolve(),args.carrier_time,Path(os.environ["WM_PROJECT_DIR"]),
+              parcel_rate_factor=args.parcel_rate_factor)
