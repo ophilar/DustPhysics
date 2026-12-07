@@ -64,10 +64,17 @@ jobs:
           LOCK: ${{ matrix.lock }}
         run: |
           python -m venv "$RUNNER_TEMP/audit-env"
-          "$RUNNER_TEMP/audit-env/bin/python" -m pip install pip-audit==2.10.1 bandit==1.9.4
+          "$RUNNER_TEMP/audit-env/bin/python" -m pip install --only-binary=:all: --report "$RUNNER_TEMP/audit-tools-resolution.json" -r requirements-audit.txt
           "$RUNNER_TEMP/audit-env/bin/python" -m pip_audit --strict --require-hashes --disable-pip -r "$LOCK"
           python -m pip install --require-hashes --only-binary=:all: -r "$LOCK"
           python -m pip check
+      - name: Retain exact audit-tool wheel resolution
+        if: matrix.profile == 'base' || matrix.profile == 'carla'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: audit-tools-resolution-${{ matrix.python }}
+          path: ${{ runner.temp }}/audit-tools-resolution.json
+          if-no-files-found: error
       - name: Run static security analysis
         if: matrix.profile == 'base'
         run: |
