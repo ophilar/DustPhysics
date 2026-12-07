@@ -52,13 +52,15 @@ class PulseOpticsTests(unittest.TestCase):
                    for w in GRID)
         with TemporaryDirectory() as directory:
             short=Path(directory)/"short.json"
-            short.write_text(json.dumps({"doi":"fixture","wavelengths_nm":[470,520,660],
-                "samples":[{"name":"Niger","n_sw":1.5,"sigma_n_sw":.02,"k":[.01,.01,.01]}]}))
+            short.write_text(json.dumps({"doi":"fixture","publisher_table_sha256":"a"*64,"wavelengths_nm":[470,520,660],
+                "samples":[{"name":"Niger","n_sw":1.5,"sigma_n_sw":.02,"k":[.01,.01,.01],"sigma_k":[.001,.002,.003]}]}))
             with patch("benchmarks.foam_pulse_optics.read_original_tables",
                        return_value=({"archive_sha256":"fixture"},{"Niger":rows})):
                 samples,provenance=spectrum(short,Path(directory)/"unused.zip")
             self.assertEqual([s.wavelength_m for s in samples[3:]],[8e-6,10e-6,12e-6,14e-6])
-            self.assertEqual(provenance["shortwave"]["status"],"provisional transcription, spectral mean n")
+            self.assertEqual(provenance["shortwave"]["status"],"publisher Table 4 reconciled; spectral mean n")
+            self.assertEqual(provenance["shortwave"]["publisher_table_sha256"],"a"*64)
+            self.assertEqual([row["sigma_k"] for row in provenance["shortwave"]["selected_sigma_k"]],[.001,.002,.003])
 
 
     def test_vehicle_export_includes_initial_time(self):
