@@ -48,4 +48,4 @@ class PhotometricTests(unittest.TestCase):
             self.assertGreater(r["max_Y_cd_m2"],0)
             self.assertEqual(np.load(out/"xyz_cd_m2.npy",allow_pickle=False).shape,(2,3,3))
             self.assertTrue((out/"linear.exr").stat().st_size>0)
-            self.assertEqual((out/"preview.png").read_bytes()[:8],b"\\x89PNG\\r\\n\\x1a\\n")
+            self.assertEqual((out/"preview.png").read_bytes()[:8],bytes.fromhex("89504e470d0a1a0a"))

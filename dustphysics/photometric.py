@@ -60,7 +60,6 @@ def color_weights(wavelengths_m, *, max_gap_nm):
 
 def render_display(run, output, *, white_luminance_cd_m2, max_gap_nm):
     import mitsuba as mi
-    from PIL import Image
     from importlib.metadata import version
 
     if not isfinite(white_luminance_cd_m2) or white_luminance_cd_m2 <= 0:
@@ -111,7 +110,7 @@ def render_display(run, output, *, white_luminance_cd_m2, max_gap_nm):
     preview=mi.Bitmap(np.ascontiguousarray(np.clip(linear,0,1),dtype=np.float32))
     preview.set_srgb_gamma(False)
     preview=preview.convert(mi.Bitmap.PixelFormat.RGB,mi.Struct.Type.UInt8,True)
-    Image.fromarray(np.asarray(preview)).save(output/"preview.png")
+    preview.write(str(output/"preview.png"))
     manifest={"schema":"dustphysics.photometric-display.v1","source_report_sha256":fingerprint(report_path),
         "source_stokes_sha256":report["stokes_sha256"],"kernel":version("eradiate-mitsuba"),
         "observer":"native CIE 1931 2 degree","white_luminance_cd_m2":white_luminance_cd_m2,
