@@ -82,7 +82,8 @@ def write_mon(path, report, rows, *, reference_density=None):
             if not all(isfinite(x) for x in values):
                 raise ValueError("Nonrepresentable monochromatic coefficient")
             stream.write("".join(f"    {v:16.9E}" for v in values) + "\n")
-        stream.write("\n\n")
+        # One blank record ends the block; the next read must encounter EOF.
+        stream.write("\n")
     return density
 
 
