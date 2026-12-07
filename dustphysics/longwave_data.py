@@ -10,7 +10,6 @@ from math import isfinite
 from zipfile import ZipFile
 from hashlib import sha256
 from io import BytesIO
-from pathlib import Path
 from .coupling import MaterialSample
 
 HEADER = ("wavelength(microns)", "real_part(n)", "imaginary_part(k)",
@@ -48,9 +47,9 @@ def parse_table(raw):
     return tuple(rows)
 
 
-def read_original_tables(path, *, max_uncompressed_bytes):
-    from scripts.source_acquisition import inspect_archive
-    raw = Path(path).read_bytes()
+def read_original_tables(path, *, max_uncompressed_bytes, max_archive_bytes=20_000_000):
+    from scripts.source_acquisition import inspect_archive, read_bounded_file
+    raw = read_bounded_file(path, max_bytes=max_archive_bytes)
     members = inspect_archive(raw, max_uncompressed_bytes=max_uncompressed_bytes)
     expected = {f"Supplementary/CRI_results_{source}.txt": source for source in SOURCES}
     actual = {member["name"] for member in members

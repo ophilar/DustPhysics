@@ -23,7 +23,7 @@ class SpatialPhaseModel:
     weight_bytes: int
 
 def _prepare(parcels, grid, sample, initial_intervals, max_intervals,
-             tolerance, max_components, max_weight_bytes, *, exact):
+             tolerance, max_components, max_weight_bytes, *, exact, max_parcels, max_volume_bytes, max_table_values):
     """Shared physical cross sections and sparse scattering weights."""
     if type(max_components) is not int or max_components < 1:
         raise ValueError("max_components must be a positive integer")
@@ -33,11 +33,13 @@ def _prepare(parcels, grid, sample, initial_intervals, max_intervals,
             initial_intervals < 2 or max_intervals < 2*initial_intervals or
             not isfinite(tolerance) or not 0 < tolerance < 1):
         raise ValueError("Require valid nested phase resolutions and tolerance")
-    if prod(grid.shape)*8 > MAX_OPTICAL_VOLUME_BYTES:
+    if any(type(v) is not int or v <= 0 for v in (max_parcels,max_volume_bytes,max_table_values)):
+        raise ValueError("Require positive integer phase resource limits")
+    if prod(grid.shape)*8 > max_volume_bytes:
         raise ValueError("Dense optical volume budget exceeded")
     def bounded_parcels():
         for i, parcel in enumerate(parcels):
-            if i >= MAX_PHASE_PARCELS:
+            if i >= max_parcels:
                 raise ValueError("Phase parcel budget exceeded")
             yield parcel
     counts = {cell:diameter_counts(items) for cell,items in cell_parcels(bounded_parcels(),grid).items()}
@@ -97,17 +99,20 @@ def _blend(grid, leaves):
 
 def spatial_phase_medium(parcels, grid, sample, *, initial_intervals,
                          max_intervals, tolerance, max_components,
-                         max_weight_bytes, time_convention=None, angular_grid="uniform"):
+                         max_weight_bytes, time_convention=None, angular_grid="uniform",
+                         max_parcels=MAX_PHASE_PARCELS, max_volume_bytes=MAX_OPTICAL_VOLUME_BYTES,
+                         max_table_values=MAX_PHASE_TABLE_VALUES):
     """Exact-size native phase tree; explicit convention selects full Stokes."""
     if angular_grid not in ("uniform","adaptive") or (angular_grid=="adaptive" and time_convention is None):
         raise ValueError("Adaptive angular grid requires explicit polarized transport")
     coefficients,properties,weights = _prepare(parcels,grid,sample,initial_intervals,
-        max_intervals,tolerance,max_components,max_weight_bytes,exact=True)
+        max_intervals,tolerance,max_components,max_weight_bytes,exact=True,max_parcels=max_parcels,
+        max_volume_bytes=max_volume_bytes,max_table_values=max_table_values)
     count = len(weights)
     required = _weight_budget(grid,count,max_components,max_weight_bytes)
-    if max_intervals+1 > MAX_PHASE_TABLE_VALUES or count*(max_intervals+1)*(1 if time_convention is None else 16) > MAX_PHASE_TABLE_VALUES:
+    if max_intervals+1 > max_table_values or count*(max_intervals+1)*(1 if time_convention is None else 16) > max_table_values:
         raise ValueError("Phase angular table budget exceeded")
-    volume = make_volume(grid,sample.wavelength_m,coefficients)
+    volume = make_volume(grid,sample.wavelength_m,coefficients,max_volume_bytes=max_volume_bytes)
     leaves = []
     for d,local in weights.items():
         case,cross,g = properties[d]
@@ -143,7 +148,9 @@ def _add_table(previous, values, weight):
 
 def compressed_spatial_phase_medium(parcels, grid, sample, *, initial_intervals,
                                     max_intervals, tolerance, max_components,
-                                    max_weight_bytes):
+                                    max_weight_bytes, max_parcels=MAX_PHASE_PARCELS,
+                                    max_volume_bytes=MAX_OPTICAL_VOLUME_BYTES,
+                                    max_table_values=MAX_PHASE_TABLE_VALUES):
     """One mixture table per scattering cell, with exact-size input evaluation.
 
     Piecewise-linear angular tables are combined algebraically on nested grids.
@@ -156,7 +163,8 @@ def compressed_spatial_phase_medium(parcels, grid, sample, *, initial_intervals,
     import numpy as np
     from .phase import PhaseTable
     coefficients,properties,weights = _prepare(parcels,grid,sample,initial_intervals,
-        max_intervals,tolerance,max_components,max_weight_bytes,exact=False)
+        max_intervals,tolerance,max_components,max_weight_bytes,exact=False,max_parcels=max_parcels,
+        max_volume_bytes=max_volume_bytes,max_table_values=max_table_values)
     totals = {}
     for local in weights.values():
         for cell,weight in local.items():
@@ -164,9 +172,9 @@ def compressed_spatial_phase_medium(parcels, grid, sample, *, initial_intervals,
     totals = {cell:fsum(values) for cell,values in totals.items()}
     count = len(totals)
     required = _weight_budget(grid,count,max_components,max_weight_bytes)
-    if max_intervals+1 > MAX_PHASE_TABLE_VALUES or count*(max_intervals+1) > MAX_PHASE_TABLE_VALUES:
+    if max_intervals+1 > max_table_values or count*(max_intervals+1) > max_table_values:
         raise ValueError("Phase angular table budget exceeded")
-    volume = make_volume(grid,sample.wavelength_m,coefficients)
+    volume = make_volume(grid,sample.wavelength_m,coefficients,max_volume_bytes=max_volume_bytes)
     tables = {}
     diagnostics = {}
     for d,local in weights.items():

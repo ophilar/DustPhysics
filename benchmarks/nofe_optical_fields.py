@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
-from dustphysics.transport import load_spatial_report
+from dustphysics.transport import load_spatial_report, MAX_OPTICAL_VOLUME_BYTES
 from dustphysics.coupling import UniformGrid
 from scripts.source_acquisition import read_bounded_file
 
@@ -22,7 +22,7 @@ MAX_REPORT_BYTES = 128 * 1024**2
 MAX_DATASET_VALUES = 2_000_000
 
 
-def sample_snapshot(report, points, rng, *, remaining_values=MAX_DATASET_VALUES):
+def sample_snapshot(report, points, rng, *, remaining_values=MAX_DATASET_VALUES, max_volume_bytes=MAX_OPTICAL_VOLUME_BYTES):
     wavelengths = sorted({row["wavelength_m"] for row in report["material"]})
     if not wavelengths:
         raise ValueError("No material spectrum")
@@ -32,13 +32,15 @@ def sample_snapshot(report, points, rng, *, remaining_values=MAX_DATASET_VALUES)
         raise ValueError("Requested sample exceeds grid or contains fewer than four cells")
     if points*(4+2*len(wavelengths)) > remaining_values:
         raise ValueError("NOFE retained sample budget exceeded")
+    if n*8 > max_volume_bytes:
+        raise ValueError("Dense optical volume budget exceeded")
     indices = rng.choice(n, points, replace=False)
     zyx = np.column_stack(np.unravel_index(indices, tuple(reversed(grid.shape))))
     xyz = np.array(grid.origin_m) + (zyx[:, ::-1] + .5) * np.array(grid.spacing_m)
     # Keep only one dense wavelength volume live; retain sampled cells only.
     values = np.empty((points, 2*len(wavelengths)), dtype=np.float32)
     for i, wavelength in enumerate(wavelengths):
-        v = load_spatial_report(report, wavelength)
+        v = load_spatial_report(report, wavelength,max_volume_bytes=max_volume_bytes)
         values[:, 2*i] = v.extinction[..., 0].reshape(-1)[indices]
         values[:, 2*i+1] = v.albedo[..., 0].reshape(-1)[indices]
         del v
@@ -49,8 +51,9 @@ def sample_snapshot(report, points, rng, *, remaining_values=MAX_DATASET_VALUES)
                          "total_grid_cells": n, "sampled_cell_indices": indices.tolist()}
 
 
-def load_report(path, points, rng, *, remaining_values=MAX_DATASET_VALUES):
-    raw = read_bounded_file(path, max_bytes=MAX_REPORT_BYTES)
+def load_report(path, points, rng, *, remaining_values=MAX_DATASET_VALUES,
+                max_report_bytes=MAX_REPORT_BYTES, max_volume_bytes=MAX_OPTICAL_VOLUME_BYTES):
+    raw = read_bounded_file(path, max_bytes=max_report_bytes)
     source_hash = hashlib.sha256(raw).hexdigest()
     report = json.loads(raw)
     if report.get("native_volume_queries_verified") is not True:
@@ -73,7 +76,7 @@ def load_report(path, points, rng, *, remaining_values=MAX_DATASET_VALUES):
         cloud = snapshot.get("cloud_sha256")
         if not isinstance(cloud, str) or len(cloud) != 64:
             raise ValueError("Missing immutable native cloud identity")
-        waves, field = sample_snapshot({**report, "cells": snapshot["cells"]}, points, rng)
+        waves, field = sample_snapshot({**report, "cells": snapshot["cells"]}, points, rng, remaining_values=remaining_values,max_volume_bytes=max_volume_bytes)
         field.update({"cloud_sha256": cloud, "run_identity": run_identity,
                       "openfoam_revision": revision, "time_s": snapshot.get("time_s"),
                       "source_sha256": source_hash})
@@ -81,14 +84,18 @@ def load_report(path, points, rng, *, remaining_values=MAX_DATASET_VALUES):
     return rows
 
 
-def build_dataset(train, test, points, seed):
+def build_dataset(train, test, points, seed, *, max_report_bytes=MAX_REPORT_BYTES,
+                  max_dataset_values=MAX_DATASET_VALUES, max_volume_bytes=MAX_OPTICAL_VOLUME_BYTES):
+    if any(type(v) is not int or v <= 0 for v in (max_report_bytes,max_dataset_values,max_volume_bytes)):
+        raise ValueError("Require positive integer NOFE resource limits")
     rng = np.random.default_rng(seed)
-    remaining = MAX_DATASET_VALUES
+    remaining = max_dataset_values
     splits = []
     for group in (train, test):
         split = []
         for path in group:
-            loaded = load_report(path, points, rng, remaining_values=remaining)
+            loaded = load_report(path, points, rng, remaining_values=remaining,max_report_bytes=max_report_bytes,
+                                 max_volume_bytes=max_volume_bytes)
             remaining -= sum(points*(4+2*len(waves)) for waves, _ in loaded)
             split.extend(loaded)
         splits.append(split)
@@ -116,8 +123,12 @@ def main():
     p.add_argument("--points", type=int, required=True)
     p.add_argument("--seed", type=int, required=True)
     p.add_argument("--output", type=Path, required=True)
+    p.add_argument("--max-report-bytes",type=int,default=MAX_REPORT_BYTES)
+    p.add_argument("--max-dataset-values",type=int,default=MAX_DATASET_VALUES)
+    p.add_argument("--max-volume-bytes",type=int,default=MAX_OPTICAL_VOLUME_BYTES)
     a = p.parse_args()
-    dataset = build_dataset(a.train, a.test, a.points, a.seed)
+    dataset = build_dataset(a.train, a.test, a.points, a.seed,max_report_bytes=a.max_report_bytes,
+                            max_dataset_values=a.max_dataset_values,max_volume_bytes=a.max_volume_bytes)
     with a.output.open("x") as stream:
         json.dump(dataset, stream, allow_nan=False)
 

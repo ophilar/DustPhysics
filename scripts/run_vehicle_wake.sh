@@ -84,7 +84,7 @@ if [[ -n "$source_config" ]]; then
     fi
     cp carrier-time.txt backend.txt "$dust_case/"
     replay_end=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["end_time_s"])' "$source_config")
-    python3 -c 'import sys; assert float(sys.argv[1]) < float(sys.argv[2]), "Carrier time overlaps replay interval"' "$replay_end" "$carrier_time"
+    python3 -c 'import math,sys; a,b=map(float,sys.argv[1:]); sys.exit(0 if math.isfinite(a) and math.isfinite(b) and a<b else "Carrier time overlaps replay interval or is nonfinite")' "$replay_end" "$carrier_time"
     cd "$root"
     python3 -m benchmarks.vehicle_dust --case "$dust_case" --source "$source_config" --carrier-time "$carrier_time" 2>&1 | tee "$dust_case/log.dustConfig"
     cd "$dust_case"

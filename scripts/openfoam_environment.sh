@@ -43,7 +43,7 @@ load_openfoam() {
 
 check_openfoam_binaries() {
     local name
-    for name in blockMesh createZones foamRun foamToVTK; do
+    for name in blockMesh createZones foamRun foamToVTK foamDictionary; do
         [[ -x "$FOAM_APPBIN/$name" && "$(command -v "$name")" == "$FOAM_APPBIN/$name" ]] || {
             echo "Required upstream binary missing or shadowed: $FOAM_APPBIN/$name" >&2
             return 1

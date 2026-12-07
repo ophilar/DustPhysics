@@ -12,13 +12,14 @@ import re
 from dataclasses import asdict
 from decimal import Decimal
 from importlib.metadata import version
-from math import fsum, isclose, pi, prod
+from math import fsum, isclose, isfinite, pi, prod
 from pathlib import Path
 
 from benchmarks.foam_mass_history import parse_history
 from dustphysics.coupling import (MaterialSample, UniformGrid, bulk_optics,
     cell_parcels, read_foam_cloud_with_density, spatial_optics)
 from dustphysics.longwave_data import GRID, read_original_tables
+from scripts.source_acquisition import read_bounded_file, sha256_file
 
 TIMES = (.01, .02, .05, .1)
 VISIBLE_NM = (470, 520, 660)
@@ -55,7 +56,7 @@ def snapshot_paths(base, expected_times):
 
 
 def spectrum(shortwave, longwave):
-    short_raw=Path(shortwave).read_bytes()
+    short_raw=read_bounded_file(shortwave,max_bytes=1024**2)
     short=json.loads(short_raw)
     matches=[s for s in short["samples"] if s["name"]==SOURCE]
     if len(matches)!=1:
@@ -64,6 +65,8 @@ def spectrum(shortwave, longwave):
     waves=short["wavelengths_nm"]
     if len(waves)!=len(row["k"]) or len(set(waves))!=len(waves):
         raise ValueError("Invalid shortwave source grid")
+    if len(row["sigma_k"]) != len(waves) or not all(isfinite(v) and v >= 0 for v in [row["sigma_n_sw"],*row["sigma_k"]]):
+        raise ValueError("Invalid reported shortwave uncertainties")
     visible=[MaterialSample(w*1e-9,row["n_sw"],row["k"][waves.index(w)]) for w in VISIBLE_NM]
     provenance, tables=read_original_tables(longwave,max_uncompressed_bytes=100000000)
     longrows=[tables[SOURCE][GRID.index(Decimal(w))] for w in LWIR_UM]
@@ -71,7 +74,10 @@ def spectrum(shortwave, longwave):
         raise ValueError("LWIR nodes not on original grid")
     return (*visible,*(r.material for r in longrows)),{
         "source_name":SOURCE,"shortwave":{"doi":short["doi"],"sha256":hashlib.sha256(short_raw).hexdigest(),
-            "status":"provisional transcription, spectral mean n","sigma_n_sw":row["sigma_n_sw"]},
+            "status":"publisher Table 4 reconciled; spectral mean n",
+            "publisher_table_sha256":short["publisher_table_sha256"],"sigma_n_sw":row["sigma_n_sw"],
+            "selected_sigma_k":[{"wavelength_m":s.wavelength_m,"sigma_k":row["sigma_k"][waves.index(w)]} for s,w in zip(visible,VISIBLE_NM)],
+            "uncertainty_scope":"reported marginal standard deviations; nominal simulation, no covariance inference"},
         "longwave":{"doi":"10.5194/acp-17-1901-2017","provenance":provenance,
                     "selected_rows":[asdict(r) for r in longrows]},
         "identity_boundary":"same geographical label, not a verified identical aerosol realization"}
@@ -148,7 +154,7 @@ def main():
         parcels,rhos=read_foam_cloud_with_density(path)
         cells,summary=snapshot_optics(parcels,rhos,grid,samples,history[time].suspended_kg)
         verify_native_volumes(grid,samples,cells)
-        snapshots.append({"time_s":time,"cloud_sha256":hashlib.sha256(path.read_bytes()).hexdigest(),
+        snapshots.append({"time_s":time,"cloud_sha256":sha256_file(path),
                           **summary,"cells":[{"index":idx,"coefficients":[asdict(r) for r in rows]}
                                               for idx,rows in cells.items()]})
     report={"scope":"native prescribed mineral pulse; independent scalar coefficients at discrete wavelengths",

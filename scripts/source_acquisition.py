@@ -88,3 +88,12 @@ def inspect_archive(raw, *, max_uncompressed_bytes, max_members=10000):
             members.append({"name": entry.filename, "bytes": count,
                             "sha256": digest.hexdigest()})
     return members
+
+
+def sha256_file(path):
+    """Hash a regular scientific input incrementally, without retaining it."""
+    path = Path(path)
+    if not path.is_file() or path.is_symlink():
+        raise ValueError("Expected ordinary input file")
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()

@@ -62,7 +62,7 @@ def mitsuba_volumes(volume):
     return {name:native_grid_volume(volume.grid,array)
             for name,array in (("sigma_t",volume.extinction),("albedo",volume.albedo))}
 
-def load_spatial_report(report, wavelength_m):
+def load_spatial_report(report, wavelength_m, *, max_volume_bytes=MAX_OPTICAL_VOLUME_BYTES):
     grid = UniformGrid(**report["grid"])
     cells = {}
     for item in report["cells"]:
@@ -72,7 +72,7 @@ def load_spatial_report(report, wavelength_m):
         cells[index] = [BulkOptics(**row) for row in item["coefficients"]]
     if wavelength_m not in {row["wavelength_m"] for row in report["material"]}:
         raise ValueError("Requested wavelength absent from material spectrum")
-    return make_volume(grid,wavelength_m,cells)
+    return make_volume(grid,wavelength_m,cells,max_volume_bytes=max_volume_bytes)
 
 def medium(volume, phase):
     """Construct upstream heterogeneous medium with an explicit phase function.
