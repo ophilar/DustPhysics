@@ -11,6 +11,7 @@ on:
       - 'dustphysics/coupling.py'
       - 'dustphysics/transport.py'
       - 'dustphysics/imaging.py'
+      - 'dustphysics/planetary_scene.py'
       - 'dustphysics/stokes_archive.py'
       - 'scripts/verify_native_wheel.py'
       - 'locks/eradiate*.txt'

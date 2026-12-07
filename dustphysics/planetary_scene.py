@@ -1,0 +1,170 @@
+"""Native spherical atmosphere adapter using the shared polarized renderer.
+
+A radial atmosphere with a fixed aerosol size distribution and material.
+Explicit spectral gas absorption and Rayleigh scattering, particle mass
+density, surface reflectance and stellar irradiance. No synthetic defaults,
+no atmospheric equilibrium solver, no custom ray marcher.
+"""
+from math import isfinite
+from pathlib import Path
+import json
+
+from .aerosol import SCHEMA
+from .coupling import MaterialSample, Parcel
+from .imaging import native_polarized_scene, render_stokes, select_polarized_variant, CPU_VARIANT, CUDA_VARIANT
+from .phase import scattering_components
+from .polarization import adaptive_mueller_config
+from .socrates import fingerprint
+from .stokes_archive import StokesArchive
+
+
+def _radial_volume(values, radius, top):
+    import numpy as np
+    import mitsuba as mi
+    data = np.asarray(values, dtype=np.float64)
+    stored = data.astype(np.float32)
+    if not np.isfinite(stored).all() or np.any((data != 0) & (stored == 0)):
+        raise ValueError("Radial volume coefficients outside native float32 storage")
+    return mi.load_dict({
+        "type": "sphericalcoordsvolume", "rmin": radius/top, "rmax": 1.,
+        "to_world": mi.ScalarTransform4f.scale(top),
+        "fillmin": 0., "fillmax": 0.,
+        "volume": {"type": "gridvolume", "grid": mi.VolumeGrid(stored.reshape(1,1,-1,1)),
+                   "filter_type": "nearest", "raw": True},
+    })
+
+
+def _spectral_row(snapshot, optics, index):
+    import numpy as np
+    if snapshot["schema"] != "dustphysics.spherical-scene.v1" or optics["schema"] != SCHEMA:
+        raise ValueError("Unsupported physical scene or particle optics contract")
+    if optics["closure"] != "independent-homogeneous-spheres-unit-index-host":
+        raise ValueError("Require independent homogeneous sphere optics")
+    radius, top = snapshot["radius_m"], snapshot["outer_radius_m"]
+    if not all(isfinite(v) for v in (radius,top)) or not 0 < radius < top:
+        raise ValueError("Invalid planetary radii")
+    rho = np.asarray(snapshot["particle_density_kg_m3"], dtype=float)
+    row = snapshot["spectral"][index]
+    props = optics["spectral"][index]
+    sample = MaterialSample(**optics["refractive_index_samples"][index])
+    wave = row["wavelength_m"]
+    if wave != props["wavelength_m"] or wave != sample.wavelength_m:
+        raise ValueError("Require exact particle/atmosphere spectral node alignment")
+    gas_a, gas_s = (np.asarray(row[k], dtype=float) for k in ("gas_absorption_m_inv","rayleigh_scattering_m_inv"))
+    if (rho.ndim!=1 or not rho.size or rho.size>65536 or gas_a.shape!=rho.shape or gas_s.shape!=rho.shape
+            or not all(np.isfinite(v).all() and np.all(v>=0) for v in (rho,gas_a,gas_s))):
+        raise ValueError("Require finite nonnegative aligned radial fields")
+    a,s = props["absorption_m2_kg"],props["scattering_m2_kg"]
+    albedo,irradiance = row["surface_reflectance"],row["stellar_irradiance_w_m2_m"]
+    if not all(isfinite(v) for v in (a,s,albedo,irradiance)) or min(a,s,irradiance)<0 or not 0<=albedo<=1:
+        raise ValueError("Nonphysical spectral coefficients or boundary conditions")
+    particle_s = rho*s
+    scatter = gas_s+particle_s
+    extinction = gas_a+rho*a+scatter
+    if not np.isfinite(extinction).all():
+        raise ValueError("Nonrepresentable extinction")
+    ssa = np.divide(scatter,extinction,out=np.zeros_like(scatter),where=extinction>0)
+    particle_weight = np.divide(particle_s,scatter,out=np.zeros_like(scatter),where=scatter>0)
+    return row,sample,extinction,ssa,particle_weight
+
+
+def spherical_scene(snapshot, optics, index):
+    """Construct native spherical geometry and scattering, at one exact wavelength."""
+    import mitsuba as mi
+    import numpy as np
+    row,sample,extinction,ssa,weight = _spectral_row(snapshot,optics,index)
+    radius,top = snapshot["radius_m"],snapshot["outer_radius_m"]
+    phase = {"type":"rayleigh_polarized"}
+    if np.any(weight>0):
+        population = optics["population"]
+        if not population or len(population)>4096:
+            raise ValueError("Require bounded explicit particle population")
+        parcels = [Parcel((0.,0.,0.),(0.,0.,0.),b["diameter_m"],b["number_weight"]) for b in population]
+        settings = snapshot["angular"]
+        if settings["max_intervals"]>65536 or len(parcels)*(settings["max_intervals"]+1)*16>4_000_000:
+            raise ValueError("Particle phase table budget exceeded")
+        mie = adaptive_mueller_config(sample.wavelength_m,scattering_components(parcels,sample),
+                    settings["initial_intervals"],settings["max_intervals"],settings["tolerance"],
+                    time_convention="+")
+        phase = {"type":"blendphase","phase_0":phase,"phase_1":mie,
+                 "weight":_radial_volume(weight,radius,top)}
+    medium = {"type":"eoheterogeneous","sigma_t":_radial_volume(extinction,radius,top),
+              "albedo":_radial_volume(ssa,radius,top),"phase":phase}
+    camera = snapshot["camera"]
+    origin,target,up,direction = (np.asarray(v,dtype=float) for v in
+              (camera["origin_m"],camera["target_m"],camera["up"],snapshot["stellar_direction"]))
+    if (any(v.shape!=(3,) or not np.isfinite(v).all() for v in (origin,target,up,direction))
+            or np.linalg.norm(origin)<=top or np.linalg.norm(np.cross(target-origin,up))==0
+            or not np.isclose(np.linalg.norm(direction),1.,rtol=1e-7,atol=0)):
+        raise ValueError("Require external camera, nondegenerate view and unit photon direction")
+    width,height,spp = (camera[k] for k in ("width","height","spp"))
+    if (any(type(v) is not int or v<1 for v in (width,height,spp))
+            or width*height>16_777_216 or not 0<camera["fov_deg"]<180):
+        raise ValueError("Invalid camera or film budget")
+    sensor = {"type":"perspective","to_world":mi.ScalarTransform4f.look_at(origin=origin.tolist(),
+               target=target.tolist(),up=up.tolist()),"fov":camera["fov_deg"],"fov_axis":"x",
+               "film":{"type":"hdrfilm","width":width,"height":height,"rfilter":{"type":"box"}},
+               "sampler":{"type":"independent","sample_count":spp}}
+    objects = {
+        "atmosphere_medium":medium,
+        "atmosphere":{"type":"sphere","radius":top,"bsdf":{"type":"null"},
+                      "interior":{"type":"ref","id":"atmosphere_medium"}},
+        "planet":{"type":"sphere","radius":radius,
+                  "bsdf":{"type":"diffuse","reflectance":row["surface_reflectance"]},
+                  "exterior":{"type":"ref","id":"atmosphere_medium"}},
+        "star":{"type":"directional","direction":direction.tolist(),
+                "irradiance":row["stellar_irradiance_w_m2_m"]},
+    }
+    return native_polarized_scene(sensor=sensor,objects=objects,max_depth=-1)
+
+
+def render_snapshot(scene_path,optics_path,output,*,variant,seed):
+    """Render each physical wavelength into the existing disk-backed Stokes archive."""
+    from importlib.metadata import version
+    import numpy as np
+    if type(seed) is not int or not 0<=seed<2**32:
+        raise ValueError("Require explicit unsigned 32-bit seed")
+    snapshot = json.loads(Path(scene_path).read_text(encoding="utf-8"))
+    optics = json.loads(Path(optics_path).read_text(encoding="utf-8"))
+    waves = [r["wavelength_m"] for r in snapshot["spectral"]]
+    if (len(waves)<2 or len(waves)>4096 or len(waves)!=len(optics["spectral"])
+            or not all(isfinite(w) and w>0 for w in waves)
+            or any(a>=b for a,b in zip(waves,waves[1:]))):
+        raise ValueError("Require matched increasing spectral grids")
+    select_polarized_variant(variant)
+    output = Path(output)
+    output.mkdir(parents=True,exist_ok=False)
+    archive = StokesArchive(output)
+    for i in range(len(waves)):
+        scene = spherical_scene(snapshot,optics,i)
+        image = render_stokes(scene,seed=seed,spp=snapshot["camera"]["spp"])
+        if not np.isfinite(image).all():
+            raise ArithmeticError("Nonfinite native image")
+        archive[f"wavelength_{i:04d}"] = image
+        del image,scene
+    archive.finish()
+    report = {"schema":"dustphysics.spherical-render.v1","complete":True,
+              "scene_sha256":fingerprint(scene_path),"optics_sha256":fingerprint(optics_path),
+              "native_variant":variant,"kernel":version("eradiate-mitsuba"),
+              "wavelengths_m":waves,"seed":seed,"spp":snapshot["camera"]["spp"],
+              "radiance_units":"W m^-2 sr^-1 m^-1",
+              "stokes_sha256":fingerprint(output/"stokes.npz"),
+              "scope":"Radial independent scattering, explicit gas and stellar spectra, diffuse sphere; no thermal emission, terrain or clouds"}
+    with (output/"report.json").open("x",encoding="utf-8") as stream:
+        json.dump(report,stream,indent=2,allow_nan=False)
+    return report
+
+
+def main():
+    import argparse
+    p=argparse.ArgumentParser(description=__doc__)
+    for k in ("scene","optics","output"):
+        p.add_argument("--"+k,type=Path,required=True)
+    p.add_argument("--variant",choices=(CPU_VARIANT,CUDA_VARIANT),required=True)
+    p.add_argument("--seed",type=int,required=True)
+    a=p.parse_args()
+    render_snapshot(a.scene,a.optics,a.output,variant=a.variant,seed=a.seed)
+
+
+if __name__=="__main__":
+    main()

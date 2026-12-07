@@ -26,6 +26,25 @@ def select_polarized_variant(variant=CPU_VARIANT):
     return variant
 
 
+def native_polarized_scene(*, sensor, objects, max_depth, hide_emitters=False):
+    """Shared native scene composition for any supported world geometry."""
+    import mitsuba as mi
+    if mi.variant() not in (CPU_VARIANT, CUDA_VARIANT):
+        raise RuntimeError("Select an explicit Eradiate polarized variant")
+    if type(max_depth) is not int or (max_depth != -1 and max_depth < 1):
+        raise ValueError("Require explicit positive path depth or -1")
+    if {"type", "integrator", "sensor"} & objects.keys():
+        raise ValueError("Object names collide with scene components")
+    return mi.load_dict({
+        "type": "scene",
+        "integrator": {"type": "stokes", "meridian_align": False,
+                       "nested": {"type": "eovolpath", "max_depth": max_depth,
+                                  "hide_emitters": hide_emitters}},
+        "sensor": sensor,
+        **objects,
+    })
+
+
 def polarized_scene(model, *, sensor, objects, max_depth, hide_emitters=False,
                     tracking=None):
     """Build a native scene with one finite grid-aligned dust medium.
@@ -56,18 +75,16 @@ def polarized_scene(model, *, sensor, objects, max_depth, hide_emitters=False,
             medium["extremum"]={"type":"extremum_grid",
                 "volume":volumes["sigma_t"],"resolution":resolution,
                 "to_world":transform.translate(grid.origin_m) @ transform.scale(extent)}
-    return mi.load_dict({
-        "type":"scene",
-        "integrator":{"type":"stokes","meridian_align":False,
-                      "nested":{"type":"eovolpath","max_depth":max_depth,"hide_emitters":hide_emitters}},
-        "dust_medium":medium,
-        "dust":{"type":"cube",
-                "to_world":transform.translate(center) @ transform.scale([e/2 for e in extent]),
-                "bsdf":{"type":"null"},
-                "interior":{"type":"ref","id":"dust_medium"}},
-        "sensor":sensor,
-        **objects,
-    })
+    return native_polarized_scene(sensor=sensor, max_depth=max_depth,
+        hide_emitters=hide_emitters, objects={
+            "dust_medium": medium,
+            "dust": {"type": "cube",
+                     "to_world": transform.translate(center) @ transform.scale([e/2 for e in extent]),
+                     "bsdf": {"type": "null"},
+                     "interior": {"type": "ref", "id": "dust_medium"}},
+            **objects,
+        })
+
 
 
 def render_stokes(scene, *, seed, spp):
