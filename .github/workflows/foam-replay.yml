@@ -26,6 +26,7 @@ on:
       - 'benchmarks/foam_mass_history.py'
       - 'benchmarks/vehicle_sightlines.py'
       - 'benchmarks/vehicle_imaging.py'
+      - 'benchmarks/view_cloud.py'
       - 'benchmarks/cloud_spectral.py'
       - 'benchmarks/vehicle-sightlines.json'
       - 'dustphysics/imaging.py'
@@ -167,6 +168,9 @@ jobs:
         timeout-minutes: 85
         run: |
           python -m benchmarks.vehicle_sightlines --artifact vehicle-artifact/vehicle-wake-evidence-dust --config benchmarks/vehicle-sightlines.json --shortwave reference/data/di-biagio-2019-table4.json --longwave longwave-evidence/source.zip --mass-audit vehicle-mass-audit.json --output vehicle-sightlines.json --imaging-output vehicle-imaging-evidence --imaging-mode "${{ matrix.mode }}" --imaging-wavelength-nm "${{ matrix.wavelength_nm }}" --imaging-profile "${{ matrix.profile }}"
+      - if: steps.replay.outputs.dust == 'true'
+        name: Generate offline scientific visualization
+        run: python -m benchmarks.view_cloud --evidence vehicle-imaging-evidence --output vehicle-imaging-evidence/viewer.html --max-archive-bytes 268435456
       - if: always() && steps.replay.outputs.dust == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

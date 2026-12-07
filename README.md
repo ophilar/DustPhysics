@@ -47,7 +47,13 @@ Use separate environments for the two Python versions and for stock Mitsuba vers
 | Ideal linear filter images at 0°, 45°, 90°, 135°, cloud contrast and filter-specific changes | `stokes.npz` maps |
 | Optical depth, direct transmission, mass balance and filter rejection | JSON reports, suitable for plotting |
 
-For image arrays, use NumPy and Matplotlib; for example, from an optical replay output directory:
+For a complete cloud replay, generate an offline interactive HTML viewer and open it in your browser:
+
+```bash
+python -m benchmarks.view_cloud --evidence vehicle-imaging-evidence --output viewer.html --max-archive-bytes 268435456
+```
+
+Each condition expands into full-Stokes and filter images with common intensity scales and rejection tables. The optical replay workflow also creates this viewer. For individual image arrays, use NumPy and Matplotlib:
 
 ```python
 import numpy as np
@@ -61,7 +67,7 @@ with np.load("stokes.npz", allow_pickle=False) as data:
     plt.show()
 ```
 
-The example uses a cloud acquisition archive. The current project produces scientific image data and numerical reports rather than a packaged interactive dashboard.
+The example uses a cloud acquisition archive. Use ParaView separately for native 3D flow and particle evolution.
 
 ## LLM prompt — getting started on a new PC
 
