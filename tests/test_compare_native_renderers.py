@@ -26,8 +26,14 @@ class NativeRendererComparisonTests(unittest.TestCase):
             paths=[root/"cpu",root/"cuda"]
             report={key:None for key in MATCH_FIELDS}
             report.update(complete=True,objective="cloud",mode="visible",profile="fixture",
-                          radiance_units="normalized",configuration={"imaging":{
-                              "film_height":1,"film_width":1,"visible":{"seeds":[1,2,3,4]}}},
+                          wavelength_nm=520,radiance_units="normalized",
+                          reference_loading_rays=[{"name":"view","spectrum":[{"wavelength_m":5.2e-7,"optical_depth":1.}]}],
+                          configuration={"views":[{"name":"view"}],"imaging":{
+                              "film_height":1,"film_width":1,
+                              "loading_reference_view":"view","loading_reference_wavelength_m":5.2e-7,
+                              "reference_optical_depths":[3.],
+                              "profiles":{"fixture":{"objective":"cloud","loading_selection":[None]}},
+                              "visible":{"seeds":[1,2,3,4],"wavelengths_nm":[520],"illuminations":[{"name":"sun"}]}}},
                           views=[{"cloud_cases":[{"array_prefix":"wave0_view0_load0_sun_scenario0"}]}])
             data={f"wave0_view0_load0_sun_seed{i}_raw":np.ones((1,1,4)) for i in (1,2,3,4)}
             for path,variant in zip(paths,(CPU_VARIANT,CUDA_VARIANT)):
@@ -39,4 +45,11 @@ class NativeRendererComparisonTests(unittest.TestCase):
             data.pop("wave0_view0_load0_sun_seed4_raw")
             np.savez_compressed(paths[1]/"stokes.npz",**data)
             with self.assertRaisesRegex(ValueError,"conditions and seeds"):
+                compare(*paths,**options)
+
+            # Omitting a planned view from both reports cannot make them pass.
+            report["configuration"]["views"].append({"name":"second"})
+            for path,variant in zip(paths,(CPU_VARIANT,CUDA_VARIANT)):
+                (path/"report.json").write_text(json.dumps(report|{"native_variant":variant}))
+            with self.assertRaisesRegex(ValueError,"planned condition inventory"):
                 compare(*paths,**options)

@@ -17,12 +17,13 @@ import numpy as np
 from scipy.stats import t
 
 from dustphysics.imaging import CPU_VARIANT, CUDA_VARIANT
+from benchmarks.vehicle_imaging import acquisition_conditions
 from scripts.source_acquisition import read_bounded_file, inspect_archive
 
-RAW = re.compile(r"(.+)_seed([0-9]+)_(raw|target|background)$")
+RAW = re.compile(r"(.+)_seed([0-9]+)_(raw|target|background|clean)$")
 MATCH_FIELDS = ("loading_model","loading_cases","scope","mode","profile",
                 "radiation_component","reference_loading_rays","radiance_units",
-                "snapshot","grid","configuration","packages","objective")
+                "snapshot","grid","configuration","packages","objective","wavelength_nm")
 
 
 def condition_identity(report):
@@ -46,28 +47,37 @@ def raw_groups(names):
 
 
 def expected_groups(report):
-    """Derive every expected raw acquisition from the completed report."""
-    settings=report["configuration"]["imaging"]
-    seeds=settings[report["mode"]]["seeds"]
-    if len(seeds)<2 or len(set(seeds))!=len(seeds):
-        raise ValueError("Require distinct independent seed replicates")
+    """Derive the entire planned experiment from configuration, not views."""
+    config=report["configuration"]
+    cloud,thermal,cases,illuminations,seeds=acquisition_conditions(
+        config,report["mode"],report["profile"],report["reference_loading_rays"])
+    if report["objective"]!=("cloud" if cloud else "target"):
+        raise ValueError("Report objective disagrees with plan")
+    if report["wavelength_nm"] not in config["imaging"][report["mode"]]["wavelengths_nm"]:
+        raise ValueError("Wavelength absent from planned band")
     expected={}
-    for view in report["views"]:
-        if report["objective"]=="cloud":
-            for case in view["cloud_cases"]:
-                prefix=case["array_prefix"].rsplit("_scenario",1)[0]
-                expected[prefix+"_raw"]=set(seeds)
-        else:
-            expected[view["array_prefix"]+"_target"]=set(seeds)
-            expected[view["background_array_prefix"]+"_background"]=set(seeds)
+    for vi,_ in enumerate(config["views"]):
+        prefix=f"wave0_view{vi}"
+        if not cloud:
+            expected[prefix+"_clean"]=set(seeds)
+        for li,_ in enumerate(cases):
+            base=f"{prefix}_load{li}"
+            if not cloud:
+                expected[base+"_target"]=set(seeds)
+            for si,illumination in enumerate(illuminations):
+                kind=("equilibrium_boundary" if thermal else
+                      illumination["name"] if cloud else f"sun{si}")
+                expected[f"{base}_{kind}"+("_raw" if cloud else "_background")]=set(seeds)
     if not expected:
-        raise ValueError("Completed report contains no acquisitions")
+        raise ValueError("Empty planned acquisition")
+    if len(report["views"])!=len(config["views"])*len(cases)*len(illuminations):
+        raise ValueError("Incomplete planned condition inventory")
     return expected
 
 
 def check_groups(groups,report):
     if {key:set(group) for key,group in groups.items()}!=expected_groups(report):
-        raise ValueError("Raw acquisitions do not match all reported conditions and seeds")
+        raise ValueError("Raw acquisitions do not match all planned conditions and seeds")
 
 
 def stokes_pair(cpu,gpu):

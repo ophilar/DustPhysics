@@ -133,6 +133,30 @@ def acquisition_profile(config, mode, profile):
     return resolved,controls
 
 
+def acquisition_conditions(config, mode, profile, reference_rays):
+    """Single authority for planned acquisition axes, independent of results."""
+    settings=config["imaging"]
+    band=settings[mode]
+    controls=settings["profiles"][profile]
+    cloud=controls.get("objective")=="cloud"
+    diffuse=controls.get("diffuse_illuminations")
+    thermal=mode=="thermal" and controls.get("radiation_component")!="external_scattering"
+    all_cases=loading_cases(reference_rays,settings["loading_reference_view"],
+                            settings["loading_reference_wavelength_m"],settings["reference_optical_depths"])
+    requested=controls["loading_selection"]
+    cases=[case for case in all_cases if case["requested_reference_tau"] in requested]
+    if not cases or len(cases)!=len(requested):
+        raise ValueError("Unknown, empty or duplicate loading in acquisition profile")
+    illuminations=([None] if thermal else diffuse[mode] if diffuse else
+                   settings["visible"]["illuminations"] if cloud and mode=="thermal" else band["illuminations"])
+    if not illuminations or (not thermal and len({i["name"] for i in illuminations})!=len(illuminations)):
+        raise ValueError("Require distinct named illumination conditions")
+    seeds=band["seeds"]
+    if len(seeds)<2 or len(set(seeds))!=len(seeds):
+        raise ValueError("Require independent replicate seeds")
+    return cloud,thermal,cases,illuminations,seeds
+
+
 def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays, *, mode, wavelength_nm, profile, reference_rays, variant=CPU_VARIANT):
     import mitsuba as mi
     select_polarized_variant(variant)
@@ -159,26 +183,14 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                         for items in cells.values()),default=0.)
     if "wavelength_nm" in controls and wavelength_nm!=controls["wavelength_nm"]:
         raise ValueError("Wavelength does not match acquisition profile")
-    all_cases=loading_cases(reference_rays,settings["loading_reference_view"],
-                            settings["loading_reference_wavelength_m"],settings["reference_optical_depths"])
-    requested=controls["loading_selection"]
-    cases=[case for case in all_cases if case["requested_reference_tau"] in requested]
-    if len(cases)!=len(requested):
-        raise ValueError("Unknown or duplicate loading in acquisition profile")
-    seeds=band["seeds"]
-    if len(seeds)<2 or len(set(seeds))!=len(seeds):
-        raise ValueError("Require independent replicate seeds")
+    cloud,thermal,cases,illuminations,seeds=acquisition_conditions(config,mode,profile,reference_rays)
     if thermal:
-        illuminations=[None] # one cold-volume unit-equilibrium boundary solve
         scenarios=settings["cloud"]["temperature_cases"] if cloud else band["temperature_cases"]
         if not scenarios or len({item["name"] for item in scenarios})!=len(scenarios):
             raise ValueError("Require distinct named temperature cases")
         from dustphysics.thermal import thermal_acquisition
     else:
         # Matched propagation directions across visible and LWIR scattering.
-        illuminations=diffuse[mode] if diffuse else (settings["visible"]["illuminations"] if cloud and mode=="thermal" else band["illuminations"])
-        if not illuminations or len({item["name"] for item in illuminations})!=len(illuminations):
-            raise ValueError("Require distinct named illumination conditions")
         for item in (() if diffuse else illuminations):
             direction=np.asarray(item["direction"],dtype=float)
             if direction.shape!=(3,) or not np.all(np.isfinite(direction)) or not np.isclose(np.linalg.norm(direction),1.,rtol=0,atol=1e-12):
@@ -216,14 +228,14 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
             "reference_loading_rays":reference_rays,
             "radiance_units":"W m^-3 sr^-1" if thermal or (diffuse and mode=="thermal") else "normalized monochromatic radiance","snapshot":snapshot,
             "grid":asdict(grid),"configuration":config,"native_variant":mi.variant(),
+            "wavelength_nm":wavelength_nm,
             "backend_admission":"reference" if variant==CPU_VARIANT else "experimental CUDA; compare with CPU before acceptance",
             "packages":{
-            name:version(name) for name in ("eradiate-mitsuba","miepython","numpy")},
+            name:version(name) for name in ("eradiate-mitsuba","drjit","miepython","numpy")},
             "objective":"cloud" if cloud else "target","complete":False,"views":[]}
-    arrays={}
+    from dustphysics.stokes_archive import StokesArchive
+    arrays=StokesArchive(output)
     def checkpoint():
-        np.savez_compressed(output/"stokes.partial.npz",**arrays)
-        (output/"stokes.partial.npz").replace(output/"stokes.npz")
         (output/"report.partial.json").write_text(json.dumps(report,indent=2,allow_nan=False))
         (output/"report.partial.json").replace(output/"report.json")
     tr=mi.ScalarTransform4f
@@ -288,7 +300,12 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                 return render_stokes(scene,seed=seed,spp=spp)
             prefix=f"wave{wi}_view{vi}"
             if not cloud:
-                clean_image=acquire(clean,illumination=None,emit=True,seed=seeds[0],spp=band["clean_spp"])
+                clean_images=[]
+                for seed in seeds:
+                    image=acquire(clean,illumination=None,emit=True,seed=seed,spp=band["clean_spp"])
+                    arrays[f"{prefix}_seed{seed}_clean"]=image
+                    clean_images.append(image)
+                clean_image=np.mean(clean_images,axis=0)
                 arrays[f"{prefix}_clean"]=clean_image
             ray, = (ray for ray in rays if ray["name"]==view["name"])
             row, = (row for row in ray["spectrum"] if row["wavelength_m"]==wavelength)
@@ -398,6 +415,7 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                     report["views"].append(condition)
                     # Retain each completed condition before a later dense case can time out.
                     checkpoint()
+    arrays.finish()
     report["complete"]=True
     (output/"report.partial.json").write_text(json.dumps(report,indent=2,allow_nan=False))
     (output/"report.partial.json").replace(output/"report.json")
