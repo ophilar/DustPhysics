@@ -4,10 +4,12 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: "17 5 * * 1"
 permissions:
   contents: read
 jobs:
-  secrets:
+  secret_scan:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -30,7 +32,7 @@ jobs:
       matrix:
         include:
           - profile: base
-            requirements: "-r requirements.txt"
+            requirements: "-r requirements.txt pytest==9.2.0"
           - profile: dda
             requirements: "-r requirements-dda.txt"
           - profile: transport
@@ -55,7 +57,7 @@ jobs:
           python -m venv "$RUNNER_TEMP/audit-env"
           "$RUNNER_TEMP/audit-env/bin/python" -m pip install pip-audit==2.10.1 bandit==1.9.4
           # Matrix values are repository-defined arguments, not user input.
-          python -m pip install --dry-run --ignore-installed --report resolution.json $REQUIREMENTS
+          python -m pip install --dry-run --ignore-installed --only-binary=:all: --report resolution.json $REQUIREMENTS
           python - <<'PY'
           import json
           from pathlib import Path
@@ -70,13 +72,13 @@ jobs:
           "$RUNNER_TEMP/audit-env/bin/python" -m pip_audit --strict --require-hashes --disable-pip -r resolved-lock.txt
       - name: Run static security analysis
         if: matrix.profile == 'base'
-        run: "$RUNNER_TEMP/audit-env/bin/python" -m bandit -r dustphysics scripts benchmarks -ll
+        run: |
+          "$RUNNER_TEMP/audit-env/bin/python" -m bandit -r dustphysics scripts benchmarks -ll
       - name: Run regression tests in the resolved environment
         if: matrix.profile == 'base'
         run: |
           python -m pip install --require-hashes -r resolved-lock.txt
           python -m unittest discover -s tests
-          python -m pip install pytest==9.1.1
           python -m pytest benchmarks/test_nofe_optical_pipeline.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
