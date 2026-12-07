@@ -8,6 +8,11 @@ from dustphysics.cloud_acquisition import cloud_maps
 
 
 class CloudViewerTests(unittest.TestCase):
+    def setUp(self):
+        from os import environ
+        from dustphysics.imaging import select_polarized_variant, CPU_VARIANT
+        select_polarized_variant(environ.get("DUSTPHYSICS_TEST_VARIANT", CPU_VARIANT))
+
     def test_render_actual_cloud_maps(self):
         with TemporaryDirectory() as tmp:
             p=Path(tmp)
