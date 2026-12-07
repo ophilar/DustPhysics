@@ -33,22 +33,22 @@ jobs:
         include:
           - profile: base
             python: '3.14'
-            requirements: "-r requirements.txt pytest==9.2.0"
+            lock: locks/test.txt
           - profile: dda
             python: '3.14'
-            requirements: "-r requirements-dda.txt"
+            lock: locks/dda.txt
           - profile: transport
             python: '3.14'
-            requirements: "-r requirements-transport.txt"
+            lock: locks/transport.txt
           - profile: eradiate
             python: '3.12'
-            requirements: "-r requirements.txt eradiate-mitsuba==0.6.0"
+            lock: locks/eradiate.txt
           - profile: catalog
             python: '3.14'
-            requirements: "dvas-api-client==0.7.3"
+            lock: locks/catalog.txt
           - profile: carla
             python: '3.12'
-            requirements: "carla==0.9.16 numpy==2.5.5"
+            lock: locks/carla.txt
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -56,26 +56,15 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: ${{ matrix.python }}
-      - name: Resolve exact environment and audit dependencies
+      - name: Audit committed hash-locked environment
         env:
-          REQUIREMENTS: ${{ matrix.requirements }}
+          LOCK: ${{ matrix.lock }}
         run: |
           python -m venv "$RUNNER_TEMP/audit-env"
           "$RUNNER_TEMP/audit-env/bin/python" -m pip install pip-audit==2.10.1 bandit==1.9.4
-          # Matrix values are repository-defined arguments, not user input.
-          python -m pip install --dry-run --ignore-installed --only-binary=:all: --report resolution.json $REQUIREMENTS
-          python - <<'PY'
-          import json
-          from pathlib import Path
-          rows = json.loads(Path("resolution.json").read_text())["install"]
-          lines = []
-          for row in rows:
-              metadata = row["metadata"]
-              digest = row["download_info"]["archive_info"]["hashes"]["sha256"]
-              lines.append(f'{metadata["name"]}=={metadata["version"]} --hash=sha256:{digest}')
-          Path("resolved-lock.txt").write_text("\n".join(sorted(lines)) + "\n")
-          PY
-          "$RUNNER_TEMP/audit-env/bin/python" -m pip_audit --strict --require-hashes --disable-pip -r resolved-lock.txt
+          "$RUNNER_TEMP/audit-env/bin/python" -m pip_audit --strict --require-hashes --disable-pip -r "$LOCK"
+          python -m pip install --require-hashes --only-binary=:all: -r "$LOCK"
+          python -m pip check
       - name: Run static security analysis
         if: matrix.profile == 'base'
         run: |
@@ -83,13 +72,5 @@ jobs:
       - name: Run regression tests in the resolved environment
         if: matrix.profile == 'base'
         run: |
-          python -m pip install --require-hashes -r resolved-lock.txt
           python -m unittest discover -s tests
           python -m pytest benchmarks/test_nofe_optical_pipeline.py
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: always()
-        with:
-          name: dependency-resolution-${{ matrix.profile }}
-          path: |
-            resolution.json
-            resolved-lock.txt

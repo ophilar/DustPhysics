@@ -24,7 +24,7 @@ jobs:
       - run: |
           sudo apt-get update
           sudo apt-get install -y gfortran libhdf5-dev liblapack-dev
-          python -m pip install numpy==2.5.5
+          python -m pip install --require-hashes --only-binary=:all: -r locks/base.txt
       - name: Acquire current upstream research-only comparator
         run: |
           git init "$RUNNER_TEMP/rtsos"
