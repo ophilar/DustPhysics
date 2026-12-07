@@ -11,6 +11,9 @@ on:
       - 'dustphysics/coupling.py'
       - 'dustphysics/transport.py'
       - 'dustphysics/imaging.py'
+      - 'dustphysics/stokes_archive.py'
+      - 'scripts/verify_native_wheel.py'
+      - 'locks/eradiate*.txt'
       - 'dustphysics/cloud_acquisition.py'
       - 'benchmarks/cloud_spectral.py'
       - 'dustphysics/thermal.py'
@@ -32,5 +35,11 @@ jobs:
       # Eradiate and upstream Mitsuba share the mitsuba namespace. Keep the
       # candidate in its own CI environment; do not install both distributions.
       - run: python -m pip install --require-hashes --only-binary=':all:' -r locks/eradiate.txt
+      - name: Verify actual installed native release against reviewed wheel
+        run: |
+          python -m pip download --no-deps --require-hashes --only-binary=:all: -r locks/eradiate-kernel.txt -d "$RUNNER_TEMP/kernel"
+          wheel=$(find "$RUNNER_TEMP/kernel" -name "*.whl")
+          digest=$(sha256sum "$wheel" | cut -d " " -f 1)
+          python -m scripts.verify_native_wheel "$wheel" "$digest"
       - run: python -m pip show eradiate-mitsuba drjit miepython
       - run: python -m unittest discover -s integration/eradiate -v

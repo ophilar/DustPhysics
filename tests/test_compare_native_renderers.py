@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 import numpy as np
 from benchmarks.compare_native_renderers import compare, paired_bound, MATCH_FIELDS
 from dustphysics.imaging import CPU_VARIANT, CUDA_VARIANT
+from copy import deepcopy
 
 
 class NativeRendererComparisonTests(unittest.TestCase):
@@ -28,19 +29,24 @@ class NativeRendererComparisonTests(unittest.TestCase):
             report.update(complete=True,objective="cloud",mode="visible",profile="fixture",
                           wavelength_nm=520,radiance_units="normalized",
                           reference_loading_rays=[{"name":"view","spectrum":[{"wavelength_m":5.2e-7,"optical_depth":1.}]}],
-                          configuration={"views":[{"name":"view"}],"imaging":{
-                              "film_height":1,"film_width":1,
+                          configuration={"grid":{"origin_m":[0,0,0],"spacing_m":[1,1,1],"shape":[1,1,1]},
+                              "views":[{"name":"view"}],"imaging":{
+                              "film_height":1,"film_width":1,"phase":{"max_weight_bytes":4},
                               "loading_reference_view":"view","loading_reference_wavelength_m":5.2e-7,
                               "reference_optical_depths":[3.],
-                              "profiles":{"fixture":{"objective":"cloud","loading_selection":[None]}},
+                              "profiles":{"fixture":{"objective":"cloud","loading_selection":[None],
+                                  "modes":["visible"],"grid_refinement":1,"film_refinement":1}},
                               "visible":{"seeds":[1,2,3,4],"wavelengths_nm":[520],"illuminations":[{"name":"sun"}]}}},
                           views=[{"cloud_cases":[{"array_prefix":"wave0_view0_load0_sun_scenario0"}]}])
+            report["native_wheel"]={"wheel_sha256":"a"*64,"package_tree_sha256":"b"*64}
+            plan=deepcopy(report["configuration"])
             data={f"wave0_view0_load0_sun_seed{i}_raw":np.ones((1,1,4)) for i in (1,2,3,4)}
             for path,variant in zip(paths,(CPU_VARIANT,CUDA_VARIANT)):
                 path.mkdir()
                 (path/"report.json").write_text(json.dumps(report|{"native_variant":variant}))
                 np.savez_compressed(path/"stokes.npz",**data)
-            options=dict(absolute=.01,relative=.01,confidence=.95,max_archive_bytes=100000)
+            options=dict(planned_config=plan,mode="visible",profile="fixture",wavelength_nm=520,
+                         absolute=.01,relative=.01,confidence=.95,max_archive_bytes=100000)
             self.assertTrue(compare(*paths,**options)["passed"])
             data.pop("wave0_view0_load0_sun_seed4_raw")
             np.savez_compressed(paths[1]/"stokes.npz",**data)
@@ -51,5 +57,7 @@ class NativeRendererComparisonTests(unittest.TestCase):
             report["configuration"]["views"].append({"name":"second"})
             for path,variant in zip(paths,(CPU_VARIANT,CUDA_VARIANT)):
                 (path/"report.json").write_text(json.dumps(report|{"native_variant":variant}))
-            with self.assertRaisesRegex(ValueError,"planned condition inventory"):
+            with self.assertRaisesRegex(ValueError,"independently supplied acquisition plan"):
                 compare(*paths,**options)
+            with self.assertRaisesRegex(ValueError,"planned condition inventory"):
+                compare(*paths,**(options|{"planned_config":report["configuration"]}))

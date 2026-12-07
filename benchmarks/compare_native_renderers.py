@@ -17,7 +17,7 @@ import numpy as np
 from scipy.stats import t
 
 from dustphysics.imaging import CPU_VARIANT, CUDA_VARIANT
-from benchmarks.vehicle_imaging import acquisition_conditions
+from benchmarks.vehicle_imaging import acquisition_conditions, acquisition_profile
 from scripts.source_acquisition import read_bounded_file, inspect_archive
 
 RAW = re.compile(r"(.+)_seed([0-9]+)_(raw|target|background|clean)$")
@@ -118,7 +118,8 @@ def open_evidence(path,max_archive_bytes):
                        "stokes_sha256":sha256(raw).hexdigest()}
 
 
-def compare(cpu_dir,gpu_dir,*,absolute,relative,confidence,max_archive_bytes):
+def compare(cpu_dir,gpu_dir,*,planned_config,mode,profile,wavelength_nm,
+            absolute,relative,confidence,max_archive_bytes):
     if (not all(isfinite(x) for x in (absolute,relative,confidence))
             or absolute<=0 or relative<0 or not 0<confidence<1):
         raise ValueError("Require explicit positive absolute margin and valid confidence")
@@ -126,6 +127,13 @@ def compare(cpu_dir,gpu_dir,*,absolute,relative,confidence,max_archive_bytes):
     gpu,raw_b,hash_b=open_evidence(Path(gpu_dir),max_archive_bytes)
     if cpu.get("native_variant")!=CPU_VARIANT or gpu.get("native_variant")!=CUDA_VARIANT:
         raise ValueError("Require explicit CPU reference and CUDA candidate")
+    resolved,_=acquisition_profile(planned_config,mode,profile)
+    for report in (cpu,gpu):
+        if (report["configuration"]!=resolved or report["mode"]!=mode
+                or report["profile"]!=profile or report["wavelength_nm"]!=wavelength_nm):
+            raise ValueError("Native report differs from independently supplied acquisition plan")
+    if not cpu.get("native_wheel") or cpu["native_wheel"]!=gpu.get("native_wheel"):
+        raise ValueError("CPU and CUDA must use the same verified native wheel")
     if condition_identity(cpu)!=condition_identity(gpu):
         raise ValueError("Native acquisitions differ in physical or numerical configuration")
     with np.load(BytesIO(raw_a),allow_pickle=False) as a, np.load(BytesIO(raw_b),allow_pickle=False) as b:
@@ -155,6 +163,8 @@ def compare(cpu_dir,gpu_dir,*,absolute,relative,confidence,max_archive_bytes):
     return {"scope":"paired-seed simultaneous raw Stokes equivalence screen",
             "passed":all(row["passed"] for row in results.values()),
             "cpu":hash_a,"cuda":hash_b,"profile":cpu["profile"],"mode":cpu["mode"],
+            "wavelength_nm":wavelength_nm,"native_wheel":cpu["native_wheel"],
+            "plan_sha256":sha256(json.dumps(planned_config,sort_keys=True).encode()).hexdigest(),
             "radiance_units":cpu["radiance_units"],"absolute_margin":absolute,
             "relative_margin":relative,"confidence":confidence,"comparisons":n_tests,
             "acquisitions":results}
@@ -162,13 +172,18 @@ def compare(cpu_dir,gpu_dir,*,absolute,relative,confidence,max_archive_bytes):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    for key in ("cpu","cuda","output"):
+    for key in ("cpu","cuda","config","output"):
         p.add_argument("--"+key,type=Path,required=True)
     for key in ("absolute","relative","confidence"):
         p.add_argument("--"+key,type=float,required=True)
     p.add_argument("--max-archive-bytes",type=int,required=True)
+    p.add_argument("--mode",choices=("visible","thermal"),required=True)
+    p.add_argument("--profile",required=True)
+    p.add_argument("--wavelength-nm",type=int,required=True)
     args=p.parse_args()
-    result=compare(args.cpu,args.cuda,absolute=args.absolute,relative=args.relative,
+    plan=json.loads(read_bounded_file(args.config,max_bytes=16*1024**2))
+    result=compare(args.cpu,args.cuda,planned_config=plan,mode=args.mode,profile=args.profile,
+                   wavelength_nm=args.wavelength_nm,absolute=args.absolute,relative=args.relative,
                    confidence=args.confidence,max_archive_bytes=args.max_archive_bytes)
     with args.output.open("x") as stream:
         json.dump(result,stream,indent=2,allow_nan=False)

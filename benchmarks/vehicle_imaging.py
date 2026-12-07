@@ -157,7 +157,14 @@ def acquisition_conditions(config, mode, profile, reference_rays):
     return cloud,thermal,cases,illuminations,seeds
 
 
-def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays, *, mode, wavelength_nm, profile, reference_rays, variant=CPU_VARIANT):
+def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays, *, mode, wavelength_nm, profile, reference_rays, variant=CPU_VARIANT,
+                          wheel=None, wheel_sha256=None):
+    native_wheel=None
+    if wheel is not None or wheel_sha256 is not None or variant!=CPU_VARIANT:
+        if wheel is None or wheel_sha256 is None:
+            raise ValueError("Require reviewed native wheel and SHA-256 for experimental rendering")
+        from scripts.verify_native_wheel import verify_wheel
+        native_wheel=verify_wheel(wheel,wheel_sha256)
     import mitsuba as mi
     select_polarized_variant(variant)
     settings=config["imaging"]
@@ -228,7 +235,7 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
             "reference_loading_rays":reference_rays,
             "radiance_units":"W m^-3 sr^-1" if thermal or (diffuse and mode=="thermal") else "normalized monochromatic radiance","snapshot":snapshot,
             "grid":asdict(grid),"configuration":config,"native_variant":mi.variant(),
-            "wavelength_nm":wavelength_nm,
+            "wavelength_nm":wavelength_nm,"native_wheel":native_wheel,
             "backend_admission":"reference" if variant==CPU_VARIANT else "experimental CUDA; compare with CPU before acceptance",
             "packages":{
             name:version(name) for name in ("eradiate-mitsuba","drjit","miepython","numpy")},
