@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'scripts/run_vehicle_wake.sh'
+      - 'locks/openfoam-noble-amd64.txt'
       - 'benchmarks/vehicle_dust.py'
       - 'benchmarks/vehicle-dust-source.json'
       - '.github/workflows/vehicle-wake.yml'
@@ -16,31 +17,20 @@ jobs:
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - name: Resolve current signed Foundation package
+      - name: Read reviewed native package lock
         id: openfoam
-        timeout-minutes: 8
-        env:
-          OPENFOAM_KEY_FINGERPRINT: ${{ vars.OPENFOAM_KEY_FINGERPRINT }}
         run: |
-          [[ "$OPENFOAM_KEY_FINGERPRINT" =~ ^[A-Fa-f0-9]{40}$ ]]
-          curl --fail --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 20 --max-time 90 https://dl.openfoam.org/gpg.key -o "$RUNNER_TEMP/openfoam.asc"
-          actual=$(gpg --batch --show-keys --with-colons "$RUNNER_TEMP/openfoam.asc" | awk -F: '/^pub:/{p=1;next} p && /^fpr:/{print $10;p=0}')
-          [[ "$actual" == "${OPENFOAM_KEY_FINGERPRINT^^}" ]]
-          sudo install -m 0644 "$RUNNER_TEMP/openfoam.asc" /etc/apt/keyrings/openfoam.asc
-          echo 'deb [signed-by=/etc/apt/keyrings/openfoam.asc] https://dl.openfoam.org/ubuntu noble main dev' | sudo tee /etc/apt/sources.list.d/openfoam-dev.list
-          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=45 -o Acquire::https::Timeout=45 update
-          version=$(apt-cache policy openfoam-dev | awk '/Candidate:/ {print $2}')
-          digest=$(apt-cache show "openfoam-dev=$version" | awk '/^SHA256: / {print $2}' | sort -u)
-          [[ "$digest" =~ ^[a-f0-9]{64}$ ]]
+          read -r version digest < locks/openfoam-noble-amd64.txt
+          [[ "$version" =~ ^[0-9]{8}$ && "$digest" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$(dpkg --print-architecture)" == amd64 ]]
           printf 'version=%s\nsha256=%s\n' "$version" "$digest" >> "$GITHUB_OUTPUT"
-          printf 'Current OpenFOAM package: %s (%s)\n' "$version" "$digest"
       - name: Restore verified package download
         id: package-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ runner.temp }}/openfoam-package/openfoam-dev.deb
           key: openfoam-dev-noble-${{ runner.arch }}-${{ steps.openfoam.outputs.sha256 }}
-      - name: Download current package on cache miss
+      - name: Download exact reviewed package on cache miss
         if: steps.package-cache.outputs.cache-hit != 'true'
         timeout-minutes: 20
         env:
@@ -48,9 +38,11 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/openfoam-package"
           cd "$RUNNER_TEMP/openfoam-package"
-          apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=45 -o Acquire::https::Timeout=45 download "openfoam-dev=$VERSION"
-          mv openfoam-dev_*.deb openfoam-dev.deb
-      - name: Verify package against signed APT metadata
+          curl --fail --show-error --location --proto '=https' --proto-redir '=https' \
+            --retry 2 --connect-timeout 20 --max-time 900 --max-filesize 200000000 \
+            "https://downloads.sourceforge.net/project/foam/foam/ubuntu/dists/noble/dev/binary-amd64/openfoam-dev_${VERSION}_amd64.deb" \
+            --output openfoam-dev.deb
+      - name: Verify package against independently recorded SHA-256
         env:
           SHA256: ${{ steps.openfoam.outputs.sha256 }}
         run: |
@@ -67,6 +59,7 @@ jobs:
         env:
           VERSION: ${{ steps.openfoam.outputs.version }}
         run: |
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=45 -o Acquire::https::Timeout=45 update
           sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=45 -o Acquire::https::Timeout=45 install -y "$RUNNER_TEMP/openfoam-package/openfoam-dev.deb"
           installed=$(dpkg-query -W -f='${Version}' openfoam-dev)
           printf 'Installed OpenFOAM: %s\n' "$installed"
