@@ -15,13 +15,19 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Resolve current signed Foundation package
         id: openfoam
         timeout-minutes: 8
+        env:
+          OPENFOAM_KEY_FINGERPRINT: ${{ vars.OPENFOAM_KEY_FINGERPRINT }}
         run: |
-          curl --fail --show-error --location --connect-timeout 20 --max-time 90 https://dl.openfoam.org/gpg.key | sudo tee /etc/apt/trusted.gpg.d/openfoam.asc >/dev/null
-          echo 'deb [signed-by=/etc/apt/trusted.gpg.d/openfoam.asc] http://dl.openfoam.org/ubuntu noble main dev' | sudo tee /etc/apt/sources.list.d/openfoam-dev.list
+          [[ "$OPENFOAM_KEY_FINGERPRINT" =~ ^[A-Fa-f0-9]{40}$ ]]
+          curl --fail --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 20 --max-time 90 https://dl.openfoam.org/gpg.key -o "$RUNNER_TEMP/openfoam.asc"
+          actual=$(gpg --batch --show-keys --with-colons "$RUNNER_TEMP/openfoam.asc" | awk -F: '/^pub:/{p=1;next} p && /^fpr:/{print $10;p=0}')
+          [[ "$actual" == "${OPENFOAM_KEY_FINGERPRINT^^}" ]]
+          sudo install -m 0644 "$RUNNER_TEMP/openfoam.asc" /etc/apt/keyrings/openfoam.asc
+          echo 'deb [signed-by=/etc/apt/keyrings/openfoam.asc] https://dl.openfoam.org/ubuntu noble main dev' | sudo tee /etc/apt/sources.list.d/openfoam-dev.list
           sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=45 -o Acquire::https::Timeout=45 update
           version=$(apt-cache policy openfoam-dev | awk '/Candidate:/ {print $2}')
           digest=$(apt-cache show "openfoam-dev=$version" | awk '/^SHA256: / {print $2}' | sort -u)
@@ -30,7 +36,7 @@ jobs:
           printf 'Current OpenFOAM package: %s (%s)\n' "$version" "$digest"
       - name: Restore verified package download
         id: package-cache
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ runner.temp }}/openfoam-package/openfoam-dev.deb
           key: openfoam-dev-noble-${{ runner.arch }}-${{ steps.openfoam.outputs.sha256 }}
@@ -52,7 +58,7 @@ jobs:
           printf '%s  openfoam-dev.deb\n' "$SHA256" | sha256sum --check
       - name: Save verified package before simulation
         if: steps.package-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ runner.temp }}/openfoam-package/openfoam-dev.deb
           key: openfoam-dev-noble-${{ runner.arch }}-${{ steps.openfoam.outputs.sha256 }}
@@ -68,7 +74,7 @@ jobs:
       - name: Run extended DrivAer carrier wake and prescribed dust replay
         run: bash scripts/run_vehicle_wake.sh vehicle-wake-evidence run 2 packaged benchmarks/vehicle-dust-source.json
       - if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: vehicle-wake-evidence
           path: |

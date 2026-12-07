@@ -20,11 +20,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
-          python-version: '3.x'
-      - uses: actions/download-artifact@v8
+          python-version: '3.14'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: cesam-measurement-evidence
           run-id: ${{ inputs.acquisition_run_id || '46647888311' }}
@@ -32,7 +32,7 @@ jobs:
           path: cesam-measurements
       - run: python -m unittest discover -s tests -p test_cesam_ingestion.py
       - run: python -m scripts.ingest_cesam_measurements --source cesam-measurements --output cesam-observations.json
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: cesam-observation-evidence
           path: cesam-observations.json
