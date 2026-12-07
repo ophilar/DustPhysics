@@ -1,0 +1,41 @@
+name: SOCRATES aerosol interface
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - dustphysics/aerosol.py
+      - dustphysics/socrates.py
+      - tests/test_socrates.py
+      - .github/workflows/socrates.yml
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: FormingWorlds/SOCRATES
+          ref: 4a7bfd9c0cd7caa9565fbee2b9c2511adaf0c0fd
+          path: .native/socrates
+          persist-credentials: false
+          submodules: recursive
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.14'
+      - run: python -m pip install --require-hashes --only-binary=:all: -r locks/test.txt
+      - run: sudo apt-get update && sudo apt-get install -y gfortran libnetcdff-dev
+      - name: Compile recorded SOCRATES
+        working-directory: .native/socrates
+        run: |
+          ./configure double
+          ./build_code
+          make -C bin -j2
+          test -x bin/scatter_average_90
+      - name: Exercise real native band averaging
+        run: SOCRATES_ROOT="$PWD/.native/socrates" python -m unittest discover -s tests -p test_socrates.py -v
