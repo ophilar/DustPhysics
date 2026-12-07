@@ -1,5 +1,5 @@
 """Sample published laboratory optical constants with upstream provenance."""
-import argparse,json,subprocess
+import argparse,json,subprocess,shutil
 from pathlib import Path
 from dataclasses import asdict
 from dustphysics.material_data import TabulatedMaterial
@@ -13,8 +13,12 @@ RECORDS=(
 def run(database,output,wavelengths):
     database=Path(database).resolve()
     output=Path(output)
-    revision=subprocess.check_output(["git","-C",str(database),"rev-parse","HEAD"],text=True).strip()
-    if subprocess.check_output(["git","-C",str(database),"status","--porcelain"],text=True).strip():
+    found=shutil.which("git")
+    if found is None or not Path(found).is_absolute():
+        raise RuntimeError("Require an absolute trusted Git executable")
+    git=str(Path(found).resolve(strict=True))
+    revision=subprocess.check_output([git,"-C",str(database),"rev-parse","HEAD"],text=True,timeout=60).strip()
+    if subprocess.check_output([git,"-C",str(database),"status","--porcelain"],text=True,timeout=60).strip():
         raise ValueError("Refuse modified upstream optical database")
     tables=[TabulatedMaterial.from_yaml(database/path) for path in RECORDS]
     samples=[]

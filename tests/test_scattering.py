@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from dustphysics.scattering import SphereCase, Efficiencies, mie_sphere, discrepancy, read_adda_efficiencies, read_adda_cross_sections
+from dustphysics.scattering import SphereCase, Efficiencies, mie_sphere, discrepancy, read_adda_efficiencies, read_adda_cross_sections, run_adda
 
 class ScatteringTests(unittest.TestCase):
     def test_index_matched_sphere(self):
@@ -63,3 +63,9 @@ class ScatteringTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 read_adda_cross_sections(path)
             self.assertAlmostEqual(read_adda_cross_sections(path, absorption_roundoff_fraction=1e-8)[1], -1e-21)
+
+    def test_invalid_timeout_rejected_before_native_execution(self):
+        case=SphereCase(1e-6,550e-9,1.5,0.01)
+        for timeout in (0,-1,float("inf"),float("nan"),True):
+            with self.subTest(timeout=timeout),self.assertRaisesRegex(ValueError,"timeout"):
+                run_adda(case,16,8,"unused","unused",timeout,shape=("sphere",))

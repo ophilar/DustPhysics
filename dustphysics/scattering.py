@@ -105,6 +105,8 @@ def read_adda_cross_sections(path, *, absorption_roundoff_fraction=0.0):
 
 def run_adda(case, grid, residual_exponent, executable, directory, timeout_seconds, *, shape, options=(), dipole_spacing_m=None, materials=None):
     """Run a native ADDA shape with explicit geometry and retain the complete output."""
+    if isinstance(timeout_seconds,bool) or not isfinite(timeout_seconds) or timeout_seconds <= 0:
+        raise ValueError("Supply finite positive solver timeout")
     if not isfinite(residual_exponent) or residual_exponent <= 0:
         raise ValueError("Supply positive solver residual exponent")
     if dipole_spacing_m is None:

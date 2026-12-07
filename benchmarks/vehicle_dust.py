@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+from scripts.source_acquisition import read_bounded_file
 
 
 def positive(value):
@@ -79,8 +80,21 @@ def injections(config):
     return "{\n"+"\n".join(models)+"\n}", expected_mass
 
 
+def foam_dictionary_path(upstream, appbin):
+    upstream=Path(upstream).resolve(strict=True)
+    appbin=Path(appbin)
+    if not appbin.is_absolute():
+        raise ValueError("Require absolute OpenFOAM application directory")
+    executable=(appbin/"foamDictionary").resolve(strict=True)
+    if not executable.is_relative_to(upstream) or not executable.is_file() or not os.access(executable,os.X_OK):
+        raise ValueError("Untrusted foamDictionary executable")
+    return str(executable)
+
+
 def configure(case, source, carrier_time, upstream):
-    config=json.loads(source.read_text())
+    raw=read_bounded_file(source,max_bytes=1024**2)
+    config=json.loads(raw)
+    foam_dictionary=foam_dictionary_path(upstream,os.environ["FOAM_APPBIN"])
     models,expected=injections(config)
     carrier=positive(carrier_time)
     carrier_dir=case/format(carrier,"g")
@@ -98,9 +112,9 @@ def configure(case, source, carrier_time, upstream):
     # Reuse the installed functions tutorial dictionary, not a second solver policy.
     for name in ("functions","fvSolution"):
         shutil.copyfile(template/"system"/name,case/"system"/name)
-    subprocess.run(["foamDictionary",str(case/"system/fvSolution"),"-entry","PIMPLE","-value"],check=True)
+    subprocess.run([foam_dictionary,str(case/"system/fvSolution"),"-entry","PIMPLE","-value"],check=True,timeout=60)
     def set_entry(file,key,value):
-        subprocess.run(["foamDictionary",str(case/file),"-entry",key,"-set",str(value)],check=True)
+        subprocess.run([foam_dictionary,str(case/file),"-entry",key,"-set",str(value)],check=True,timeout=60)
     cloud="constant/cloudProperties"
     # Reuse native momentumCloud runtime registration name "cloud".
     set_entry(cloud,"type","cloud")
@@ -125,7 +139,7 @@ def configure(case, source, carrier_time, upstream):
                       ("writeInterval",config["write_interval_s"]),("purgeWrite",0),
                       ("adjustTimeStep","no")):
         set_entry(control,key,value)
-    (case/"dust-source.json").write_bytes(source.read_bytes())
+    (case/"dust-source.json").write_bytes(raw)
     print(json.dumps({"scope":"prescribed-source frozen RANS carrier replay, not calibrated entrainment",
                       "carrier_time":carrier,"expected_introduced_mass_kg":expected,
                       "source_count":len(config["sources"]),"deposition":"native stick; retain active field for airborne optics"}))

@@ -1,6 +1,8 @@
 import unittest
+import tempfile
+from pathlib import Path
 
-from benchmarks.vehicle_dust import injections
+from benchmarks.vehicle_dust import injections, foam_dictionary_path
 
 
 class VehicleDustSourceTests(unittest.TestCase):
@@ -29,3 +31,26 @@ class VehicleDustSourceTests(unittest.TestCase):
             config["sources"][0][key]=value
             with self.subTest(key=key),self.assertRaises(ValueError):
                 injections(config)
+
+    def test_foam_dictionary_must_belong_to_upstream(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            upstream=root/"upstream"
+            appbin=upstream/"bin"
+            appbin.mkdir(parents=True)
+            binary=appbin/"foamDictionary"
+            binary.write_text("test file")
+            binary.chmod(0o700)
+            self.assertEqual(foam_dictionary_path(upstream,appbin),str(binary.resolve()))
+            other=root/"other"
+            other.mkdir()
+            (other/"foamDictionary").symlink_to(binary)
+            with self.assertRaises(ValueError):
+                foam_dictionary_path(upstream,Path("bin"))
+            binary.unlink()
+            outside=other/"native"
+            outside.write_text("test file")
+            outside.chmod(0o700)
+            binary.symlink_to(outside)
+            with self.assertRaisesRegex(ValueError,"Untrusted"):
+                foam_dictionary_path(upstream,appbin)
