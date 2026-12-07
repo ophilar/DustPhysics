@@ -15,8 +15,12 @@ class CinematicColorTests(unittest.TestCase):
         select_polarized_variant(CPU_VARIANT)
         waves=np.arange(360.,831.,5.)*1e-9
         weights=observer_weights(waves)
-        # Equal energy spectrum: native integral of ybar is about 106.75 nm.
-        self.assertAlmostEqual(weights[:,1].sum(),683*106.7502594e-9,delta=2e-8)
+        # Independent exact integral of the native piecewise-linear CIE table.
+        # The kernel normalization constant is approximate, not this integral.
+        import mitsuba as mi
+        ybar=np.asarray([float(mi.cie1931_y(float(w*1e9))) for w in waves])
+        expected=683*np.trapezoid(ybar,waves)
+        self.assertAlmostEqual(weights[:,1].sum(),expected,delta=1e-10)
         with self.assertRaises(ValueError):
             observer_weights(waves[::2])
         with self.assertRaises(ValueError):
@@ -40,7 +44,7 @@ class CinematicColorTests(unittest.TestCase):
             out=root/"color"
             render_color(root,out,exposure=.01,max_frame_bytes=4096)
             xyz=np.load(out/"xyz.npy",allow_pickle=False)
-            self.assertAlmostEqual(float(xyz[0,0,1]),683*106.7502594e-3,delta=.02)
+            self.assertAlmostEqual(float(xyz[0,0,1]),expected*1e6,delta=.02)
             self.assertTrue((out/"linear_rgb.exr").is_file())
             self.assertTrue((out/"preview.png").read_bytes().startswith(b"\x89PNG"))
 
@@ -74,6 +78,8 @@ class CinematicColorTests(unittest.TestCase):
             out=root/"display"
             render_color(run,out,exposure=.01,max_frame_bytes=4096)
             xyz=np.load(out/"xyz.npy",allow_pickle=False)
-            self.assertAlmostEqual(float(xyz[0,0,1]),
-                .3/np.pi*683*106.7502594e-3,delta=.2)
+            import mitsuba as mi
+            ybar=np.asarray([float(mi.cie1931_y(float(w*1e9))) for w in waves])
+            expected=.3/np.pi*683*1e6*np.trapezoid(ybar,waves)
+            self.assertAlmostEqual(float(xyz[0,0,1]),expected,delta=.2)
             self.assertTrue((out/"preview.png").is_file())

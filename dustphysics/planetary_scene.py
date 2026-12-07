@@ -103,7 +103,14 @@ def spherical_scene(snapshot, optics, index):
     if (any(type(v) is not int or v<1 for v in (width,height,spp))
             or width*height>16_777_216 or not 0<camera["fov_deg"]<180):
         raise ValueError("Invalid camera or film budget")
-    sensor = {"type":"perspective","to_world":mi.ScalarTransform4f.look_at(origin=origin.tolist(),
+    # Native defaults clip at 10 km, which removes an orbital planet entirely.
+    # Enclose the complete atmosphere in the camera depth interval in SI units.
+    distance = float(np.linalg.norm(origin))
+    near_clip = min(0.01, (distance-top)/2)
+    far_clip = 2*(distance+top)
+    if not 0 < near_clip < far_clip <= np.finfo(np.float32).max:
+        raise ValueError("Camera clipping interval outside native range")
+    sensor = {"type":"perspective","near_clip":near_clip,"far_clip":far_clip,"to_world":mi.ScalarTransform4f.look_at(origin=origin.tolist(),
                target=target.tolist(),up=up.tolist()),"fov":camera["fov_deg"],"fov_axis":"x",
                "film":{"type":"hdrfilm","width":width,"height":height,"rfilter":{"type":"box"}},
                "sampler":{"type":"independent","sample_count":spp}}

@@ -39,3 +39,5 @@ independent scatterers; no terrain, thermal emission or cloud geometry yet.
 ## Cinematic color output
 
 Render a complete 360–830 nm grid with at most 5 nm spacing. Then run `python -m dustphysics.cinematic_color --run <native-run> --output <new-color-directory> --exposure <positive-display-scale> --max-frame-bytes <budget> --max-gap-nm 5` in the same locked renderer environment. The native Mitsuba CIE observer and XYZ transform are reused; exact piecewise-linear spectral integration yields physical XYZ (Y in cd/m²), signed linear RGB NumPy and HDR EXR, plus an explicitly exposed sRGB PNG. To use an explicit reference-white luminance in cd/m², set exposure to its reciprocal. Display clipping is measured; HDR and raw Stokes remain intact. Spectral and Monte Carlo convergence still require explicit refinement studies.
+
+Orbital cameras explicitly derive a clipping interval in metres from the planet and atmospheric extent; the native 10 km far-plane default is unsuitable for planetary scenes. Observer regression uses independent trapezoidal integration of native CIE samples rather than the approximate upstream normalization constant.
