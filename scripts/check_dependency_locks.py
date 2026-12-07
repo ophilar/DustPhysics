@@ -37,6 +37,8 @@ def check():
         "eradiate": "requirements-eradiate.txt",
         "carla": "requirements-carla.txt",
         "catalog": "requirements-catalog.txt",
+        "audit-3.14": "requirements-audit.txt",
+        "audit-3.12": "requirements-audit.txt",
     }
     for profile, manifest in profiles.items():
         direct = pins(ROOT / manifest, locked=False)
@@ -45,7 +47,7 @@ def check():
                  if resolved.get(name) != version}
         if drift:
             raise ValueError(f"Lock drift in {profile}: {drift}")
-    print("All seven dependency locks agree with direct requirements.")
+    print(f"All {len(profiles)} dependency locks agree with direct requirements.")
 
 if __name__ == "__main__":
     check()

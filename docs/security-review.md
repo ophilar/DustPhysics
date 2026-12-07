@@ -13,3 +13,7 @@ Keep reporting these findings; no broad rule suppressions. The new changes requi
 ## Remaining external boundaries
 
 CESAM exact CAD remains gated by the publisher's HTTP 404. Native OpenFOAM package/source builds and vehicle wake replay require successful runtime evidence. Both historical topic branches have been merged; their deletion requires authenticated Git ref deletion. Linux wheel locks cover the tested platforms only. No claim of absolute software security is implied.
+
+## Follow-up remediation
+
+Security run 47807729608 passed all seven jobs; native ADDA integration passed. The memory-hardening commit passed 130 unittest cases, two pytest cases, native polarized volume admission, Mitsuba transport and OpenFOAM artifact optical replay. Audit-tool wheels are now locked using the two actual pip resolution artifacts (16053428223 and 16052863689). Both platform-specific audit environments are themselves vulnerability-audited. These new locks require fresh verification. The NOFE/phase bounds constrain retained values and input size, not total process RSS or device allocations.
