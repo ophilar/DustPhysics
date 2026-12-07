@@ -95,3 +95,23 @@ jobs:
         run: |
           python -m unittest discover -s tests
           python -m pytest benchmarks/test_nofe_optical_pipeline.py
+
+  cuda_build_dependency_resolution:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+      - name: Resolve wheel-only build dependencies for review
+        run: |
+          python -m venv "$RUNNER_TEMP/build-resolution"
+          "$RUNNER_TEMP/build-resolution/bin/python" -m pip install --dry-run --ignore-installed --only-binary=:all: --report build-resolution.json \
+            'scikit-build-core' 'nanobind==2.14.0' 'drjit==1.5.0' 'typing_extensions>=4.12' 'setuptools-scm[simple]>=8' cmake ninja
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: eradiate-build-dependency-resolution
+          path: build-resolution.json
