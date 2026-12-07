@@ -1,0 +1,87 @@
+name: Security audit
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  secrets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan all available refs and history; redact findings
+        run: |
+          image=ghcr.io/gitleaks/gitleaks@sha256:b109bc5f8f76a38196a3e413704fc5b9e3c32360bce4e4b603bd6f45b3721dbb
+          docker pull "$image"
+          docker run --rm --network none --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo \
+            -v "$GITHUB_WORKSPACE:/repo:ro" "$image" git --log-opts="--all" --redact=100 --no-banner /repo
+  python:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - profile: base
+            requirements: "-r requirements.txt"
+          - profile: dda
+            requirements: "-r requirements-dda.txt"
+          - profile: transport
+            requirements: "-r requirements-transport.txt"
+          - profile: eradiate
+            requirements: "-r requirements.txt eradiate-mitsuba==0.6.0"
+          - profile: catalog
+            requirements: "dvas-api-client==0.7.3"
+          - profile: carla
+            requirements: "carla==0.9.16 numpy==2.5.5"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+      - name: Resolve exact environment and audit dependencies
+        env:
+          REQUIREMENTS: ${{ matrix.requirements }}
+        run: |
+          python -m venv "$RUNNER_TEMP/audit-env"
+          "$RUNNER_TEMP/audit-env/bin/python" -m pip install pip-audit==2.10.1 bandit==1.9.4
+          # Matrix values are repository-defined arguments, not user input.
+          python -m pip install --dry-run --ignore-installed --report resolution.json $REQUIREMENTS
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          rows = json.loads(Path("resolution.json").read_text())["install"]
+          lines = []
+          for row in rows:
+              metadata = row["metadata"]
+              digest = row["download_info"]["archive_info"]["hashes"]["sha256"]
+              lines.append(f'{metadata["name"]}=={metadata["version"]} --hash=sha256:{digest}')
+          Path("resolved-lock.txt").write_text("\n".join(sorted(lines)) + "\n")
+          PY
+          "$RUNNER_TEMP/audit-env/bin/python" -m pip_audit --strict --require-hashes --disable-pip -r resolved-lock.txt
+      - name: Run static security analysis
+        if: matrix.profile == 'base'
+        run: "$RUNNER_TEMP/audit-env/bin/python" -m bandit -r dustphysics scripts benchmarks -ll
+      - name: Run regression tests in the resolved environment
+        if: matrix.profile == 'base'
+        run: |
+          python -m pip install --require-hashes -r resolved-lock.txt
+          python -m unittest discover -s tests
+          python -m pip install pytest==9.1.1
+          python -m pytest benchmarks/test_nofe_optical_pipeline.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: dependency-resolution-${{ matrix.profile }}
+          path: |
+            resolution.json
+            resolved-lock.txt
