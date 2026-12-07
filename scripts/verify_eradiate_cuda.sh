@@ -3,14 +3,17 @@
 # Invoke inside the isolated environment containing the reviewed source-built
 # Eradiate wheel and platform-audited dependencies. No automatic installation.
 set -euo pipefail
-if [[ $# != 1 ]]; then
-    echo "Usage: $0 <new-evidence-directory>" >&2
+if [[ $# != 3 ]]; then
+    echo "Usage: $0 <new-evidence-directory> <reviewed-built-wheel> <reviewed-sha256>" >&2
     exit 2
 fi
 out=$(realpath -m "$1")
+wheel=$(realpath -e "$2")
+expected_sha="$3"
 mkdir "$out"
 cd "$(dirname "$0")/.."
 nvidia-smi --query-gpu=name,uuid,driver_version,memory.total --format=csv > "$out/gpu.csv"
+python -m scripts.verify_native_wheel "$wheel" "$expected_sha" > "$out/wheel-verification.json"
 python - <<'PY' > "$out/native-environment.json"
 import json
 import sys
