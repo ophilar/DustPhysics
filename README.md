@@ -55,7 +55,7 @@ Install the pinned benchmark tooling with `python -m pip install -r requirements
 python -m benchmarks.dda_crosscheck --help
 ```
 
-The cross-check uses upstream dda-bench and ddscatcli for execution and extraction. Both engines must produce finite results and separately satisfy the explicit absolute/relative Mie budget. The selected sphere material comes from the upstream benchmark's dielectric table. Raw outputs, inputs, package versions and binary hashes are retained. This is not a reproduction of the paper's modified-engine floating-point equivalence experiment. Run `scripts/verify_ddscat.sh dda-evidence` to resolve the newest official source archive, compile DDSCAT and ADDA, and execute the native comparison. Native DDSCAT build and ADDA–DDSCAT–Mie comparison passed ([evidence](https://github.com/ophilar/DustPhysics/actions/runs/46485440030)).
+The cross-check uses upstream dda-bench and ddscatcli for execution and extraction. Both engines must produce finite results and separately satisfy the explicit absolute/relative Mie budget. The selected sphere material comes from the upstream benchmark's dielectric table. Raw outputs, inputs, package versions and binary hashes are retained. This is not a reproduction of the paper's modified-engine floating-point equivalence experiment. Run `scripts/verify_ddscat.sh dda-evidence` to fetch the reviewed official source archive and verify its recorded SHA-256, compile DDSCAT and ADDA, and execute the native comparison. Native DDSCAT build and ADDA–DDSCAT–Mie comparison passed ([evidence](https://github.com/ophilar/DustPhysics/actions/runs/46485440030)).
 
 ## Radiative-transport interface
 
@@ -92,3 +92,5 @@ See [engine ownership](docs/engine-ownership.md) for native coupled-cluster evid
 ## Security and dependency updates
 
 Use reviewed exact releases and native Git revisions. Update these explicitly with numerical regression and vulnerability checks. Dense scalar optical arrays have a default 512 MiB allocation budget; native renderer memory is separate. Direct version pins are not a transitive hash lock; resolve and audit the environment before claiming security acceptance.
+
+The OpenFOAM package CI requires the repository variable `OPENFOAM_KEY_FINGERPRINT` to contain the independently verified Foundation primary key fingerprint. DDSCAT's archive digest is anchored to the successful native comparison run 46485440030. Refresh these trust anchors explicitly; never accept a hash or key obtained from the same unreviewed download merely because it matches.

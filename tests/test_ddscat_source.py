@@ -3,7 +3,7 @@ import tarfile
 import io
 import tempfile
 from pathlib import Path
-from scripts.fetch_ddscat import select_archive, extract_source
+from scripts.fetch_ddscat import select_archive, extract_source, verify_source
 
 class DDSCATSourceTests(unittest.TestCase):
     def test_latest_official_source_only(self):
@@ -34,3 +34,7 @@ class DDSCATSourceTests(unittest.TestCase):
                 bundle.addfile(entry)
             with self.assertRaisesRegex(ValueError, "Unsafe"):
                 extract_source(archive, root / "out", max_bytes=100, max_members=10)
+
+    def test_unreviewed_source_rejected(self):
+        with self.assertRaisesRegex(ValueError, "SHA256 mismatch"):
+            verify_source(b"unexpected source")
