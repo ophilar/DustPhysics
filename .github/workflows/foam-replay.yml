@@ -49,10 +49,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
-          python-version: '3.x'
+          python-version: '3.14'
       - name: Resolve reference evidence
         id: source
         env:
@@ -61,17 +61,17 @@ jobs:
           run_id="${REQUESTED:-$(python -c 'import json; print(json.load(open("benchmarks/foam_replay_config.json"))["baseline_run_id"])')}"
           [[ "$run_id" =~ ^[0-9]+$ ]]
           echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: openfoam-transport-evidence
           run-id: ${{ steps.source.outputs.run_id }}
           github-token: ${{ github.token }}
           path: foam-artifact
-      - run: python -m pip install --upgrade -r requirements-transport.txt
+      - run: python -m pip install -r requirements-transport.txt
       - run: python -m benchmarks.foam_mass_history --source foam-artifact/openfoam-evidence/log.foamRun --output foam-mass-history.json --absolute-kg 5e-7 --relative 0
       - run: python -m benchmarks.foam_replay --artifact foam-artifact --config benchmarks/foam_replay_config.json --output foam-replay.json
       - if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: optical-replay-evidence
           path: |
@@ -83,10 +83,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
-          python-version: '3.x'
+          python-version: '3.14'
       - name: Resolve mineral pulse evidence
         id: source
         env:
@@ -94,17 +94,17 @@ jobs:
         run: |
           [[ "$RUN_ID" =~ ^[0-9]+$ ]]
           echo "run_id=$RUN_ID" >> "$GITHUB_OUTPUT"
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: openfoam-transport-evidence
           run-id: ${{ steps.source.outputs.run_id }}
           github-token: ${{ github.token }}
           path: foam-artifact
-      - run: python -m pip install --upgrade -r requirements-transport.txt
+      - run: python -m pip install -r requirements-transport.txt
       - run: python -m scripts.fetch_lwir_data --output longwave-evidence --max-download-bytes 20000000 --max-uncompressed-bytes 100000000
       - run: python -m benchmarks.foam_pulse_optics --artifact foam-artifact --config benchmarks/foam_replay_config.json --shortwave reference/data/di-biagio-2019-table4.json --longwave longwave-evidence/source.zip --output pulse-optics.json
       - if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: pulse-optics-evidence
           path: pulse-optics.json
@@ -126,8 +126,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 95
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
       - name: Resolve native vehicle evidence
@@ -138,7 +138,7 @@ jobs:
           run_id="${RUN_ID:-$(python -c 'import json; print(json.load(open("benchmarks/foam_replay_config.json"))["vehicle_baseline_run_id"])')}"
           [[ "$run_id" =~ ^[0-9]+$ ]]
           echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: vehicle-wake-evidence
           run-id: ${{ steps.source.outputs.run_id }}
@@ -154,7 +154,7 @@ jobs:
             echo '::notice::Carrier-only artifact: no dust replay to analyze.'
           fi
       - if: steps.replay.outputs.dust == 'true'
-        run: python -m pip install --upgrade -r requirements.txt eradiate-mitsuba
+        run: python -m pip install -r requirements.txt eradiate-mitsuba==0.6.0
       - if: steps.replay.outputs.dust == 'true'
         run: python -m scripts.fetch_lwir_data --output longwave-evidence --max-download-bytes 20000000 --max-uncompressed-bytes 100000000
       - if: steps.replay.outputs.dust == 'true'
@@ -168,7 +168,7 @@ jobs:
         run: |
           python -m benchmarks.vehicle_sightlines --artifact vehicle-artifact/vehicle-wake-evidence-dust --config benchmarks/vehicle-sightlines.json --shortwave reference/data/di-biagio-2019-table4.json --longwave longwave-evidence/source.zip --mass-audit vehicle-mass-audit.json --output vehicle-sightlines.json --imaging-output vehicle-imaging-evidence --imaging-mode "${{ matrix.mode }}" --imaging-wavelength-nm "${{ matrix.wavelength_nm }}" --imaging-profile "${{ matrix.profile }}"
       - if: always() && steps.replay.outputs.dust == 'true'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: vehicle-optical-replay-evidence-${{ matrix.mode }}-${{ matrix.wavelength_nm }}-${{ matrix.profile }}
           path: |
