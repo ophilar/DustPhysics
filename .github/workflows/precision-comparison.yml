@@ -1,0 +1,65 @@
+name: Constructive arithmetic comparison
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'benchmarks/precision_comparison.py'
+      - '.github/workflows/precision-comparison.yml'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        candidate: [binary64, arb, calcium, google-cr, irram]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.14'
+      - name: Install already audited referee wheel
+        run: python -m pip install --require-hashes --only-binary=:all: -r locks/arb-experiment-3.14.txt
+      - name: Build and qualify Google CR
+        if: matrix.candidate == 'google-cr'
+        run: |
+          git clone --no-checkout https://android.googlesource.com/platform/external/crcalc "$RUNNER_TEMP/crcalc"
+          git -C "$RUNNER_TEMP/crcalc" checkout --detach 6db978c639e9bd5ac63fd88cbf3765d8c0fb3271
+          test "$(git -C "$RUNNER_TEMP/crcalc" rev-parse HEAD)" = 6db978c639e9bd5ac63fd88cbf3765d8c0fb3271
+          java -version
+          python -m benchmarks.precision_comparison emit java "$RUNNER_TEMP/PrecisionCases.java"
+          mkdir "$RUNNER_TEMP/classes"
+          javac -d "$RUNNER_TEMP/classes" "$RUNNER_TEMP/crcalc"/src/com/hp/creals/*.java "$RUNNER_TEMP/PrecisionCases.java"
+          python -m benchmarks.precision_comparison compare google-cr java -cp "$RUNNER_TEMP/classes" PrecisionCases | tee precision-result.json
+      - name: Build and qualify iRRAM
+        if: matrix.candidate == 'irram'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends autoconf automake libtool libgmp-dev libmpfr-dev
+          git clone --no-checkout https://github.com/norbert-mueller/iRRAM.git "$RUNNER_TEMP/irram"
+          git -C "$RUNNER_TEMP/irram" checkout --detach a4d2409b9591227f1bbba93557989d0a2ba29d26
+          test "$(git -C "$RUNNER_TEMP/irram" rev-parse HEAD)" = a4d2409b9591227f1bbba93557989d0a2ba29d26
+          (cd "$RUNNER_TEMP/irram" && autoreconf -si && ./configure --prefix="$RUNNER_TEMP/irram-install" && make -j2 && make check && make install)
+          dpkg-query -W libgmp-dev libmpfr-dev
+          g++ --version
+          python -m benchmarks.precision_comparison emit irram "$RUNNER_TEMP/precision.cpp"
+          g++ -O2 -std=c++14 -I"$RUNNER_TEMP/irram-install/include" "$RUNNER_TEMP/precision.cpp" -L"$RUNNER_TEMP/irram-install/lib" -Wl,-rpath,"$RUNNER_TEMP/irram-install/lib" -liRRAM -lmpfr -lgmp -pthread -o "$RUNNER_TEMP/precision"
+          python -m benchmarks.precision_comparison compare irram "$RUNNER_TEMP/precision" | tee precision-result.json
+      - name: Qualify FLINT and binary64
+        if: matrix.candidate == 'arb' || matrix.candidate == 'calcium' || matrix.candidate == 'binary64'
+        env:
+          CANDIDATE: ${{ matrix.candidate }}
+        run: |
+          python -c 'import flint; print(flint.__version__)'
+          python -m benchmarks.precision_comparison compare "$CANDIDATE" | tee precision-result.json
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: precision-${{ matrix.candidate }}
+          path: precision-result.json
+          if-no-files-found: ignore

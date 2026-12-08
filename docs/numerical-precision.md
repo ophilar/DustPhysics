@@ -228,3 +228,42 @@ consumer commits; no private repository credentials are exposed to
 public CI. The ordinary public numerical and security checks remain
 unchanged. The operator may run the certified integration tests from
 an authorized existing Fluxcommon checkout.
+
+
+## Constructive-real arithmetic comparison
+
+Compare current binary64, FLINT Arb, FLINT Calcium (through the explicitly
+experimental Python-FLINT 0.9 generic-ring binding), iRRAM, and the
+Android constructive reals library (Google CR / Hans Boehm). The public
+research workflow is independent of private Fluxcommon; no private
+code or access credentials are required. Upstream source revisions and
+the reviewed Arb wheel are pinned. Native build packages are obtained
+from the signed Ubuntu distribution and their versions are recorded;
+this is experimental build admission, not a production dependency lock.
+
+The fixed corpus includes nominal particle collision ratio, near-equal
+settling velocities, adjacent-temperature Planck contrast, near-parabolic
+and irrational-radius orbital energy, and an exact algebraic zero.
+All engines consume identical exact decimal/rational inputs from one
+benchmark expression corpus. Native source is generated only as a thin
+adapter to each upstream implementation; production physical formulas
+remain in their respective projects. Fixed target: absolute error at most
+2^-80 on each explicitly scaled observable; 512-bit Arb reference, with
+the existing independent exact rational collision witness cross-check.
+Report three cold process timings and peak RSS, including interpreter/JVM
+startup and parsing. Binary64 is a control rather than an 80-bit candidate.
+Record unknown, failure, timeout and failed accuracy as failed qualification,
+not a numerical result; no candidate replaces a production path based on
+this experiment alone.
+
+The previous certified collision run 48025614812 achieved 121 relative
+accuracy bits for the ratio at 128 working bits (median 31.677 microseconds
+per in-process evaluation; not comparable with cold process timings).
+The prior private owner-side integration run 48029006208 failed before
+recording any step logs, so the infrastructure cause remains unverified.
+This separate public comparison avoids that dependency while preserving
+the private package. Do not duplicate the private implementation.
+
+Upstream: https://github.com/norbert-mueller/iRRAM (a4d2409b9591227f1bbba93557989d0a2ba29d26),
+https://android.googlesource.com/platform/external/crcalc/+/6db978c639e9bd5ac63fd88cbf3765d8c0fb3271,
+https://python-flint.readthedocs.io/en/stable/, https://flintlib.org/doc/ca/index.html.
