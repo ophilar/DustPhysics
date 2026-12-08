@@ -208,11 +208,23 @@ against high-precision independent evaluations.
 
 Fluxcommon now owns the precision controller and exact input conversion.
 DustPhysics imports `fluxcommon_certified_arithmetic`; its previous local
-controller is removed. The Arb workflow pins the reviewed Fluxcommon
-revision in its checkout step. For local operation use the same reviewed
+controller is removed. The private Fluxcommon scientific integration workflow pins reviewed
+consumer commits and verifies the shared code in the same process. For local operation use the same reviewed
 revision in the existing shared Fluxcommon checkout, then install its
 `packages/certified-arithmetic` into the explicitly selected scientific
 environment following the package README. The existing Arb wheel lock
 remains authoritative for this CPython 3.14 profile. No production
 renderer dependencies, registry publishing or distribution license
 changes are required.
+
+
+### Internal integration boundary
+
+Fluxcommon is a private repository. The public consumer's default
+GitHub Actions token cannot read it. Certified arithmetic is an
+explicit internal profile, verified by the owner-side Fluxcommon
+scientific integration workflow. That workflow reads pinned public
+consumer commits; no private repository credentials are exposed to
+public CI. The ordinary public numerical and security checks remain
+unchanged. The operator may run the certified integration tests from
+an authorized existing Fluxcommon checkout.
