@@ -24,7 +24,8 @@ jobs:
         with:
           python-version: '3.14'
       - name: Install already audited referee wheel
-        run: python -m pip install --require-hashes --only-binary=:all: -r locks/arb-experiment-3.14.txt
+        run: |
+          python -m pip install --require-hashes --only-binary=:all: -r locks/arb-experiment-3.14.txt
       - name: Build and qualify Google CR
         if: matrix.candidate == 'google-cr'
         run: |
