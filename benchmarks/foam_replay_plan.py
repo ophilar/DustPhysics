@@ -31,8 +31,15 @@ def vehicle_matrix(replay, scene, kind):
                  **({"source_run_id":source} if source is not None else {})}
                 for profile in profiles for mode in responses]
     if kind=="push":
-        result=rows(plan["smoke_profiles"],plan["refined_run_id"])
-        result.extend(spectral_rows(plan["spectral_smoke_profiles"],replay["vehicle_baseline_run_id"]))
+        if "broad_visible_admission_run_id" in plan:
+            source=plan["broad_visible_admission_run_id"]
+            if type(source) is not int or source<=0:
+                raise ValueError("Require explicit native broad wake run ID")
+            result=[{"mode":"visible","wavelength_nm":nodes["visible"],"profile":profile,"source_run_id":source}
+                    for profile in ("cloud_broad_dense","cloud_broad_ground_solar")]
+        else:
+            result=rows(plan["smoke_profiles"],plan["refined_run_id"])
+            result.extend(spectral_rows(plan["spectral_smoke_profiles"],replay["vehicle_baseline_run_id"]))
     elif kind=="full":
         result=rows(plan["camera_profiles"]+plan["dense_profiles"],plan["refined_run_id"])
         result.extend(spectral_rows(plan["spectral_regression_profiles"],replay["vehicle_baseline_run_id"]))

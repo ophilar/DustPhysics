@@ -123,9 +123,9 @@ def run(args):
         response=json.loads(read_bounded_file(response_path,max_bytes=1024**2))
         if step not in (5,10,20):
             raise ValueError("Require 5, 10 or 20 nm visible spacing")
-        selected=[i for i,w in enumerate(response["wavelengths_nm"]) if (w-400)%step==0]
-        response={**response,"wavelengths_nm":[response["wavelengths_nm"][i] for i in selected],
-                  "response":[response["response"][i] for i in selected],"sampling_step_nm":step}
+        response_indices=[i for i,w in enumerate(response["wavelengths_nm"]) if (w-400)%step==0]
+        response={**response,"wavelengths_nm":[response["wavelengths_nm"][i] for i in response_indices],
+                  "response":[response["response"][i] for i in response_indices],"sampling_step_nm":step}
         nodes=response["wavelengths_nm"]
         if 520 not in nodes or response["channels"]!=["R","G","B"] or len(response["response"])!=len(nodes):
             raise ValueError("Require RGB response on a grid including the 520 nm loading reference")
