@@ -7,5 +7,38 @@
   "span": 0.002,
   "f22_over_f11": 0.3575,
   "f22_span": 0.0155,
-  "scope": "Mean and published span of two laboratory samples, not a confidence interval or vehicle-specific dust measurement."
+  "scope": "Mean and published span of two laboratory samples, not a confidence interval or vehicle-specific dust measurement.",
+  "backscatter_source": "Gómez Martín et al. (2021), JQSRT 271, 107761, Table 3 and Eq. (2), https://doi.org/10.1016/j.jqsrt.2021.107761",
+  "backscatter_linear_depolarization": [
+    {
+      "wavelength_nm": 488,
+      "angle_deg": 173,
+      "ratio": 0.43,
+      "published_plus_minus": 0.01,
+      "kind": "near-backscatter laboratory"
+    },
+    {
+      "wavelength_nm": 488,
+      "angle_deg": 180,
+      "ratio": 0.41,
+      "published_plus_minus": 0.02,
+      "kind": "extrapolated endpoint"
+    },
+    {
+      "wavelength_nm": 647,
+      "angle_deg": 173,
+      "ratio": 0.46,
+      "published_plus_minus": 0.02,
+      "kind": "near-backscatter laboratory"
+    },
+    {
+      "wavelength_nm": 647,
+      "angle_deg": 180,
+      "ratio": 0.41,
+      "published_plus_minus": 0.02,
+      "kind": "extrapolated endpoint"
+    }
+  ],
+  "sample_effective_radius_um": 3.8,
+  "sample_effective_variance": 2.8
 }

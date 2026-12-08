@@ -119,3 +119,18 @@ class MuellerTests(unittest.TestCase):
         disabled=MiePreparation(max_phase_bytes=0)
         self.assertEqual(disabled.phase_config(case,g,16,4096,.01,time_convention="+",angular_grid="uniform"),original)
         self.assertEqual(disabled.phase_bytes,0)
+
+
+    def test_laboratory_linear_depolarization_definition(self):
+        from benchmarks.measured_dust_polarization import linear_depolarization
+        model=mueller_mixture(self.parcels,self.sample,[-1.,0.],time_convention="+")
+        for i in range(2):
+            self.assertAlmostEqual(linear_depolarization(model.phase_matrix_sr_inv[:,:,i]),0.)
+        # An isotropic unpolarized output splits equally in the two analyzers.
+        m=np.diag([1.,0.,0.,0.])
+        self.assertEqual(linear_depolarization(m),1.)
+        m[1,1]=.5
+        self.assertAlmostEqual(linear_depolarization(m),1/3)
+        m[0,1]=.1
+        with self.assertRaises(ValueError):
+            linear_depolarization(m)
