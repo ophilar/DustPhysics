@@ -31,6 +31,30 @@ def profile_controls(scene, profile):
     return deepcopy(controls)
 
 
+def admit_broad_population(scene, profile, source):
+    """Bound exact phase storage by admitted native size population.
+
+    Keep historical 24-class resource settings unchanged. The 64-class
+    experiment uses the same exact-size phase path, with explicit bounds.
+    """
+    from math import prod
+    provenance=source.get("size_distribution_provenance")
+    if not isinstance(provenance,dict):
+        raise ValueError("Broad profiles require a broad-population source artifact")
+    count=len({row["diameter_m"] for row in source["sources"]})
+    if count not in (24,64) or count!=len(provenance["bands"])*provenance["bins_per_band"]:
+        raise ValueError("Require an admitted 24- or 64-class prescribed population")
+    if count==64:
+        controls=profile_controls(scene,profile)
+        phase=scene["imaging"]["phase"]
+        overrides=controls["phase_overrides"]
+        overrides.update(max_components=count,
+            max_weight_bytes=(count-1)*prod(scene["grid"]["shape"])*4,
+            max_table_values=count*(phase["max_intervals"]+1)*16)
+        scene["imaging"]["profiles"][profile]=controls
+    return count
+
+
 def vehicle_matrix(replay, scene, kind):
     plan=replay["vehicle_replay"]
     nodes=plan["diagnostic_nodes"]
@@ -44,12 +68,12 @@ def vehicle_matrix(replay, scene, kind):
                  **({"source_run_id":source} if source is not None else {})}
                 for profile in profiles for mode in responses]
     if kind=="push":
-        if "broad_refinement_run_id" in plan:
-            source=plan["broad_refinement_run_id"]
+        if "broad_smoke_run_id" in plan:
+            source=plan["broad_smoke_run_id"]
             if type(source) is not int or source<=0:
                 raise ValueError("Require explicit native broad wake run ID")
             result=[{"mode":"visible","wavelength_nm":nodes["visible"],"profile":profile,"source_run_id":source}
-                    for profile in plan["broad_refinement_profiles"]]
+                    for profile in plan["broad_smoke_profiles"]]
         else:
             result=rows(plan["smoke_profiles"],plan["refined_run_id"])
             result.extend(spectral_rows(plan["spectral_smoke_profiles"],replay["vehicle_baseline_run_id"]))

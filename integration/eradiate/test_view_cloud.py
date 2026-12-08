@@ -39,6 +39,12 @@ class CloudViewerTests(unittest.TestCase):
             self.assertIn("&lt;view&gt;",html)
             self.assertIn("Rejection (%)",html)
             self.assertIn("65",html)
+            self.assertIn("external scattering rejection",html)
+            report["radiation_component"]="total_thermal_observed"
+            (p/"report.json").write_text(json.dumps(report))
+            thermal=p/"thermal.html"
+            self.assertEqual(render_dashboard(p,thermal,max_archive_bytes=100000),1)
+            self.assertIn("total observed attenuation, not external scattering rejection",thermal.read_text())
             report["complete"]=False
             (p/"report.json").write_text(json.dumps(report))
             with self.assertRaises(ValueError):

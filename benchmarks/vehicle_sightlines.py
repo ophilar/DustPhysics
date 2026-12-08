@@ -106,13 +106,13 @@ def run(args):
         if args.artifact is None:
             raise ValueError("Broad profiles require an audited native source artifact")
         source=json.loads(read_bounded_file(args.artifact/"dust-source.json",max_bytes=1024**2))
-        if "size_distribution_provenance" not in source:
-            raise ValueError("Broad profiles require a broad-population source artifact")
-        sizes={row["diameter_m"] for row in source["sources"]}
-        if len(sizes)!=24:
-            raise ValueError("Current broad profile requires 24 prescribed diameter classes")
+    else:
+        source=None
     # The final reference was already read and audited in the same pass.
     config=json.loads(read_bounded_file(args.config,max_bytes=16*1024**2))
+    if source is not None:
+        from benchmarks.foam_replay_plan import admit_broad_population
+        admit_broad_population(config,args.imaging_profile,source)
     response_path=getattr(args,"visible_response",None)
     step=getattr(args,"visible_step_nm",5)
     if (args.imaging_output is not None and args.imaging_mode=="visible"

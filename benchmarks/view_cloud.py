@@ -99,6 +99,13 @@ details{background:white;margin:1rem 0;padding:1rem;border:1px solid #d9e0e8;bor
 summary{cursor:pointer;font-weight:600}img{max-width:100%;height:auto}
 table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #d9e0e8;padding:.5rem;text-align:right}
 </style><h1>DustPhysics — cloud optics</h1>""")
+        # Older complete reports predate the explicit metric label.
+        # Infer only from their declared radiation component; never relabel
+        # thermal emission as scattered-light rejection.
+        if "analyzer_metric_scope" not in report:
+            scopes={"external_scattering":"external scattering rejection",
+                    "total_thermal_observed":"total observed attenuation, not external scattering rejection"}
+            report["analyzer_metric_scope"]=scopes[report["radiation_component"]]
         for key in ("profile","mode","radiation_component","analyzer_metric_scope","native_variant","scope","radiance_units"):
             html.write(f"<p><b>{escape(key.replace('_',' ').title())}:</b> {escape(str(report[key]))}</p>")
         html.write("<p>Expand a condition. Unfiltered and filtered intensity maps share a radiance scale within that condition. Polarization components share a signed scale. Images are native diagnostic pixels, not photographs. Analyzer attenuation is relative to the same acquisition without a filter (0% for a nonzero signal). For total thermal observed acquisitions it is not external scattered-light rejection.</p>")

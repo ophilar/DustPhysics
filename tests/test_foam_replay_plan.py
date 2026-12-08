@@ -2,7 +2,7 @@ import json
 from copy import deepcopy
 from pathlib import Path
 import unittest
-from benchmarks.foam_replay_plan import vehicle_matrix, spectral_matrix, profile_controls
+from benchmarks.foam_replay_plan import vehicle_matrix, spectral_matrix, profile_controls, admit_broad_population
 
 ROOT=Path(__file__).resolve().parents[1]
 REPLAY=json.loads((ROOT/"benchmarks/foam_replay_config.json").read_text())
@@ -12,7 +12,7 @@ SCENE=json.loads((ROOT/"benchmarks/vehicle-sightlines.json").read_text())
 class ReplayPlanTests(unittest.TestCase):
     def test_experiment_sizes(self):
         self.assertEqual([len(vehicle_matrix(REPLAY,SCENE,k)["include"])
-                          for k in ("push","full","parcel","wake","manual")],[2,16,12,12,6])
+                          for k in ("push","full","parcel","wake","manual")],[1,16,12,12,6])
 
     def test_full_regenerates_all_broadband_reference_bands(self):
         rows=vehicle_matrix(REPLAY,SCENE,"full")["include"]
@@ -25,7 +25,7 @@ class ReplayPlanTests(unittest.TestCase):
 
     def test_push_smoke_preserves_both_bands(self):
         historical=deepcopy(REPLAY)
-        historical["vehicle_replay"].pop("broad_refinement_run_id",None)
+        historical["vehicle_replay"].pop("broad_smoke_run_id",None)
         rows=vehicle_matrix(historical,SCENE,"push")["include"]
         names=[f"vehicle-optical-replay-evidence-{r['mode']}-{r['wavelength_nm']}-{r['profile']}-run{r['source_run_id']}" for r in rows]
         matrix,diagnostics=spectral_matrix(names,SCENE,REPLAY)
@@ -78,27 +78,31 @@ class ReplayPlanTests(unittest.TestCase):
         self.assertEqual(len(matrix["include"]),1)
         self.assertFalse(diagnostics)
 
-    def test_push_launches_independent_solar_refinements(self):
+    def test_push_smoke_and_independent_solar_refinements(self):
         rows=vehicle_matrix(REPLAY,SCENE,"push")["include"]
-        self.assertEqual(len(rows),2)
-        self.assertEqual({r["profile"] for r in rows},
-                         {"cloud_broad_ground_solar_grid2","cloud_broad_ground_solar_spp4"})
-        self.assertTrue(all(r["wavelength_nm"]==520 and r["mode"]=="visible"
-                            and r["source_run_id"]==REPLAY["vehicle_replay"]["broad_refinement_run_id"]
-                            for r in rows))
+        self.assertEqual(rows,[{"mode":"visible","wavelength_nm":520,
+            "profile":"cloud_broad_ground_solar","source_run_id":REPLAY["vehicle_replay"]["broad_smoke_run_id"]}])
         parent=profile_controls(SCENE,"cloud_broad_ground_solar")
-        for row in rows:
-            child=profile_controls(SCENE,row["profile"])
-            self.assertTrue(child["ground_solar"])
-            self.assertEqual(child["phase_overrides"],parent["phase_overrides"])
-            self.assertEqual(child["loading_selection"],parent["loading_selection"])
-            changed={key for key in child if child[key]!=parent.get(key)}
-            self.assertEqual(changed,{"wavelength_nm","grid_refinement"} if row["profile"].endswith("grid2") else {"wavelength_nm","spp"})
-        names=[f"vehicle-optical-replay-evidence-visible-520-{r['profile']}-run{r['source_run_id']}" for r in rows]
-        matrix,diagnostics=spectral_matrix(names,SCENE,REPLAY)
-        self.assertFalse(matrix["include"])
-        self.assertEqual(len(diagnostics),2)
+        for profile,axis in (("cloud_broad_ground_solar_grid2","grid_refinement"),
+                             ("cloud_broad_ground_solar_spp4","spp")):
+            child=profile_controls(SCENE,profile)
+            self.assertEqual({k for k in child if child[k]!=parent.get(k)},{"wavelength_nm",axis})
         invalid=deepcopy(REPLAY)
-        invalid["vehicle_replay"]["broad_refinement_run_id"]=0
+        invalid["vehicle_replay"]["broad_smoke_run_id"]=0
         with self.assertRaises(ValueError):
             vehicle_matrix(invalid,SCENE,"push")
+
+    def test_broad_population_phase_resources(self):
+        from benchmarks.vehicle_dust import expand_size_distribution
+        source=json.loads((ROOT/"benchmarks/vehicle-dust-source-broad.json").read_text())
+        for bins in (6,16):
+            scene=deepcopy(SCENE)
+            expanded=expand_size_distribution(source,bins_per_band=bins)
+            profile="cloud_broad_ground_solar_grid2"
+            self.assertEqual(admit_broad_population(scene,profile,expanded),bins*4)
+            limits=profile_controls(scene,profile)["phase_overrides"]
+            self.assertEqual(limits["max_components"],bins*4)
+            self.assertEqual(limits["max_weight_bytes"],(bins*4-1)*160*20*16*4)
+            self.assertGreaterEqual(limits["max_table_values"],bins*4*65537*16)
+        with self.assertRaises(ValueError):
+            admit_broad_population(deepcopy(SCENE),profile,expand_size_distribution(source,bins_per_band=8))

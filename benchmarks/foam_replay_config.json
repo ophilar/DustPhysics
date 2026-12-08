@@ -68,10 +68,9 @@
     "spectral_smoke_profiles": [
       "cloud_screen"
     ],
-    "broad_refinement_run_id": 48095062545,
-    "broad_refinement_profiles": [
-      "cloud_broad_ground_solar_grid2",
-      "cloud_broad_ground_solar_spp4"
+    "broad_smoke_run_id": 48095062545,
+    "broad_smoke_profiles": [
+      "cloud_broad_ground_solar"
     ]
   }
 }

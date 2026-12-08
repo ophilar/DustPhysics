@@ -65,6 +65,6 @@
         "mass_fraction": 0.2
       }
     ],
-    "bins_per_band": 6
+    "bins_per_band": 16
   }
 }
