@@ -136,7 +136,8 @@ def run(args):
         samples,provenance=spectrum(args.shortwave,args.longwave)
     solar_path=getattr(args,"ground_solar_reference",None)
     if solar_path is not None:
-        if args.imaging_mode!="visible" or args.imaging_profile!="cloud_broad_ground_solar":
+        from benchmarks.foam_replay_plan import profile_controls
+        if args.imaging_mode!="visible" or not profile_controls(config,args.imaging_profile).get("ground_solar"):
             raise ValueError("Ground solar reference requires the visible ground-solar profile")
         from dustphysics.solar import ground_spectral_illumination
         solar=json.loads(read_bounded_file(solar_path,max_bytes=1024**2))

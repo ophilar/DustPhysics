@@ -18,6 +18,19 @@ def broad_visible_response(scene):
     return source,step,[w for w in response["wavelengths_nm"] if (w-400)%step==0]
 
 
+def profile_controls(scene, profile):
+    """Single authority for the existing one-level profile inheritance."""
+    from copy import deepcopy
+    profiles=scene["imaging"]["profiles"]
+    controls=profiles[profile]
+    if "refines" in controls:
+        parent=profiles[controls["refines"]]
+        if "refines" in parent:
+            raise ValueError("Require one-level refinement of a canonical acquisition profile")
+        controls={**parent,**{key:value for key,value in controls.items() if key!="refines"}}
+    return deepcopy(controls)
+
+
 def vehicle_matrix(replay, scene, kind):
     plan=replay["vehicle_replay"]
     nodes=plan["diagnostic_nodes"]
@@ -31,11 +44,12 @@ def vehicle_matrix(replay, scene, kind):
                  **({"source_run_id":source} if source is not None else {})}
                 for profile in profiles for mode in responses]
     if kind=="push":
-        if "broad_spectral_run_id" in plan:
-            source=plan["broad_spectral_run_id"]
+        if "broad_refinement_run_id" in plan:
+            source=plan["broad_refinement_run_id"]
             if type(source) is not int or source<=0:
                 raise ValueError("Require explicit native broad wake run ID")
-            result=[{**row,"source_run_id":source} for row in vehicle_matrix(replay,scene,"broad_spectral")["include"]]
+            result=[{"mode":"visible","wavelength_nm":nodes["visible"],"profile":profile,"source_run_id":source}
+                    for profile in plan["broad_refinement_profiles"]]
         else:
             result=rows(plan["smoke_profiles"],plan["refined_run_id"])
             result.extend(spectral_rows(plan["spectral_smoke_profiles"],replay["vehicle_baseline_run_id"]))
@@ -104,7 +118,7 @@ def spectral_matrix(names, scene, replay):
         identity={"mode":mode,"profile":profile,"suffix":suffix}
         if actual==expected:
             complete.append(identity)
-        elif profile in partial:
+        elif profile in partial or profile_controls(scene,profile).get("wavelength_nm") is not None:
             diagnostics.append({**identity,"available":sorted(actual),"missing":sorted(expected-actual)})
         else:
             raise ValueError(f"Incomplete spectral band {identity}: missing {sorted(expected-actual)}")

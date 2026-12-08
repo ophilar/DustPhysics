@@ -739,6 +739,16 @@
           "max_table_values": 26000000,
           "angular_grid": "adaptive"
         }
+      },
+      "cloud_broad_ground_solar_grid2": {
+        "refines": "cloud_broad_ground_solar",
+        "grid_refinement": 2,
+        "wavelength_nm": 520
+      },
+      "cloud_broad_ground_solar_spp4": {
+        "refines": "cloud_broad_ground_solar",
+        "spp": 32768,
+        "wavelength_nm": 520
       }
     },
     "cloud": {

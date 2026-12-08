@@ -108,13 +108,9 @@ def acquisition_profile(config, mode, profile):
     from math import prod
     resolved=deepcopy(config)
     settings=resolved["imaging"]
-    controls=settings["profiles"][profile]
-    if "refines" in controls:
-        parent=settings["profiles"][controls["refines"]]
-        if "refines" in parent:
-            raise ValueError("Require one-level refinement of a canonical acquisition profile")
-        controls=deepcopy({**parent,**{key:value for key,value in controls.items() if key!="refines"}})
-        settings["profiles"][profile]=controls
+    from benchmarks.foam_replay_plan import profile_controls
+    controls=profile_controls(resolved,profile)
+    settings["profiles"][profile]=controls
     if "mixed_illumination" in controls:
         spec=controls["mixed_illumination"]
         ratios=spec["direct_to_sky_irradiance"]
