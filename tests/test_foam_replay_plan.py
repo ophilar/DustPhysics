@@ -47,3 +47,14 @@ class ReplayPlanTests(unittest.TestCase):
         for names in ([name,name],[name+"-unexpected"]):
             with self.assertRaises(ValueError):
                 spectral_matrix(names,SCENE,REPLAY)
+
+    def test_broad_admission_only(self):
+        rows=vehicle_matrix(REPLAY,SCENE,"broad")["include"]
+        self.assertEqual(len(rows),3)
+        self.assertEqual({(r["mode"],r["profile"]) for r in rows},
+                         {("visible","cloud_broad_dense"),("thermal","cloud_broad_dense"),
+                          ("visible","cloud_broad_ground_solar")})
+        names=[f"vehicle-optical-replay-evidence-{r['mode']}-{r['wavelength_nm']}-{r['profile']}" for r in rows]
+        matrix,diagnostics=spectral_matrix(names,SCENE,REPLAY)
+        self.assertFalse(matrix["include"])
+        self.assertEqual(len(diagnostics),3)

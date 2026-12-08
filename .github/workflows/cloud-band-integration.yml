@@ -61,7 +61,7 @@ jobs:
           path: spectra
       - run: python -m pip install --require-hashes --only-binary=':all:' -r locks/eradiate.txt
       - run: python -m benchmarks.cloud_band_integration --root spectra --output band-evidence --mode "${{ matrix.mode }}" --profile "${{ matrix.profile }}"
-      - if: (matrix.mode == 'visible' && !startsWith(matrix.profile, 'cloud_diffuse_')) || startsWith(matrix.profile, 'cloud_scatter_')
+      - if: (matrix.mode == 'visible' && !startsWith(matrix.profile, 'cloud_diffuse_') && !startsWith(matrix.profile, 'cloud_broad_')) || startsWith(matrix.profile, 'cloud_scatter_')
         run: |
           python -m scripts.fetch_solar_spectrum --output solar-reference
           python -m benchmarks.cloud_band_integration --root spectra --output solar-band-evidence --mode "${{ matrix.mode }}" --profile "${{ matrix.profile }}" --solar-reference solar-reference

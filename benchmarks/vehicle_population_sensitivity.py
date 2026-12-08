@@ -47,7 +47,7 @@ def run(shortwave, camera, legacy, broad, output):
     samples=shortwave_samples(material,nodes)
     scenarios={"historical_two_size":old}
     scenarios.update({f"broad_{bins}_bins_per_band":expand_size_distribution(new,bins_per_band=bins)
-                      for bins in (4,8,16,32)})
+                      for bins in (4,6,8,16,32)})
     report={"scope":__doc__,"angle_deg":90,"illumination":"flat relative spectral energy",
             "units":"differential scattering cross section per kg, m^2 kg^-1 sr^-1",
             "sources":{str(p):sha256_file(p) for p in (shortwave,camera,legacy,broad)},
@@ -66,7 +66,7 @@ def run(shortwave, camera, legacy, broad, output):
             integrated=integrate_stokes([samples[i].wavelength_m for i in idx],
                                         [frames[i] for i in idx],
                                         [response["response"][i] for i in idx])
-            bands[str(step)]={channel:cloud_maps(frame,np.zeros_like(frame),[0,45,90,135])[1]
+            bands[str(step)]={channel:cloud_maps(frame,np.zeros_like(frame),[])[1]
                               for channel,frame in zip(response["channels"],integrated)}
         report["scenarios"][name]={"diameter_count":len(counts),"monochromatic":mono,
                                     "band_metrics_by_step_nm":bands}

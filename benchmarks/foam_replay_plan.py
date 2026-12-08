@@ -28,6 +28,9 @@ def vehicle_matrix(replay, scene, kind):
     elif kind=="parcel":
         result=[row for source in (replay["vehicle_baseline_run_id"],plan["refined_run_id"])
                 for row in rows(plan["physical_profiles"],source)]
+    elif kind=="broad":
+        result=rows(["cloud_broad_dense"])
+        result.append({"mode":"visible","wavelength_nm":nodes["visible"],"profile":"cloud_broad_ground_solar"})
     elif kind=="wake":
         result=rows(plan["physical_profiles"]+plan["dense_profiles"])
     elif kind=="manual":
@@ -69,7 +72,7 @@ def spectral_matrix(names, scene, replay):
     diagnostics=[]
     responses=scene["imaging"]["cloud"]["spectral_responses"]
     plan=replay["vehicle_replay"]
-    partial=set(plan["physical_profiles"]+plan["dense_profiles"]+plan["camera_profiles"]+[plan["time_profile"]])
+    partial=set(plan["physical_profiles"]+plan["dense_profiles"]+plan["camera_profiles"]+[plan["time_profile"],"cloud_broad_dense","cloud_broad_ground_solar"])
     for (mode,profile,suffix),actual in sorted(groups.items()):
         expected=set(responses[mode]["wavelengths_nm"])
         if not actual<=expected:
@@ -86,7 +89,7 @@ def spectral_matrix(names, scene, replay):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("kind",choices=("push","full","parcel","wake","manual","spectral"))
+    p.add_argument("kind",choices=("push","full","parcel","wake","broad","manual","spectral"))
     p.add_argument("--replay",type=Path,default=Path("benchmarks/foam_replay_config.json"))
     p.add_argument("--scene",type=Path,default=Path("benchmarks/vehicle-sightlines.json"))
     a=p.parse_args()

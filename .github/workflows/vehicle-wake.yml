@@ -7,7 +7,7 @@ on:
       - 'scripts/run_vehicle_wake.sh'
       - 'locks/openfoam-noble-amd64.txt'
       - 'benchmarks/vehicle_dust.py'
-      - 'benchmarks/vehicle-dust-source.json'
+      - 'benchmarks/vehicle-dust-source-broad.json'
       - '.github/workflows/vehicle-wake.yml'
 permissions:
   contents: read
@@ -72,11 +72,16 @@ jobs:
           installed=$(dpkg-query -W -f='${Version}' openfoam-dev)
           printf 'Installed OpenFOAM: %s\n' "$installed"
           [[ "$installed" == "$VERSION" ]]
-      - name: Run extended DrivAer carrier wake and high-parcel-density prescribed dust replay
-        # Fourfold increase over the archived 8x run; projected active parcels
-        # ~532k, below the existing one-million-parcel rendering limit.
-        # Physical source mass, geometry and native solver controls are unchanged.
-        run: bash scripts/run_vehicle_wake.sh vehicle-wake-evidence run 2 packaged benchmarks/vehicle-dust-source.json 32
+      - name: Run broad prescribed population on the native DrivAer carrier
+        # Initial native admission: 8x parcel sampling, same total source mass
+        # and carrier controls; no dense-cloud accuracy claim.
+        run: bash scripts/run_vehicle_wake.sh vehicle-wake-evidence run 2 packaged benchmarks/vehicle-dust-source-broad.json 8
+      - name: Identify broad source for the downstream admission matrix
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: vehicle-wake-broad-population
+          path: vehicle-wake-evidence-dust/dust-source.json
+          if-no-files-found: error
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

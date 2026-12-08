@@ -102,6 +102,15 @@ def run(args):
     reference=series[-1]
     selected, = (item for item in series if item["snapshot_label_s"]==args.snapshot_label_s
                   and item["time_s"]==args.time_s)
+    if args.imaging_output is not None and args.imaging_profile.startswith("cloud_broad_"):
+        if args.artifact is None:
+            raise ValueError("Broad profiles require an audited native source artifact")
+        source=json.loads(read_bounded_file(args.artifact/"dust-source.json",max_bytes=1024**2))
+        if "size_distribution_provenance" not in source:
+            raise ValueError("Broad profiles require a broad-population source artifact")
+        sizes={row["diameter_m"] for row in source["sources"]}
+        if len(sizes)!=24:
+            raise ValueError("Current broad profile requires 24 prescribed diameter classes")
     # The final reference was already read and audited in the same pass.
     config=json.loads(read_bounded_file(args.config,max_bytes=16*1024**2))
     response_path=getattr(args,"visible_response",None)
