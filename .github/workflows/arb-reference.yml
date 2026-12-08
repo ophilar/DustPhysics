@@ -5,6 +5,9 @@ on:
     branches: [main]
     paths:
       - 'benchmarks/arb_collision_reference.py'
+      - 'dustphysics/particles.py'
+      - 'dustphysics/certified_particles.py'
+      - 'integration/arb/**'
       - 'reference/rational_collision_enclosure.py'
       - 'locks/arb-experiment-3.14.txt'
       - '.github/workflows/arb-reference.yml'
@@ -32,6 +35,8 @@ jobs:
           python -m pip check
       - name: Check upstream library
         run: python -m flint.test
+      - name: Verify certified particle API
+        run: python -m unittest discover -s integration/arb -v
       - name: Compare certified collision references
         run: python -m benchmarks.arb_collision_reference | tee arb-reference.json
       - if: success()

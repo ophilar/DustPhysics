@@ -36,6 +36,8 @@ Use separate environments for the two Python versions and for stock Mitsuba vers
 
 **Fastest route to a real result:** download a successful vehicle-wake artifact from [GitHub Actions](https://github.com/ophilar/DustPhysics/actions), then follow the optical replay commands in [foam-replay.yml](.github/workflows/foam-replay.yml). To regenerate the flow locally, follow the pinned OpenFOAM package installation and case command in [vehicle-wake.yml](.github/workflows/vehicle-wake.yml). See [engine ownership](docs/engine-ownership.md) for CUDA build and verification.
 
+For certified particle collision calculations, use the separately hash-locked Arb profile and the [numerical precision operator example](docs/numerical-precision.md#certified-particle-api).
+
 ## Visualizations
 
 | Output | Where to view it |

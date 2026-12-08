@@ -155,3 +155,34 @@ accuracy are emitted, without claiming a matched-accuracy speedup.
 The original independent witness and production dependency set remain
 unchanged. No upstream patch or production dependency admission until
 the experiment passes and further application-specific tests justify it.
+
+
+## Certified particle API
+
+Arb 0.9.0 passed its upstream suite and the independent rational
+collision witness ([admission run](https://github.com/ophilar/DustPhysics/actions/runs/48024256319)).
+The explicitly selected `dustphysics.certified_particles.collision_enclosure`
+API now evaluates the same scalar particle formulas as the binary64
+screening functions, with a caller-provided starting precision, accuracy
+and maximum precision. It returns Arb enclosures, never a silently
+rounded substitute. Exact zero settling cases are handled analytically.
+The benchmark calls this API instead of carrying another formula copy.
+The pre-existing hash-locked Arb profile is required only for this
+serial precision workflow; renderer and CFD dependencies are unchanged.
+Python-FLINT's context is global, so use a dedicated serial process.
+No physical uncertainty or native trajectory error is certified.
+
+Example after installing the reviewed Arb wheel:
+
+```python
+from dustphysics.particles import Gas, Sphere
+from dustphysics.certified_particles import collision_enclosure
+gas = Gas(300, 1.85e-5, 1.2, 66e-9)
+bits, brownian, settling = collision_enclosure(
+    Sphere(2.5e-6, 2690), Sphere(10e-6, 2690), gas, 9.81,
+    initial_bits=32, target_bits=80, max_bits=256)
+```
+
+These are example accuracy budgets, not universal scientific defaults.
+The dedicated workflow checks exact nominal values, near-cancellation,
+symmetry, zero cases and explicit exhaustion.

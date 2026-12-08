@@ -1,6 +1,6 @@
 """Isolated spherical particles in the low-Reynolds-number Stokes regime.
 
-Inputs are SI. Binary64 screening only: regime selection, empirical slip
+Inputs are SI. Arithmetic enclosures do not certify regime selection, empirical slip
 correction validity, collision efficiency and uncertainty must be established
 externally. Brownian and differential-settling encounter rates are separate
 limiting kernels, not a generally additive combined collision model.
@@ -8,7 +8,8 @@ limiting kernels, not a generally additive combined collision model.
 from dataclasses import dataclass
 from math import exp, isfinite, pi
 
-BOLTZMANN = 1.380649e-23
+BOLTZMANN_DECIMAL = "1.380649e-23"
+BOLTZMANN = float(BOLTZMANN_DECIMAL)
 
 def positive(value):
     return isfinite(value) and value > 0
@@ -37,15 +38,24 @@ class Sphere:
     def mass(self):
         return pi*self.density*self.diameter**3/6
 
+def slip_correction(diameter,mean_free_path,constant,exponential):
+    kn=2*mean_free_path/diameter
+    return 1+kn*(constant("1.257")+constant("0.4")*exponential(-constant("1.1")/kn))
+
 def slip_factor(particle, gas):
-    kn = 2*gas.mean_free_path/particle.diameter
-    return 1+kn*(1.257+0.4*exp(-1.1/kn))
+    return slip_correction(particle.diameter,gas.mean_free_path,float,exp)
 
 def relaxation_time(particle, gas):
     return particle.density*particle.diameter**2*slip_factor(particle, gas)/(18*gas.viscosity)
 
+def diffusion_value(diameter,temperature,viscosity,slip,circle,kb):
+    return kb*temperature*slip/(3*circle*viscosity*diameter)
+
 def diffusivity(particle, gas):
-    return BOLTZMANN*gas.temperature*slip_factor(particle, gas)/(3*pi*gas.viscosity*particle.diameter)
+    return diffusion_value(particle.diameter,gas.temperature,gas.viscosity,slip_factor(particle,gas),pi,BOLTZMANN)
+
+def settling_value(diameter,density,gas_density,viscosity,gravity,slip):
+    return (density-gas_density)*gravity*diameter**2*slip/(18*viscosity)
 
 def settling_velocity(particle, gas, gravity):
     """Signed downward velocity including buoyancy (gravity >= 0)."""
@@ -54,14 +64,20 @@ def settling_velocity(particle, gas, gravity):
     # Cancel particle density analytically before evaluation. Near neutral
     # buoyancy the subtraction of nearby represented densities is exact
     # (Sterbenz's lemma); subtracting a rounded ratio from one is not.
-    return (particle.density-gas.density)*gravity*particle.diameter**2*slip_factor(particle,gas)/(18*gas.viscosity)
+    return settling_value(particle.diameter,particle.density,gas.density,gas.viscosity,gravity,slip_factor(particle,gas))
+
+def brownian_value(radius,first_diffusion,second_diffusion,circle):
+    return 4*circle*radius*(first_diffusion+second_diffusion)
+
+def differential_settling_value(radius,first_velocity,second_velocity,circle):
+    return circle*radius**2*abs(first_velocity-second_velocity)
 
 def brownian_encounter_kernel(first, second, gas):
     """Continuum diffusion-limited encounter rate, absorbing contact."""
     radius = (first.diameter+second.diameter)/2
-    return 4*pi*radius*(diffusivity(first, gas)+diffusivity(second, gas))
+    return brownian_value(radius,diffusivity(first,gas),diffusivity(second,gas),pi)
 
 def settling_encounter_kernel(first, second, gas, gravity):
     """Geometric differential-settling encounter rate without flow deflection."""
     radius = (first.diameter+second.diameter)/2
-    return pi*radius**2*abs(settling_velocity(first, gas, gravity)-settling_velocity(second, gas, gravity))
+    return differential_settling_value(radius,settling_velocity(first,gas,gravity),settling_velocity(second,gas,gravity),pi)

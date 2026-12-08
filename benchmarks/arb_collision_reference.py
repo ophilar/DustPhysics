@@ -10,35 +10,19 @@ import runpy
 from statistics import median
 from time import perf_counter
 
-from flint import arb, ctx, fmpq
+from flint import ctx
+from dustphysics.certified_particles import ball, collision_enclosure
+from dustphysics.particles import Gas,Sphere
 
 
-def ball(value):
-    return arb(fmpq(value.numerator, value.denominator))
-
-
-def evaluate(nominal, bits):
+def evaluate(nominal,bits):
+    gas=Gas(nominal["T"],nominal["mu"],nominal["rho_g"],nominal["ell"])
+    first=Sphere(nominal["d1"],nominal["rho"])
+    second=Sphere(nominal["d2"],nominal["rho"])
+    _,kb,kg=collision_enclosure(first,second,gas,nominal["g"],target_bits=1,
+                                initial_bits=bits,max_bits=bits)
     with ctx.workprec(bits):
-        T, kb, mu, rho, rho_g, g, ell, d1, d2 = (
-            ball(nominal[name])
-            for name in ("T", "kb", "mu", "rho", "rho_g", "g", "ell", "d1", "d2")
-        )
-        radius = (d1 + d2) / 2
-        pi = arb.pi()
-
-        def slip(d):
-            kn = 2 * ell / d
-            return 1 + kn * (arb("1.257") + arb(".4") * (-arb("1.1") / kn).exp())
-
-        def diffusion(d):
-            return kb * T * slip(d) / (3 * pi * mu * d)
-
-        def velocity(d):
-            return (rho - rho_g) * g * d**2 * slip(d) / (18 * mu)
-
-        kbrownian = 4 * pi * radius * (diffusion(d1) + diffusion(d2))
-        ksettling = pi * radius**2 * (velocity(d2) - velocity(d1))
-        return {"KB": kbrownian, "KG": ksettling, "ratio": ksettling / kbrownian}
+        return {"KB":kb,"KG":kg,"ratio":kg/kb}
 
 
 def main():
