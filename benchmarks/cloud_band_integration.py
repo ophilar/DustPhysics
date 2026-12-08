@@ -120,9 +120,9 @@ def run(root,output,mode,profile, *, solar_reference=None,max_archive_bytes=ARCH
         with ExitStack() as stack:
             sources=[stack.enter_context(ZipFile(case["archive"])) for case in aligned]
             def load_integrated(suffix):
-                return integrate([load_stokes_frame(source,case["prefix"]+suffix,
-                                                    max_frame_bytes=max_archive_bytes,shape=shape)
-                                  for source,case in zip(sources,aligned,strict=True)])
+                return integrate(load_stokes_frame(source,case["prefix"]+suffix,
+                                                   max_frame_bytes=max_archive_bytes,shape=shape)
+                                 for source,case in zip(sources,aligned,strict=True))
             images={name:load_integrated("_"+name) for name in ("observed","clean","dust_source")}
             replicates=[load_integrated(f"_seed{seed}_observed") for seed in reference["seeds"]]
         result={"view":reference["view"],"illumination":reference["illumination"],

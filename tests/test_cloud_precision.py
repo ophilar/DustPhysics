@@ -48,3 +48,19 @@ class CloudPrecisionTests(unittest.TestCase):
             rejection_precision([batch(1.,.5)])
         with self.assertRaises(ValueError):
             rejection_precision([batch(1.,1.1),batch(1.,.5)])
+
+
+    def test_streamed_spectral_quadrature_matches_broadcast_reference(self):
+        import numpy as np
+        from dustphysics.cloud_acquisition import integrate_stokes
+        rng=np.random.default_rng(42)
+        wave=np.array([4e-7,5.2e-7,6.8e-7,8e-7])
+        images=rng.normal(size=(4,3,5,4))
+        response=rng.random((4,3))
+        expected=np.trapezoid(images[:,None,...]*response[:,:,None,None,None],wave,axis=0)
+        actual=integrate_stokes(wave,(frame for frame in images),response)
+        np.testing.assert_allclose(actual,expected,rtol=1e-13,atol=1e-22)
+        with self.assertRaises(ValueError):
+            integrate_stokes(wave,iter(images[:3]),response)
+        with self.assertRaises(ValueError):
+            integrate_stokes(wave,iter([*images,images[0]]),response)

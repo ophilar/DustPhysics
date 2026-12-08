@@ -324,6 +324,7 @@ def parcel_sampling_summary(bins, grid):
             "occupied_fraction":len(counts)/prod(grid.shape),
             "mean_parcels_per_occupied_cell":sum(counts)/len(counts) if counts else None,
             "represented_solid_volume_m3":total,
+            "max_cell_solid_fraction":max(volumes,default=0.)/grid.cell_volume_m3,
             "solid_volume_fraction_in_singleton_cells":
                 fsum(v for n,v in zip(counts,volumes) if n==1)/total if total>0 else None}
 

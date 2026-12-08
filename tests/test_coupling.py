@@ -78,6 +78,8 @@ class CouplingTests(unittest.TestCase):
         self.assertAlmostEqual(a["represented_solid_volume_m3"]/b["represented_solid_volume_m3"],1.)
         self.assertEqual(a["solid_volume_fraction_in_singleton_cells"],0.)
         self.assertEqual(b["solid_volume_fraction_in_singleton_cells"],1.)
+        self.assertAlmostEqual(a["max_cell_solid_fraction"],8*pi/6*1e-18)
+        self.assertAlmostEqual(b["max_cell_solid_fraction"],6*pi/6*1e-18/.125)
         self.assertIsNone(parcel_sampling_summary({},fine)["mean_parcels_per_occupied_cell"])
 
     def test_inventory_reads_active_and_density_together(self):

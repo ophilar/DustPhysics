@@ -378,3 +378,16 @@ Add diagnostics using the current cell assignment: occupied fraction, parcel cou
 The refined snapshot contains 132,889 active nonzero parcels. At grid spacings 0.5/0.25/0.125 m, occupied-cell counts are 9,238/28,002/71,700, mean parcels per occupied cell 14.39/4.75/1.85, and represented solid-volume fractions in singleton cells 3.02/9.75/35.69%; total represented solid volume remains 3.126773e-6 m^3. At 30 m, physical loading, anisotropic sky/ground, 0.125 m grid, doubling film width and height changes 520 nm mean radiance by -0.96% and 10 um by +1.25%; doubling spp changes them by -0.13% and +0.14%. The baseline four-batch nominal radiance half-widths are 3.58% and 3.14%; these camera changes are small compared with coarse-to-fine spatial changes. At reference tau 10, 30 m, the refined population's 10 um mean radiance across the three grids is 976146 / 1067167 / 914289 W m^-3 sr^-1, with nominal pointwise relative half-widths 0.22/0.21/0.23%. Fixed 0-degree rejection is 51.3105/51.7876/51.7004%. The corresponding visible mean radiance is 0.362739/0.370385/0.341739 in normalized units; fixed rejection is 49.9948/49.9888/49.9642%. The dense spatial effect exceeds Monte Carlo precision and is nonmonotonic. The occupancy diagnostics support a parcel-resolution hypothesis, not a proof of causation.
 
 Next native wake uses 32 times original numerical parcel rate (four times the archived 8x level); projected ~532k airborne parcels remains below existing one-million-parcel phase-preparation limit. This intermediate factor is a resource-bounded diagnostic rather than a convergence tolerance. Same carrier configuration and mass flux; compare actual carrier hashes and mass gates. The wake-triggered replay uses the existing physical and dense holdout profiles at both wavelengths and all three grid sizes, with the same seed set, views and source conditions. For dense comparisons retain the recorded loading factors and distinguish independently normalized tau from the factor-one comparison. Preserve manual archived 1x/8x comparison and the regular manual spectral/time screen. Do not change spatial reconstruction or claim convergence until the new evidence is evaluated.
+
+### 2026-12-08 — efficiency pass
+
+Preserve seed, spp, cell assignment, optical closure and spectral nodes.
+Reuse each native target/background/clean scene across replicate seeds
+(the cloud-only path already does so). Reuse the cell material-volume
+diagnostic for the maximum loading gate. Integrate the same trapezoidal
+spectral response using node weights and one streamed input frame at a
+time, avoiding wavelength-by-channel broadcast arrays. Regression compares
+signed Stokes results against the original broadcast trapezoid formula.
+Floating-point summation order differs; no lower precision is introduced.
+The 32x native CFD case completed successfully before this change. Speed
+and peak-memory improvements require measured native replay evidence.

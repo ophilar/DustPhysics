@@ -68,15 +68,34 @@ def integrate_stokes(wavelengths_m, images, response):
     No extrapolation beyond the supplied optical nodes.
     """
     wave=np.asarray(wavelengths_m,dtype=float)
-    stokes=np.asarray(images,dtype=float)
     weight=np.asarray(response,dtype=float)
     if wave.ndim!=1 or len(wave)<2 or not np.all(np.isfinite(wave)) or np.any(np.diff(wave)<=0):
         raise ValueError("Require increasing finite spectral nodes")
-    if stokes.ndim!=4 or stokes.shape[0]!=len(wave) or stokes.shape[-1]!=4 or not np.all(np.isfinite(stokes)):
-        raise ValueError("Require wavelength-aligned Stokes images")
     if weight.ndim!=2 or weight.shape[0]!=len(wave) or not np.all(np.isfinite(weight)) or np.any(weight<0):
         raise ValueError("Require nonnegative wavelength-aligned response")
-    return np.trapezoid(stokes[:,None,...]*weight[:,:,None,None,None],wave,axis=0)
+    # Collect the two adjacent trapezoid contributions into one coefficient
+    # per node. Accumulate channel by channel without an N x C x H x W x 4
+    # temporary. The quadrature and signed Stokes components are unchanged.
+    spacing=np.diff(wave)
+    widths=np.zeros_like(wave)
+    widths[:-1]+=spacing/2
+    widths[1:]+=spacing/2
+    coefficients=weight*widths[:,None]
+    result=None
+    frames=iter(images)
+    for coefficient in coefficients:
+        frame=np.asarray(next(frames,None),dtype=float)
+        if frame.ndim!=3 or frame.shape[-1]!=4 or not np.all(np.isfinite(frame)):
+            raise ValueError("Require wavelength-aligned Stokes images")
+        if result is None:
+            result=np.zeros((weight.shape[1],*frame.shape),dtype=float)
+        elif frame.shape!=result.shape[1:]:
+            raise ValueError("Require wavelength-aligned Stokes images")
+        for channel,factor in zip(result,coefficient,strict=True):
+            channel+=frame*factor
+    if next(frames,None) is not None:
+        raise ValueError("Unexpected additional spectral image")
+    return result
 
 
 def rejection_precision(replicates, *, target_halfwidth_pp=None):

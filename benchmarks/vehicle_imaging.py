@@ -11,7 +11,7 @@ import json
 from time import perf_counter
 from dataclasses import asdict, replace
 from importlib.metadata import version
-from math import radians, fsum, pi, isfinite
+from math import radians, pi, isfinite
 import numpy as np
 
 from dustphysics.imaging import polarized_scene, render_stokes, CPU_VARIANT
@@ -208,8 +208,7 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
     cells=cell_parcels(parcels,grid)
     sampling=parcel_sampling_summary(cells,grid)
     print(json.dumps({"parcel_sampling":sampling,"grid":asdict(grid)},allow_nan=False),flush=True)
-    solid_fraction=max((fsum(p.multiplicity*pi/6*p.diameter_m**3 for p in items)/grid.cell_volume_m3
-                        for items in cells.values()),default=0.)
+    solid_fraction=sampling["max_cell_solid_fraction"]
     if "wavelength_nm" in controls and wavelength_nm!=controls["wavelength_nm"]:
         raise ValueError("Wavelength does not match acquisition profile")
     cloud,thermal,cases,illuminations,seeds=acquisition_conditions(config,mode,profile,reference_rays)
@@ -333,14 +332,12 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                                         "irradiance":illumination["irradiance"]}
                 return polarized_scene(model,sensor=sensor,objects=objects,max_depth=-1,
                                       hide_emitters=bool(diffuse),tracking=controls.get("tracking"))
-            def acquire(model, *, illumination, emit, seed, spp, equilibrium=False):
-                scene=build_scene(model,illumination=illumination,emit=emit,equilibrium=equilibrium)
-                return render_stokes(scene,seed=seed,spp=spp)
             prefix=f"wave{wi}_view{vi}"
             if not cloud:
                 clean_images=[]
+                scene=build_scene(clean,illumination=None,emit=True)
                 for seed in seeds:
-                    image=acquire(clean,illumination=None,emit=True,seed=seed,spp=band["clean_spp"])
+                    image=render_stokes(scene,seed=seed,spp=band["clean_spp"])
                     arrays[f"{prefix}_seed{seed}_clean"]=image
                     clean_images.append(image)
                 clean_image=np.mean(clean_images,axis=0)
@@ -411,8 +408,9 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                 # Target-originated transport is independent of illumination.
                 # Reuse each paired target render across all solar geometries.
                 targets=[]
+                scene=build_scene(model,illumination=None,emit=True)
                 for seed in seeds:
-                    target_image=acquire(model,illumination=None,emit=True,seed=seed,spp=band["spp"])
+                    target_image=render_stokes(scene,seed=seed,spp=band["spp"])
                     arrays[f"{case_prefix}_seed{seed}_target"]=target_image
                     targets.append(target_image)
                 mean_target=np.mean(targets,axis=0)
@@ -422,9 +420,9 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                     condition={**result,"illumination":illumination,
                                "background_array_prefix":f"{case_prefix}_{kind}",
                                "replicates":[],"ensemble_mean":[]}
+                    scene=build_scene(model,illumination=illumination,emit=thermal,equilibrium=thermal)
                     for seed,target_image in zip(seeds,targets):
-                        background=acquire(model,illumination=illumination,emit=thermal,
-                                           equilibrium=thermal,seed=seed,spp=band["spp"])
+                        background=render_stokes(scene,seed=seed,spp=band["spp"])
                         arrays[f"{case_prefix}_{kind}_seed{seed}_background"]=background
                         backgrounds.append(background)
                         for scenario in scenarios:
