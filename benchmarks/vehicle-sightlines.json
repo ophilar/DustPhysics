@@ -680,6 +680,65 @@
           "max_table_values": 26000000,
           "angular_grid": "adaptive"
         }
+      },
+      "cloud_broad_ground_solar": {
+        "modes": [
+          "visible"
+        ],
+        "loading_selection": [
+          3,
+          10
+        ],
+        "grid_refinement": 1,
+        "film_refinement": 1,
+        "objective": "cloud",
+        "radiation_component": "external_scattering",
+        "scope": "Broad prescribed population; ASTM G173-03 direct normal plus isotropic derived diffuse sky and Lambertian ground, transverse reference solar geometry; external scattering only.",
+        "spp": 8192,
+        "diffuse_illuminations": {
+          "visible": [
+            {
+              "name": "isotropic",
+              "sky_radiance": 1,
+              "ground_radiance": 1
+            },
+            {
+              "name": "sky_ground",
+              "sky_radiance": 1,
+              "ground_radiance": 0.2
+            }
+          ],
+          "thermal": [
+            {
+              "name": "isotropic",
+              "sky_k": 293.15,
+              "ground_k": 293.15
+            },
+            {
+              "name": "sky_ground",
+              "sky_k": 250,
+              "ground_k": 300
+            }
+          ]
+        },
+        "diffuse_environment": {
+          "latitude_pixels": 256
+        },
+        "tracking": {
+          "extremum_resolution": [
+            40,
+            10,
+            8
+          ],
+          "use_rrt": true
+        },
+        "ground_solar": true,
+        "phase_overrides": {
+          "max_components": 24,
+          "max_weight_bytes": 4710400,
+          "max_table_values": 26000000,
+          "angular_grid": "adaptive"
+        }
       }
     },
     "cloud": {

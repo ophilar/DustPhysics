@@ -134,6 +134,13 @@ def acquisition_profile(config, mode, profile):
                 {**sky,"name":f"sky_ground_direct_{ratio:g}",
                  "direct_to_sky_irradiance":ratio,"direction":source["direction"]}
                 for ratio in ratios]
+    if controls.get("ground_solar"):
+        from math import sin, cos, radians
+        if mode!="visible" or "ground_solar" not in settings:
+            raise ValueError("Require explicit ground-level solar spectrum")
+        zenith=radians(settings["ground_solar"]["solar_zenith_deg"])
+        controls["diffuse_illuminations"]={"visible":[{"name":"astm_g173_transverse",
+            "direction":[0.,sin(zenith),-cos(zenith)]}]}
     if mode not in controls["modes"]:
         raise ValueError("Profile is not configured for this spectral band")
     if "wavelength_nm" in controls and controls["wavelength_nm"] not in settings[mode]["wavelengths_nm"]:
@@ -350,7 +357,8 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
             "loading_cases":cases,"scope":controls.get("scope",band["scope"]),"mode":mode,"profile":profile,
             "radiation_component":("total_thermal_observed" if thermal else "external_scattering") if cloud else "target_study",
             "reference_loading_rays":reference_rays,
-            "radiance_units":"W m^-3 sr^-1" if thermal or (diffuse and mode=="thermal") else "normalized monochromatic radiance","snapshot":snapshot,
+            "analyzer_metric_scope":"total observed attenuation, not external scattering rejection" if thermal and cloud else "external scattering rejection" if cloud else "target study",
+            "radiance_units":"W m^-3 sr^-1" if thermal or (diffuse and mode=="thermal") or controls.get("ground_solar") else "normalized monochromatic radiance","snapshot":snapshot,
             "grid":asdict(grid),"parcel_sampling":sampling,"configuration":config,"native_variant":mi.variant(),
             "wavelength_nm":wavelength_nm,"native_wheel":native_wheel,
             "backend_admission":"reference" if variant==CPU_VARIANT else "experimental CUDA; compare with CPU before acceptance",
@@ -411,6 +419,11 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                             from dustphysics.thermal import planck_wavelength
                             upper=planck_wavelength(wavelength,illumination["sky_k"])
                             lower=planck_wavelength(wavelength,illumination["ground_k"])
+                        elif controls.get("ground_solar"):
+                            node, = (n for n in settings["ground_solar"]["nodes"] if n["wavelength_nm"]==wavelength_nm)
+                            upper,lower=node["sky_radiance"],node["ground_radiance"]
+                            objects["sun"]={"type":"directional","direction":illumination["direction"],
+                                            "irradiance":node["direct_irradiance"]}
                         else:
                             upper,lower=illumination["sky_radiance"],illumination["ground_radiance"]
                         objects["environment"]=diffuse_environment(upper,lower,**controls["diffuse_environment"])

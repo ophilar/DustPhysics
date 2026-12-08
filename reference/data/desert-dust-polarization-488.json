@@ -1,0 +1,11 @@
+{
+  "source": "Granada-Amsterdam Light Scattering Database, average desert dust (Gobi and OSN Sahara), Gómez Martín et al., JQSRT 271, 107761 (2021); Muñoz et al., JQSRT 113, 565–574 (2012)",
+  "source_url": "https://old-scattering.iaa.csic.es/site_media/download/matrix_averagedesert_488nm.txt",
+  "wavelength_nm": 488,
+  "angle_deg": 90,
+  "minus_f12_over_f11": 0.109,
+  "span": 0.002,
+  "f22_over_f11": 0.3575,
+  "f22_span": 0.0155,
+  "scope": "Mean and published span of two laboratory samples, not a confidence interval or vehicle-specific dust measurement."
+}

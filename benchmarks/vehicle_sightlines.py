@@ -121,6 +121,18 @@ def run(args):
         samples,provenance=spectrum(args.shortwave,args.longwave,visible_nm=nodes)
     else:
         samples,provenance=spectrum(args.shortwave,args.longwave)
+    solar_path=getattr(args,"ground_solar_reference",None)
+    if solar_path is not None:
+        if args.imaging_mode!="visible" or args.imaging_profile!="cloud_broad_ground_solar":
+            raise ValueError("Ground solar reference requires the visible ground-solar profile")
+        from dustphysics.solar import ground_spectral_illumination
+        solar=json.loads(read_bounded_file(solar_path,max_bytes=1024**2))
+        albedo=getattr(args,"ground_albedo",None)
+        if albedo is None:
+            raise ValueError("Require explicit ground albedo")
+        config["imaging"]["ground_solar"]={"source":solar["source"],"sha256":sha256_file(solar_path),
+            "ground_albedo":albedo,"solar_zenith_deg":solar["solar_zenith_deg"],
+            "nodes":ground_spectral_illumination(solar,config["imaging"]["visible"]["wavelengths_nm"],ground_albedo=albedo)}
     from dustphysics.scattering import MiePreparation
     preparation=MiePreparation()
     def sightlines(parcels, grid, views):
@@ -195,6 +207,8 @@ if __name__=="__main__":
     p.add_argument("--time-s",type=float)
     p.add_argument("--artifact-time-label-s",type=Decimal,
                    help="Positive native output label; default final frame. All frames share the final-frame loading reference.")
+    p.add_argument("--ground-solar-reference",type=Path)
+    p.add_argument("--ground-albedo",type=float,help="Explicit Lambertian ground albedo for the ASTM closure")
     p.add_argument("--visible-step-nm",type=int,choices=(5,10,20),default=5)
     p.add_argument("--visible-response",type=Path,help="Explicit measured RGB response grid; defaults to historical coarse screen")
     p.add_argument("--imaging-output",type=Path,help="Native Eradiate source-separated image evidence")

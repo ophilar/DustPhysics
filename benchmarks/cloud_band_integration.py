@@ -65,9 +65,12 @@ def run(root,output,mode,profile, *, solar_reference=None,max_archive_bytes=ARCH
     waves=np.asarray(nodes,dtype=float)*1e-9
     scattered=mode=="visible" or first.get("radiation_component")=="external_scattering"
     weights=np.asarray(response["response"],dtype=float)
-    physical_thermal=first["radiance_units"]=="W m^-3 sr^-1"
-    illumination_spectrum={"kind":"thermal SI spectrum already in transport images" if physical_thermal else "flat normalized incident spectrum"}
-    if solar_reference is not None and scattered and not physical_thermal:
+    physical_spectrum=first["radiance_units"]=="W m^-3 sr^-1"
+    ground_solar=first["configuration"]["imaging"].get("ground_solar")
+    if ground_solar is not None and (mode!="visible" or not physical_spectrum or solar_reference is not None):
+        raise ValueError("Ground-solar images already contain physical spectral illumination")
+    illumination_spectrum={"kind":"ASTM G173-03 ground-level source already in transport images" if ground_solar is not None else "thermal SI spectrum already in transport images" if physical_spectrum else "flat normalized incident spectrum"}
+    if solar_reference is not None and scattered and not physical_spectrum:
         from scripts.fetch_solar_spectrum import node_irradiance
         irradiance,provenance=node_irradiance(solar_reference,nodes)
         # Normalize by the peak for relative rejection; do not label output
@@ -82,11 +85,12 @@ def run(root,output,mode,profile, *, solar_reference=None,max_archive_bytes=ARCH
         return integrate_stokes(waves,images,weights)
     report={"mode":mode,"profile":profile,"objective":"cloud",
             "radiation_component":"external_scattering" if scattered else "total_thermal_observed",
+            "analyzer_metric_scope":"external scattering rejection" if scattered else "total observed attenuation, not external scattering rejection",
             "response":response,"illumination_spectrum":illumination_spectrum,
             "effective_response_weights":weights.tolist(),
             "snapshot":first["snapshot"],"grid":first["grid"],
             "configuration":first["configuration"],
-            "radiance_units":("W m^-2 sr^-1" if physical_thermal else "relative spectral integral in metres"),
+            "radiance_units":("W m^-2 sr^-1" if physical_spectrum else "relative spectral integral in metres"),
             "input_provenance":{key:first[key] for key in provenance_fields},
             "conditions":[]}
     output.mkdir()
