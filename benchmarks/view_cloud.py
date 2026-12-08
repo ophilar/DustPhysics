@@ -14,15 +14,18 @@ import numpy as np
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.colors import Normalize
-from scripts.source_acquisition import read_bounded_file, inspect_archive
+from scripts.source_acquisition import read_bounded_file, inspect_archive_file
+from dustphysics.stokes_archive import load_stokes_frame, load_float_array
+from zipfile import ZipFile
 
 
-def image_grid(data, prefix, angles):
-    observed=np.asarray(data[prefix+"_observed"],dtype=float)
+def image_grid(data, prefix, angles, shape, max_frame_bytes):
+    observed=load_stokes_frame(data,prefix+"_observed",shape=shape,max_frame_bytes=max_frame_bytes)
     if observed.ndim!=3 or observed.shape[-1]!=4 or not np.isfinite(observed).all():
         raise ValueError("Expected finite HxWx4 observed Stokes image")
     intensity=observed[...,0]
-    filtered=[np.asarray(data[f"{prefix}_linear_{a:g}"]) for a in angles]
+    filtered=[load_float_array(data,f"{prefix}_linear_{a:g}",shape=shape[:2],
+                               max_frame_bytes=max_frame_bytes) for a in angles]
     if any(a.shape!=intensity.shape or not np.isfinite(a).all() for a in filtered):
         raise ValueError("Invalid filtered image")
     vmin=min(0.,float(intensity.min()),*(float(a.min()) for a in filtered))
@@ -34,8 +37,8 @@ def image_grid(data, prefix, angles):
           *[(f"Linear {a:g}°",img,"inferno",scale) for a,img in zip(angles,filtered)],
           *[(name,observed[...,i],"RdBu_r",polarization)
             for i,name in enumerate(("Q","U","V"),1)],
-          ("Degree of linear polarization",data[prefix+"_dolp"],"viridis",Normalize(0,1)),
-          ("Angle of linear polarization (rad)",data[prefix+"_aolp_rad"],"twilight",Normalize(-np.pi/2,np.pi/2))]
+          ("Degree of linear polarization",load_float_array(data,prefix+"_dolp",shape=shape[:2],max_frame_bytes=max_frame_bytes,allow_nan=True),"viridis",Normalize(0,1)),
+          ("Angle of linear polarization (rad)",load_float_array(data,prefix+"_aolp_rad",shape=shape[:2],max_frame_bytes=max_frame_bytes,allow_nan=True),"twilight",Normalize(-np.pi/2,np.pi/2))]
     figure=Figure(figsize=(12,3.0*((len(maps)+2)//3)),layout="constrained")
     FigureCanvasAgg(figure)
     for i,(title,img,cmap,norm) in enumerate(maps,1):
@@ -56,7 +59,7 @@ def number(value):
     return "undefined" if value is None else f"{value:.6g}"
 
 
-def case_html(data,view,case,units):
+def case_html(data,view,case,units,shape,max_frame_bytes):
     title=f'{view["view"]["name"]} · {view["wavelength_m"]*1e9:g} nm · reference τ {view["loading"]["requested_reference_tau"]} · {case["name"]}'
     illumination=view.get("illumination")
     if illumination is not None:
@@ -64,8 +67,8 @@ def case_html(data,view,case,units):
     angles=[a["angle_deg"] for a in case["analyzers"]]
     if not angles:
         raise ValueError("No declared analyzer angles")
-    png=image_grid(data,case["array_prefix"],angles)
-    pixel_count=np.asarray(data[case["array_prefix"]+"_observed"]).shape[0]*np.asarray(data[case["array_prefix"]+"_observed"]).shape[1]
+    png=image_grid(data,case["array_prefix"],angles,shape,max_frame_bytes)
+    pixel_count=shape[0]*shape[1]
     no_filter_rejection=0. if case["unfiltered_radiance_sum"]>0 else None
     rows=f'<tr><td>No filter</td><td>{number(case["mean_intensity"])}</td><td>{number(no_filter_rejection)}</td></tr>'
     rows+="".join("<tr>"+"".join(f"<td>{escape(number(x))}</td>" for x in
@@ -83,10 +86,12 @@ def render_dashboard(evidence,output,*,max_archive_bytes):
     report=json.loads(read_bounded_file(evidence/"report.json",max_bytes=16*1024**2))
     if report.get("complete") is not True or report.get("objective")!="cloud":
         raise ValueError("Require complete cloud acquisition report")
-    raw=read_bounded_file(evidence/"stokes.npz",max_bytes=max_archive_bytes)
-    inspect_archive(raw,max_uncompressed_bytes=max_archive_bytes)
+    source=evidence/"stokes.npz"
+    inspect_archive_file(source,max_archive_bytes=max_archive_bytes,max_uncompressed_bytes=max_archive_bytes)
+    imaging=report["configuration"]["imaging"]
+    shape=(imaging["film_height"],imaging["film_width"],4)
     conditions=0
-    with np.load(BytesIO(raw),allow_pickle=False) as data, Path(output).open("x",encoding="utf-8") as html:
+    with ZipFile(source) as data, Path(output).open("x",encoding="utf-8") as html:
         html.write("""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DustPhysics — cloud optics</title><style>
 body{font:16px system-ui,sans-serif;max-width:1100px;margin:2rem auto;padding:0 1rem;background:#f5f7fa;color:#182331}
@@ -99,7 +104,7 @@ table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #d9e0e8;
         html.write("<p>Expand a condition. Unfiltered and filtered intensity maps share a radiance scale within that condition. Polarization components share a signed scale. Images are native diagnostic pixels, not photographs. Rejection is relative to the same acquisition without a filter (0% rejection for a nonzero signal).</p>")
         for view in report["views"]:
             for case in view["cloud_cases"]:
-                html.write(case_html(data,view,case,report["radiance_units"]))
+                html.write(case_html(data,view,case,report["radiance_units"],shape,max_archive_bytes))
                 conditions+=1
         if not conditions:
             raise ValueError("No cloud conditions available")

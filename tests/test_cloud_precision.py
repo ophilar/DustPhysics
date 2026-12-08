@@ -79,3 +79,16 @@ class CloudPrecisionTests(unittest.TestCase):
         self.assertTrue(result["budget_limited_or_undefined"])
         empty=[batch(0.,0.)]*4
         self.assertTrue(independent_confirmation_batches([empty],**kwargs)["budget_limited_or_undefined"])
+
+
+
+    def test_confirmation_selects_smallest_student_t_batch_count(self):
+        from dustphysics.cloud_acquisition import independent_confirmation_batches
+        from scipy.stats import t
+        rows=[batch(9.,4.5),batch(11.,5.5),batch(9.,4.5),batch(11.,5.5)]
+        decision=independent_confirmation_batches([rows],rejection_halfwidth_pp=.1,
+            radiance_relative_halfwidth_percent=5.,min_batches=4,max_batches=256)
+        n=decision["confirmation_batches"]
+        sd_percent=100*sqrt(4/3)/10
+        self.assertLessEqual(t.ppf(.975,n-1)*sd_percent/sqrt(n),5.)
+        self.assertGreater(t.ppf(.975,n-2)*sd_percent/sqrt(n-1),5.)

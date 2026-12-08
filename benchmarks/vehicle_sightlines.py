@@ -151,6 +151,10 @@ def run(args):
         wavelengths=(config["imaging"][args.imaging_mode]["wavelengths_nm"]
                      if getattr(args,"imaging_all_wavelengths",False) else [args.imaging_wavelength_nm])
         if getattr(args,"imaging_all_wavelengths",False):
+            if "confirmation" in controls:
+                wavelengths=controls["confirmation"]["wavelengths_nm"]
+            elif "wavelength_nm" in controls:
+                wavelengths=[controls["wavelength_nm"]]
             args.imaging_output.mkdir()
         for wavelength in wavelengths:
             output=(args.imaging_output/str(wavelength)/"vehicle-imaging-evidence" if getattr(args,"imaging_all_wavelengths",False) else args.imaging_output)

@@ -25,6 +25,7 @@ class CloudViewerTests(unittest.TestCase):
                     "mode":"visible","radiation_component":"external_scattering",
                     "native_variant":"scalar_mono_polarized","scope":"Illustrative",
                     "radiance_units":"normalized radiance",
+                    "configuration":{"imaging":{"film_height":2,"film_width":2}},
                     "views":[{"view":{"name":"<view>"},"wavelength_m":520e-9,
                               "loading":{"requested_reference_tau":3},
                               "central_sightline_tau":2.,"illumination":{"name":"sun"},

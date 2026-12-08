@@ -61,6 +61,12 @@
     "spectral_regression_profiles": [
       "cloud_screen",
       "cloud_dense"
+    ],
+    "smoke_profiles": [
+      "cloud_diffuse_physical_grid4"
+    ],
+    "spectral_smoke_profiles": [
+      "cloud_screen"
     ]
   }
 }

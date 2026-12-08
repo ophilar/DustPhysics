@@ -168,21 +168,38 @@ def independent_confirmation_batches(pilot_groups, *, rejection_halfwidth_pp,
     variance-based planning estimate, not a sequential confidence bound.
     Confirmation must use independent seeds and report achieved precision.
     """
-    from math import ceil,isfinite
+    from math import isfinite
     from scipy.stats import t
     if (any(type(n) is not int for n in (min_batches,max_batches))
             or not 2<=min_batches<=max_batches
             or not all(isfinite(x) and x>0 for x in
                        (rejection_halfwidth_pp,radiance_relative_halfwidth_percent))):
         raise ValueError("Require explicit positive precision targets and batch bounds")
+    from math import sqrt
     required=min_batches
     unresolved=False
     count=0
+    # For fixed pilot variance, predicted halfwidth decreases monotonically
+    # with fresh sample size. Solve the actual Student-t criterion rather
+    # than applying the smallest permissible sample's critical value to all n.
+    def batches_for(normalized_sd):
+        def meets(n):
+            return normalized_sd*t.ppf(.975,n-1)/sqrt(n)<=1
+        if not meets(max_batches):
+            return None
+        lo,hi=min_batches,max_batches
+        while lo<hi:
+            mid=(lo+hi)//2
+            if meets(mid):
+                hi=mid
+            else:
+                lo=mid+1
+        return lo
     for rows in pilot_groups:
         count+=1
         precision=rejection_precision(rows)
         n=len(rows)
-        multiplier=float(t.ppf(.975,min_batches-1)/t.ppf(.975,n-1))
+        pilot_critical=float(t.ppf(.975,n-1))
         limits=[(a["nominal_95_halfwidth_pp"],rejection_halfwidth_pp)
                 for a in precision["analyzers"]]
         limits.append((precision["unfiltered_radiance_sum_precision"]["relative_nominal_95_halfwidth_percent"],
@@ -191,11 +208,11 @@ def independent_confirmation_batches(pilot_groups, *, rejection_halfwidth_pp,
             if half is None or not isfinite(half):
                 unresolved=True
                 continue
-            ratio=half/target*multiplier
-            if not isfinite(ratio) or ratio>(max_batches/n)**.5:
+            estimate=batches_for(half/target*sqrt(n)/pilot_critical)
+            if estimate is None:
                 unresolved=True
-                continue
-            required=max(required,ceil(n*ratio**2))
+            else:
+                required=max(required,estimate)
     if not count:
         raise ValueError("Require pilot condition evidence")
     return {"confirmation_batches":max_batches if unresolved else min(required,max_batches),

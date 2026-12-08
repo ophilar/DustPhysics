@@ -429,3 +429,29 @@ pilot observations are excluded from the fresh confirmation estimate.
 For a spectral band supply all pilot nodes together to share confirmation
 seeds; do not combine a pilot with confirmation results. Example targets
 are illustrative, not adopted scientific acceptance thresholds.
+
+
+### 2026-12-08 — bounded comparison and replay scheduling
+
+Use online paired Welford statistics for every raw Stokes pixel, with the
+same simultaneous confidence margin and a single seed pair resident at a
+time. Visualization reads individual validated NPY members from disk.
+Cloud pilot and broadband integration share full planned-condition and
+ordered-seed validation. The generated confirmation profile binds the
+original audited snapshot, mode, nodes and native backend/wheel. Pilot
+sample-size planning solves the actual Student-t halfwidth inequality for
+the minimum common fresh batch count within explicit bounds.
+
+Push replay now runs four vehicle jobs (two physical diagnostics and two
+complete screen bands). Full archived regression remains available with
+workflow_dispatch full_regression=true (16 jobs, 26 original acquisitions).
+Wake and parcel-convergence matrices are unchanged. Complete spectral bands
+share one process, native audit, binning and exact caches, retaining one
+report/archive per wavelength within a grouped artifact. Grouped artifact
+discovery still requires actual complete wavelength reports at integration.
+This is a scheduling/resource change, not a change to the scientific grid,
+sampling, material or acceptance thresholds. Native time and memory evidence
+remain required.
+
+Confirmation reports also record whether each condition meets both requested
+precision targets; an exhausted budget is not reported as convergence.

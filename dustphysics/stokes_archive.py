@@ -48,8 +48,8 @@ class StokesArchive:
             (self.spool/(name+".npy")).unlink()
         self.spool.rmdir()
 
-def load_stokes_frame(archive,key,*,max_frame_bytes,shape=None):
-    """Check NPY shape, dtype and payload size before NumPy allocates."""
+def load_float_array(archive,key,*,max_frame_bytes,shape,allow_nan=False,stokes=False):
+    """Validate NPY shape, dtype and payload before allocating one array."""
     if type(max_frame_bytes) is not int or max_frame_bytes<1:
         raise ValueError("Require positive frame memory budget")
     member=archive.getinfo(key+".npy")
@@ -63,15 +63,27 @@ def load_stokes_frame(archive,key,*,max_frame_bytes,shape=None):
             actual,_,dtype=np.lib.format.read_array_header_2_0(stream)
         else:
             raise ValueError("Unsupported native NPY header")
-        if (len(actual)!=3 or actual[-1]!=4 or any(type(n) is not int or n<1 for n in actual)
+        if (not actual or any(type(n) is not int or n<1 for n in actual)
                 or dtype.kind!="f" or dtype.itemsize not in (4,8)
-                or (shape is not None and actual!=shape)):
+                or (shape is not None and actual!=shape)
+                or (stokes and (len(actual)!=3 or actual[-1]!=4))):
             raise ValueError("Unexpected Stokes frame shape or type")
         payload=prod(actual)*dtype.itemsize
         if payload>max_frame_bytes or stream.tell()+payload!=member.file_size:
             raise ValueError("Stokes frame exceeds byte budget or has invalid payload size")
         stream.seek(0)
         frame=np.load(stream,allow_pickle=False)
-    if not np.isfinite(frame).all():
-        raise ValueError("Nonfinite Stokes frame")
+    if np.isinf(frame).any() or (not allow_nan and np.isnan(frame).any()):
+        raise ValueError("Nonfinite scientific array")
     return frame
+
+
+def load_stokes_frame(archive,key,*,max_frame_bytes,shape=None):
+    if shape is None:
+        # Infer the first frame shape for the cinematic renderer, while
+        # checking dimensionality and payload size before allocation.
+        return load_float_array(archive,key,max_frame_bytes=max_frame_bytes,shape=None,
+                                stokes=True)
+    if len(shape)!=3 or shape[-1]!=4:
+        raise ValueError("Require HxWx4 Stokes frame")
+    return load_float_array(archive,key,max_frame_bytes=max_frame_bytes,shape=shape)

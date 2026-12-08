@@ -11,16 +11,25 @@ SCENE=json.loads((ROOT/"benchmarks/vehicle-sightlines.json").read_text())
 class ReplayPlanTests(unittest.TestCase):
     def test_experiment_sizes(self):
         self.assertEqual([len(vehicle_matrix(REPLAY,SCENE,k)["include"])
-                          for k in ("push","parcel","wake","manual")],[26,12,12,11])
+                          for k in ("push","full","parcel","wake","manual")],[4,16,12,12,6])
 
-    def test_push_regenerates_all_broadband_reference_bands(self):
-        rows=vehicle_matrix(REPLAY,SCENE,"push")["include"]
+    def test_full_regenerates_all_broadband_reference_bands(self):
+        rows=vehicle_matrix(REPLAY,SCENE,"full")["include"]
         names=[f"vehicle-optical-replay-evidence-{r['mode']}-{r['wavelength_nm']}-{r['profile']}-run{r['source_run_id']}"
                for r in rows]
         matrix,diagnostics=spectral_matrix(names,SCENE,REPLAY)
         self.assertEqual(len(matrix["include"]),4)
         self.assertEqual(len(diagnostics),12)
         self.assertEqual({r["profile"] for r in matrix["include"]},{"cloud_screen","cloud_dense"})
+
+    def test_push_smoke_preserves_both_bands(self):
+        rows=vehicle_matrix(REPLAY,SCENE,"push")["include"]
+        names=[f"vehicle-optical-replay-evidence-{r['mode']}-{r['wavelength_nm']}-{r['profile']}-run{r['source_run_id']}" for r in rows]
+        matrix,diagnostics=spectral_matrix(names,SCENE,REPLAY)
+        self.assertEqual(len(matrix["include"]),2)
+        self.assertEqual(len(diagnostics),2)
+        self.assertEqual({r["profile"] for r in matrix["include"]},{"cloud_screen"})
+        self.assertEqual({r["mode"] for r in matrix["include"]},{"visible","thermal"})
 
     def test_suffixed_artifacts_are_separated(self):
         names=[f"vehicle-optical-replay-evidence-visible-{wave}-cloud_diffuse_dense-t1-run123"

@@ -6,6 +6,10 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      full_regression:
+        description: Full archived camera, grid and broadband regression suite
+        type: boolean
+        default: false
       parcel_convergence:
         description: Compare archived baseline and eightfold parcel populations at physical loading
         type: boolean
@@ -119,7 +123,7 @@ jobs:
 
 
   vehicle-plan:
-    if: github.event_name == 'push' || (github.event_name == 'workflow_run' && github.event.workflow_run.name == 'Native vehicle wake simulation' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (inputs.vehicle_run_id != '' || inputs.parcel_convergence))
+    if: github.event_name == 'push' || (github.event_name == 'workflow_run' && github.event.workflow_run.name == 'Native vehicle wake simulation' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (inputs.vehicle_run_id != '' || inputs.parcel_convergence || inputs.full_regression))
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
@@ -128,7 +132,7 @@ jobs:
       - name: Resolve canonical experiment matrix
         id: plan
         env:
-          KIND: ${{ github.event_name == 'push' && 'push' || inputs.parcel_convergence && 'parcel' || github.event_name == 'workflow_run' && 'wake' || 'manual' }}
+          KIND: ${{ github.event_name == 'push' && 'push' || inputs.full_regression && 'full' || inputs.parcel_convergence && 'parcel' || github.event_name == 'workflow_run' && 'wake' || 'manual' }}
         run: |
           set -euo pipefail
           matrix=$(python -m benchmarks.foam_replay_plan "$KIND")
@@ -140,7 +144,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.vehicle-plan.outputs.matrix) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 95
+    timeout-minutes: ${{ matrix.wavelength_nm == 'all' && 360 || 95 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -188,18 +192,31 @@ jobs:
           python -m benchmarks.foam_mass_history --source "$base/log.foamRun" --vehicle-source "$base/dust-source.json" --output vehicle-mass-audit.json --absolute-kg 5e-12 --relative 1e-5
       - if: steps.replay.outputs.dust == 'true'
         name: Evaluate the diagnostic sightlines on the selected native snapshot
-        timeout-minutes: 85
+        timeout-minutes: ${{ matrix.wavelength_nm == 'all' && 345 || 85 }}
         env:
           SNAPSHOT_LABEL: ${{ matrix.snapshot_label_s }}
+          WAVELENGTH: ${{ matrix.wavelength_nm }}
         run: |
           time_args=()
+          wave_args=(--imaging-wavelength-nm "$WAVELENGTH")
+          if [[ "$WAVELENGTH" == all ]]; then
+            wave_args=(--imaging-all-wavelengths)
+          fi
           if [[ -n "$SNAPSHOT_LABEL" ]]; then
             time_args+=(--artifact-time-label-s "$SNAPSHOT_LABEL")
           fi
-          python -m benchmarks.vehicle_sightlines --artifact vehicle-artifact/vehicle-wake-evidence-dust --config benchmarks/vehicle-sightlines.json --shortwave reference/data/di-biagio-2019-table4.json --longwave longwave-evidence/source.zip --mass-audit vehicle-mass-audit.json --output vehicle-sightlines.json --imaging-output vehicle-imaging-evidence --imaging-mode "${{ matrix.mode }}" --imaging-wavelength-nm "${{ matrix.wavelength_nm }}" --imaging-profile "${{ matrix.profile }}" "${time_args[@]}"
+          python -m benchmarks.vehicle_sightlines --artifact vehicle-artifact/vehicle-wake-evidence-dust --config benchmarks/vehicle-sightlines.json --shortwave reference/data/di-biagio-2019-table4.json --longwave longwave-evidence/source.zip --mass-audit vehicle-mass-audit.json --output vehicle-sightlines.json --imaging-output vehicle-imaging-evidence --imaging-mode "${{ matrix.mode }}" "${wave_args[@]}" --imaging-profile "${{ matrix.profile }}" "${time_args[@]}"
       - if: steps.replay.outputs.dust == 'true'
         name: Generate offline scientific visualization
-        run: python -m benchmarks.view_cloud --evidence vehicle-imaging-evidence --output vehicle-imaging-evidence/viewer.html --max-archive-bytes 268435456
+        run: |
+          set -euo pipefail
+          if [[ -f vehicle-imaging-evidence/report.json ]]; then
+            python -m benchmarks.view_cloud --evidence vehicle-imaging-evidence --output vehicle-imaging-evidence/viewer.html --max-archive-bytes 268435456
+          else
+            for evidence in vehicle-imaging-evidence/*/vehicle-imaging-evidence; do
+              python -m benchmarks.view_cloud --evidence "$evidence" --output "$evidence/viewer.html" --max-archive-bytes 268435456
+            done
+          fi
       - if: always() && steps.replay.outputs.dust == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

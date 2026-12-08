@@ -61,3 +61,18 @@ class NativeRendererComparisonTests(unittest.TestCase):
                 compare(*paths,**options)
             with self.assertRaisesRegex(ValueError,"planned condition inventory"):
                 compare(*paths,**(options|{"planned_config":report["configuration"]}))
+
+
+
+    def test_online_statistics_match_batch_formula(self):
+        from benchmarks.compare_native_renderers import paired_bound_stream
+        rng=np.random.default_rng(42)
+        a=rng.normal(size=(9,3,2,4))
+        b=a+rng.normal(scale=.01,size=a.shape)
+        d=b-a
+        se=d.std(axis=0,ddof=1)/np.sqrt(len(a))
+        scale=np.maximum(np.abs(a[...,0].mean(axis=0)),np.abs(b[...,0].mean(axis=0)))
+        expected=(np.abs(d.mean(axis=0))+3*se)/(.01+.1*scale[...,None])
+        result=paired_bound_stream(zip(a,b,strict=True),absolute=.01,relative=.1,critical=3)
+        self.assertAlmostEqual(result["maximum_upper_bound_to_margin"],float(expected.max()),places=12)
+        self.assertAlmostEqual(result["maximum_paired_standard_error"],float(se.max()),places=12)

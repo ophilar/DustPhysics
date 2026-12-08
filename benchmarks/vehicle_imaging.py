@@ -182,6 +182,56 @@ def acquisition_conditions(config, mode, profile, reference_rays):
     return cloud,thermal,cases,illuminations,seeds
 
 
+def cloud_condition_inventory(report):
+    """Validate all planned cloud geometries, loadings, scenarios and seeds."""
+    config=report["configuration"]
+    cloud,thermal,loads,lights,seeds=acquisition_conditions(
+        config,report["mode"],report["profile"],report["reference_loading_rays"])
+    if not cloud or report["objective"]!="cloud" or report["complete"] is not True:
+        raise ValueError("Require completed cloud acquisition")
+    scenarios=config["imaging"]["cloud"]["temperature_cases"] if thermal else [{"name":"external_scatter"}]
+    expected={}
+    for vi,view in enumerate(config["views"]):
+        for li,load in enumerate(loads):
+            for light in lights:
+                kind="equilibrium_boundary" if thermal else light["name"]
+                for ci,scenario in enumerate(scenarios):
+                    key=(view["name"],load["requested_reference_tau"],
+                         None if light is None else light["name"],scenario["name"])
+                    if key in expected:
+                        raise ValueError("Duplicate planned cloud condition")
+                    expected[key]=(view,load,light,scenario,f"wave0_view{vi}_load{li}_{kind}_scenario{ci}")
+    actual={}
+    angles=config["imaging"]["analyzer_angles_deg"]
+    for view in report["views"]:
+        for case in view["cloud_cases"]:
+            key=(view["view"]["name"],view["loading"]["requested_reference_tau"],
+                 None if view["illumination"] is None else view["illumination"]["name"],case["name"])
+            if key in actual or key not in expected:
+                raise ValueError("Unexpected or duplicate cloud condition")
+            geometry,load,light,scenario,prefix=expected[key]
+            if (view["view"]!=geometry or view["illumination"]!=light
+                    or any(view["loading"][k]!=v for k,v in load.items())
+                    or any(case[k]!=v for k,v in scenario.items())
+                    or case["array_prefix"]!=prefix
+                    or [row["seed"] for row in case["replicates"]]!=list(seeds)
+                    or any([a["angle_deg"] for a in row["analyzers"]]!=angles for row in case["replicates"])):
+                raise ValueError("Cloud condition differs from planned acquisition")
+            actual[key]=(view,case)
+    if set(actual)!=set(expected):
+        raise ValueError("Incomplete planned cloud condition inventory")
+    return actual
+
+
+def validate_confirmation_identity(controls, *, snapshot, mode, wavelength_nm, variant, wheel):
+    confirmation=controls.get("confirmation")
+    if confirmation is not None:
+        if (snapshot!=confirmation["snapshot"] or mode!=confirmation["mode"]
+                or wavelength_nm not in confirmation["wavelengths_nm"]
+                or variant!=confirmation["native_variant"] or wheel!=confirmation["native_wheel"]):
+            raise ValueError("Confirmation differs from pilot acquisition identity")
+
+
 def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays, *, mode, wavelength_nm, profile, reference_rays, variant=CPU_VARIANT,
                           wheel=None, wheel_sha256=None, preparation=None):
     from dustphysics.imaging import admit_polarized_renderer
@@ -193,6 +243,8 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
     cloud=controls.get("objective")=="cloud"
     diffuse=controls.get("diffuse_illuminations")
     thermal=mode=="thermal" and controls.get("radiation_component")!="external_scattering"
+    validate_confirmation_identity(controls,snapshot=snapshot,mode=mode,wavelength_nm=wavelength_nm,
+                                   variant=variant,wheel=native_wheel)
     output.mkdir()
     selected={s.wavelength_m:s for s in samples}
     # Match configured decimal nanometre nodes to already loaded material
@@ -404,7 +456,14 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                                      "dust_source_nonphysical_pixels":int(np.count_nonzero(
                                          (emission[...,0]<0)|(np.linalg.norm(emission[...,1:],axis=-1)>emission[...,0]))),
                                      "replicates":per_seed,
-                                     "pilot_precision":rejection_precision(per_seed,target_halfwidth_pp=.1)}
+                                     "pilot_precision":rejection_precision(per_seed,target_halfwidth_pp=controls.get("confirmation",{}).get("rejection_halfwidth_pp",.1))}
+                            if "confirmation" in controls:
+                                precision=summary["pilot_precision"]
+                                target=controls["confirmation"]
+                                halfwidths=[a["nominal_95_halfwidth_pp"] for a in precision["analyzers"]]
+                                radiance=precision["unfiltered_radiance_sum_precision"]["relative_nominal_95_halfwidth_percent"]
+                                summary["confirmation_precision_met"]=(all(h is not None and h<=target["rejection_halfwidth_pp"] for h in halfwidths)
+                                    and radiance is not None and radiance<=target["radiance_relative_halfwidth_percent"])
                             condition["cloud_cases"].append(summary)
                             print(json.dumps({"objective":"cloud","radiation_component":report["radiation_component"],"view":view["name"],"wavelength_m":wavelength,
                                 "loading":case,"illumination":kind,**{k:v for k,v in summary.items() if k!="replicates"}},

@@ -16,11 +16,13 @@ def vehicle_matrix(replay, scene, kind):
                 for mode,wave in nodes.items() for profile in profiles]
     responses=scene["imaging"]["cloud"]["spectral_responses"]
     def spectral_rows(profiles,source=None):
-        return [{"mode":mode,"wavelength_nm":wave,"profile":profile,
+        return [{"mode":mode,"wavelength_nm":"all","profile":profile,
                  **({"source_run_id":source} if source is not None else {})}
-                for profile in profiles for mode,response in responses.items()
-                for wave in response["wavelengths_nm"]]
+                for profile in profiles for mode in responses]
     if kind=="push":
+        result=rows(plan["smoke_profiles"],plan["refined_run_id"])
+        result.extend(spectral_rows(plan["spectral_smoke_profiles"],replay["vehicle_baseline_run_id"]))
+    elif kind=="full":
         result=rows(plan["camera_profiles"]+plan["dense_profiles"],plan["refined_run_id"])
         result.extend(spectral_rows(plan["spectral_regression_profiles"],replay["vehicle_baseline_run_id"]))
     elif kind=="parcel":
@@ -41,7 +43,7 @@ def vehicle_matrix(replay, scene, kind):
     return {"include":result}
 
 
-ARTIFACT=re.compile(r"vehicle-optical-replay-evidence-(visible|thermal)-([0-9]+)-(cloud_[a-z0-9_]+)((?:-t[0-9]+(?:\.[0-9]+)?)?(?:-run[0-9]+)?)")
+ARTIFACT=re.compile(r"vehicle-optical-replay-evidence-(visible|thermal)-(all|[0-9]+)-(cloud_[a-z0-9_]+)((?:-t[0-9]+(?:\.[0-9]+)?)?(?:-run[0-9]+)?)")
 
 
 def spectral_matrix(names, scene, replay):
@@ -58,9 +60,11 @@ def spectral_matrix(names, scene, replay):
         if profile not in profiles:
             raise ValueError(f"Unknown cloud profile {profile}")
         key=(mode,profile,suffix)
-        if int(wave) in groups[key]:
+        nodes=(set(scene["imaging"]["cloud"]["spectral_responses"][mode]["wavelengths_nm"])
+               if wave=="all" else {int(wave)})
+        if nodes & groups[key]:
             raise ValueError(f"Duplicate spectral node: {name}")
-        groups[key].add(int(wave))
+        groups[key].update(nodes)
     complete=[]
     diagnostics=[]
     responses=scene["imaging"]["cloud"]["spectral_responses"]
@@ -82,7 +86,7 @@ def spectral_matrix(names, scene, replay):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("kind",choices=("push","parcel","wake","manual","spectral"))
+    p.add_argument("kind",choices=("push","full","parcel","wake","manual","spectral"))
     p.add_argument("--replay",type=Path,default=Path("benchmarks/foam_replay_config.json"))
     p.add_argument("--scene",type=Path,default=Path("benchmarks/vehicle-sightlines.json"))
     a=p.parse_args()

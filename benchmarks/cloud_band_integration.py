@@ -8,7 +8,7 @@ import numpy as np
 from scripts.source_acquisition import read_bounded_file, inspect_archive_file
 from dustphysics.stokes_archive import StokesArchive, load_stokes_frame
 from benchmarks.compare_native_renderers import raw_groups, check_groups
-from benchmarks.vehicle_imaging import acquisition_conditions
+from benchmarks.vehicle_imaging import cloud_condition_inventory
 
 REPORT_BYTES=16*1024**2
 ARCHIVE_BYTES=256*1024**2
@@ -32,29 +32,13 @@ def read_shards(root, *, max_archive_bytes=ARCHIVE_BYTES):
                                        max_uncompressed_bytes=max_archive_bytes)
         check_groups(raw_groups([row["name"].removesuffix(".npy") for row in inventory]),report)
         cases={}
-        config=report["configuration"]
-        cloud,thermal,loads,lights,planned_seeds=acquisition_conditions(
-            config,report["mode"],report["profile"],report["reference_loading_rays"])
-        scenarios=config["imaging"]["cloud"]["temperature_cases"] if thermal else [{"name":"external_scatter"}]
-        expected={(view["name"],load["requested_reference_tau"],
-                   None if light is None else light["name"],scenario["name"])
-                  for view in config["views"] for load in loads for light in lights for scenario in scenarios}
-        for view in report["views"]:
-            for case in view["cloud_cases"]:
-                key=(view["view"]["name"],view["loading"]["requested_reference_tau"],
-                     None if view["illumination"] is None else view["illumination"]["name"],case["name"])
-                if key in cases:
-                    raise ValueError(f"Duplicate cloud condition {key}")
-                seeds=tuple(item["seed"] for item in case["replicates"])
-                if seeds!=tuple(planned_seeds):
-                    raise ValueError("Spectral seeds differ from acquisition plan")
-                cases[key]={"loading_factor":view["loading"]["factor"],
-                            "view":view["view"],"illumination":view["illumination"],
-                            "scenario":{k:case[k] for k in ("name","dust_k","environment_k") if k in case},
-                            "tau":view["central_sightline_tau"],"seeds":seeds,
-                            "prefix":case["array_prefix"],"archive":source}
-        if not cloud or set(cases)!=expected:
-            raise ValueError("Incomplete planned spectral condition inventory")
+        for key,(view,case) in cloud_condition_inventory(report).items():
+            cases[key]={"loading_factor":view["loading"]["factor"],
+                        "view":view["view"],"illumination":view["illumination"],
+                        "scenario":{k:case[k] for k in ("name","dust_k","environment_k") if k in case},
+                        "tau":view["central_sightline_tau"],
+                        "seeds":tuple(item["seed"] for item in case["replicates"]),
+                        "prefix":case["array_prefix"],"archive":source}
         shards[node]=(report,cases)
     return shards
 

@@ -41,3 +41,19 @@ class SpectralArchiveTests(unittest.TestCase):
         for samples,size in ((959,3072),(960,3071)):
             with self.assertRaisesRegex(ValueError,"Aggregate"):
                 render_budget(scene,3,max_samples=samples,max_stokes_bytes=size)
+
+
+
+    def test_map_reader_allows_undefined_angles_but_checks_shape(self):
+        from dustphysics.stokes_archive import load_float_array
+        data=BytesIO()
+        payload=BytesIO()
+        np.save(payload,np.array([[np.nan,1.]]),allow_pickle=False)
+        with ZipFile(data,"w") as archive:
+            archive.writestr("map.npy",payload.getvalue())
+        with ZipFile(data) as archive:
+            self.assertTrue(np.isnan(load_float_array(archive,"map",shape=(1,2),max_frame_bytes=16,allow_nan=True)[0,0]))
+            with self.assertRaises(ValueError):
+                load_float_array(archive,"map",shape=(2,1),max_frame_bytes=16,allow_nan=True)
+            with self.assertRaises(ValueError):
+                load_float_array(archive,"map",shape=(1,2),max_frame_bytes=16)

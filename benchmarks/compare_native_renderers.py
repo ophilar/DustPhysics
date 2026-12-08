@@ -11,6 +11,8 @@ from collections import defaultdict
 from hashlib import sha256
 from math import isfinite, sqrt
 from pathlib import Path
+from zipfile import ZipFile
+from dustphysics.stokes_archive import load_stokes_frame
 
 import numpy as np
 from scipy.stats import t
@@ -79,31 +81,49 @@ def check_groups(groups,report):
         raise ValueError("Raw acquisitions do not match all planned conditions and seeds")
 
 
-def stokes_pair(cpu,gpu):
-    a,b=np.asarray(cpu,dtype=np.float64),np.asarray(gpu,dtype=np.float64)
-    if a.shape!=b.shape or a.ndim!=4 or a.shape[-1]!=4 or a.shape[0]<2:
-        raise ValueError("Require matched replicate, height, width, Stokes arrays")
-    if not all(np.isfinite(x).all() for x in (a,b)):
-        raise ValueError("Nonfinite native Stokes")
-    return a,b
-
-
-def paired_bound(cpu,gpu,*,absolute,relative,critical):
-    a,b=stokes_pair(cpu,gpu)
-    d=b-a
-    mean=d.mean(axis=0)
-    se=d.std(axis=0,ddof=1)/sqrt(a.shape[0])
-    # One intensity-derived scale per pixel across all Stokes components.
-    scale=np.maximum(np.abs(a[...,0].mean(axis=0)),np.abs(b[...,0].mean(axis=0)))
+def paired_bound_stream(pairs,*,absolute,relative,critical):
+    """Online paired mean and variance; live storage is independent of seeds."""
+    n=0
+    for cpu,gpu in pairs:
+        a,b=(np.asarray(frame,dtype=np.float64) for frame in (cpu,gpu))
+        if a.shape!=b.shape or a.ndim!=3 or a.shape[-1]!=4 or not a.size:
+            raise ValueError("Require matched HxWx4 Stokes frames")
+        if not all(np.isfinite(frame).all() for frame in (a,b)):
+            raise ValueError("Nonfinite native Stokes")
+        n+=1
+        delta=b-a
+        if n==1:
+            mean=delta.copy()
+            m2=np.zeros_like(mean)
+            mean_a=a[...,0].copy()
+            mean_b=b[...,0].copy()
+        else:
+            if delta.shape!=mean.shape:
+                raise ValueError("Replicate film dimensions differ")
+            difference=delta-mean
+            mean+=difference/n
+            m2+=difference*(delta-mean)
+            mean_a+=(a[...,0]-mean_a)/n
+            mean_b+=(b[...,0]-mean_b)/n
+    if n<2:
+        raise ValueError("Require at least two paired replicates")
+    se=np.sqrt(np.maximum(m2,0)/(n*(n-1)))
+    scale=np.maximum(np.abs(mean_a),np.abs(mean_b))
     margin=absolute+relative*scale[...,None]
-    upper=np.abs(mean)+critical*se
-    ratio=upper/margin
+    ratio=(np.abs(mean)+critical*se)/margin
+    if not np.isfinite(ratio).all():
+        raise ValueError("Nonfinite equivalence statistic")
     return {"passed":bool(np.all(ratio<=1)),
             "maximum_upper_bound_to_margin":float(ratio.max()),
             "maximum_absolute_mean_delta":float(np.abs(mean).max()),
             "maximum_paired_standard_error":float(se.max()),
-            "mean_cpu_I":float(a[...,0].mean()),
-            "mean_cuda_I":float(b[...,0].mean())}
+            "mean_cpu_I":float(mean_a.mean()),
+            "mean_cuda_I":float(mean_b.mean())}
+
+
+def paired_bound(cpu,gpu,*,absolute,relative,critical):
+    return paired_bound_stream(zip(cpu,gpu,strict=True),absolute=absolute,
+                               relative=relative,critical=critical)
 
 
 def open_evidence(path,max_archive_bytes):
@@ -136,8 +156,9 @@ def compare(cpu_dir,gpu_dir,*,planned_config,mode,profile,wavelength_nm,
         raise ValueError("CPU and CUDA must use the same verified native wheel")
     if condition_identity(cpu)!=condition_identity(gpu):
         raise ValueError("Native acquisitions differ in physical or numerical configuration")
-    with np.load(raw_a,allow_pickle=False) as a, np.load(raw_b,allow_pickle=False) as b:
-        groups_a,groups_b=raw_groups(a.files),raw_groups(b.files)
+    with ZipFile(raw_a) as a, ZipFile(raw_b) as b:
+        groups_a,groups_b=(raw_groups(name.removesuffix(".npy") for name in archive.namelist())
+                           for archive in (a,b))
         check_groups(groups_a,cpu)
         check_groups(groups_b,gpu)
         if groups_a!=groups_b:
@@ -155,11 +176,11 @@ def compare(cpu_dir,gpu_dir,*,planned_config,mode,profile,wavelength_nm,
             critical=float(t.isf((1-confidence)/(2*n_tests),len(keys)-1))
             if not isfinite(critical):
                 raise ValueError("Confidence bound outside numeric range")
-            ar,br=[np.stack([archive[name] for name in keys]) for archive in (a,b)]
-            if ar.shape[1:]!=shape or br.shape[1:]!=shape:
-                raise ValueError("Raw image shape differs from declared film")
+            pairs=((load_stokes_frame(a,name,shape=shape,max_frame_bytes=max_archive_bytes),
+                    load_stokes_frame(b,name,shape=shape,max_frame_bytes=max_archive_bytes))
+                   for name in keys)
             results[key]={"seed_count":len(keys),"critical_t":critical,
-                          **paired_bound(ar,br,absolute=absolute,relative=relative,critical=critical)}
+                          **paired_bound_stream(pairs,absolute=absolute,relative=relative,critical=critical)}
     return {"scope":"paired-seed simultaneous raw Stokes equivalence screen",
             "passed":all(row["passed"] for row in results.values()),
             "cpu":hash_a,"cuda":hash_b,"profile":cpu["profile"],"mode":cpu["mode"],

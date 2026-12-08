@@ -4,7 +4,7 @@ from copy import deepcopy
 import json
 from pathlib import Path
 from random import Random
-from benchmarks.vehicle_imaging import acquisition_profile
+from benchmarks.vehicle_imaging import acquisition_profile,cloud_condition_inventory
 from benchmarks.compare_native_renderers import expected_groups
 from dustphysics.cloud_acquisition import independent_confirmation_batches
 from scripts.source_acquisition import read_bounded_file,sha256_file
@@ -35,14 +35,7 @@ def plan(config,reports,*,mode,profile,rejection_halfwidth_pp,
         if wavelength in waves:
             raise ValueError("Duplicate pilot wavelength")
         waves.add(wavelength)
-        for view in report["views"]:
-            if not view["cloud_cases"]:
-                raise ValueError("Missing pilot cloud cases")
-            for case in view["cloud_cases"]:
-                rows=case["replicates"]
-                if len(rows)!=len(pilot_seeds) or {r["seed"] for r in rows}!=pilot_seeds:
-                    raise ValueError("Incomplete pilot seed inventory")
-                groups.append(rows)
+        groups.extend(case["replicates"] for _,case in cloud_condition_inventory(report).values())
     decision=independent_confirmation_batches(groups,
         rejection_halfwidth_pp=rejection_halfwidth_pp,
         radiance_relative_halfwidth_percent=radiance_relative_halfwidth_percent,
@@ -63,7 +56,12 @@ def plan(config,reports,*,mode,profile,rejection_halfwidth_pp,
     name=profile+"_confirmation"
     if name in profiles:
         raise ValueError("Confirmation profile already exists")
-    profiles[name]={**deepcopy(profiles[profile]),"seeds":seeds}
+    profiles[name]={**deepcopy(profiles[profile]),"seeds":seeds,
+                    "confirmation":{"snapshot":first["snapshot"],"mode":mode,
+                                    "wavelengths_nm":sorted(waves),
+                                    "native_variant":first["native_variant"],"native_wheel":first["native_wheel"],
+                                    "rejection_halfwidth_pp":rejection_halfwidth_pp,
+                                    "radiance_relative_halfwidth_percent":radiance_relative_halfwidth_percent}}
     decision.update(profile=name,mode=mode,pilot_wavelengths_nm=sorted(waves),
                     pilot_seeds=sorted(pilot_seeds),confirmation_seeds=seeds,
                     pilot_snapshot=first["snapshot"])
