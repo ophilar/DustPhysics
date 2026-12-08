@@ -5,7 +5,8 @@ The audit does not compute particle motion, infer sources from concentrations,
 or treat numerical residual as a physical loss. All quantities are SI.
 """
 from dataclasses import dataclass, asdict
-from math import isfinite, fsum
+from math import isfinite
+from fractions import Fraction
 import argparse
 import json
 from pathlib import Path
@@ -48,14 +49,15 @@ def audit_mass_history(states, *, absolute_kg, relative):
     first = states[0]
     rows = []
     def residual(start, end):
-        incoming = end.injected_kg-start.injected_kg
-        losses = [getattr(end,k)-getattr(start,k) for k in _TRANSFER_FIELDS[1:]]
-        error = fsum((end.suspended_kg, -start.suspended_kg, -incoming, *losses))
-        scale = fsum((start.suspended_kg, incoming))
-        budget = absolute_kg+relative*scale
-        if not isfinite(error) or not isfinite(budget):
-            raise ArithmeticError("Mass audit outside representable range")
-        return {"residual_kg": error, "budget_kg": budget, "passed": abs(error)<=budget}
+        # Audit the exact values represented by the native export, not a
+        # sequence of rounded counter differences. This does not certify
+        # the upstream physical integration or export accuracy.
+        incoming=Fraction(end.injected_kg)-Fraction(start.injected_kg)
+        losses=[Fraction(getattr(end,k))-Fraction(getattr(start,k)) for k in _TRANSFER_FIELDS[1:]]
+        error=Fraction(end.suspended_kg)-Fraction(start.suspended_kg)-incoming+sum(losses)
+        scale=Fraction(start.suspended_kg)+incoming
+        budget=Fraction(absolute_kg)+Fraction(relative)*scale
+        return {"residual_kg":float(error),"budget_kg":float(budget),"passed":abs(error)<=budget}
     for previous, current in zip(states, states[1:]):
         if current.time_s <= previous.time_s:
             raise ValueError("Times must be strictly increasing")

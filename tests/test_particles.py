@@ -26,3 +26,15 @@ class ParticleTests(unittest.TestCase):
 
     def test_neutral_buoyancy(self):
         self.assertEqual(settling_velocity(Sphere(1e-6,self.gas.density),self.gas,9.81),0)
+
+
+    def test_adjacent_densities_near_neutral_buoyancy(self):
+        from math import nextafter,inf
+        from fractions import Fraction
+        from dustphysics.particles import slip_factor
+        for density in (nextafter(self.gas.density,inf),nextafter(self.gas.density,-inf)):
+            particle=Sphere(1e-6,density)
+            expected=float((Fraction(density)-Fraction(self.gas.density))*Fraction(9.81)
+                           *Fraction(particle.diameter)**2*Fraction(slip_factor(particle,self.gas))
+                           /(18*Fraction(self.gas.viscosity)))
+            self.assertTrue(isclose(settling_velocity(particle,self.gas,9.81),expected,rel_tol=1e-14))

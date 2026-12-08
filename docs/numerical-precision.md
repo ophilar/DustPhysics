@@ -70,3 +70,19 @@ real arithmetic; rigorous ball arithmetic; adaptive exact geometric
 predicates; separation of numerical and physical uncertainty. Search the
 canonical Tome and Particle Queue before creating any knowledge particle.
 This repository document owns the DustPhysics-specific implementation plan.
+
+
+## First implementation increment (2026-12-08)
+
+Stable buoyancy formula avoids cancellation of the rounded density ratio.
+Particle grid classification uses an outward-rounded binary64 enclosure
+and exact rational floor only when the fast result is ambiguous. The grid
+is defined by its represented origin and spacing and half-open intervals,
+not by independently rounded boundary products. Mass-history decisions
+compare exact represented cumulative counter expressions with the exact
+represented tolerance. Rounded report fields remain for existing consumers.
+These changes use Python's existing Fraction and math functions, not a new
+solver or dependency. Regression tests target neighboring floats, adjacent
+density values and a counter difference that binary64 rounds away.
+Benchmark the adaptive predicate on real parcel inventories before claiming
+a performance improvement. Native rendering and transport are unchanged.

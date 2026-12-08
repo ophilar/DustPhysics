@@ -51,7 +51,10 @@ def settling_velocity(particle, gas, gravity):
     """Signed downward velocity including buoyancy (gravity >= 0)."""
     if not isfinite(gravity) or gravity < 0:
         raise ValueError("Gravity magnitude must be finite and nonnegative")
-    return (1-gas.density/particle.density)*gravity*relaxation_time(particle, gas)
+    # Cancel particle density analytically before evaluation. Near neutral
+    # buoyancy the subtraction of nearby represented densities is exact
+    # (Sterbenz's lemma); subtracting a rounded ratio from one is not.
+    return (particle.density-gas.density)*gravity*particle.diameter**2*slip_factor(particle,gas)/(18*gas.viscosity)
 
 def brownian_encounter_kernel(first, second, gas):
     """Continuum diffusion-limited encounter rate, absorbing contact."""

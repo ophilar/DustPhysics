@@ -107,3 +107,20 @@ class CouplingTests(unittest.TestCase):
     def test_invalid_volume(self):
         with self.assertRaises(ValueError):
             bulk_optics([],0,[MaterialSample(550e-9,1.5,0)])
+
+
+class ExactGridPredicateTests(unittest.TestCase):
+    def test_boundary_decisions_match_exact_represented_grid(self):
+        from fractions import Fraction
+        from math import nextafter,inf
+        from dustphysics.coupling import UniformGrid
+        grid=UniformGrid((0.1,0.,0.),(0.1,1.,1.),(8,1,1))
+        for n in range(9):
+            boundary=0.1+n*0.1
+            for x in (nextafter(boundary,-inf),boundary,nextafter(boundary,inf)):
+                expected=(Fraction(x)-Fraction(.1))//Fraction(.1)
+                if 0<=expected<8:
+                    self.assertEqual(grid.cell((x,.5,.5)),(expected,0,0))
+                else:
+                    with self.assertRaises(ValueError):
+                        grid.cell((x,.5,.5))

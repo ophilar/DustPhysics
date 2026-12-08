@@ -47,3 +47,13 @@ class MassHistoryTests(unittest.TestCase):
             self.audit(self.states[:1])
         with self.assertRaises(ValueError):
             audit_mass_history(self.states,absolute_kg=0,relative=0)
+
+
+class ExactCounterAuditTests(unittest.TestCase):
+    def test_small_counter_residual_is_not_rounded_away(self):
+        from dustphysics.mass_history import MassState,audit_mass_history
+        start=MassState(0,0,1,0,0,0)
+        end=MassState(1,0,1e16,1e16,0,0)
+        result=audit_mass_history([start,end],absolute_kg=.5,relative=0.)
+        self.assertFalse(result["passed"])
+        self.assertEqual(result["rows"][0]["global"]["residual_kg"],1.)

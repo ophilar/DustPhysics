@@ -267,14 +267,23 @@ class UniformGrid:
         return prod(self.spacing_m)
 
     def cell(self, position):
-        from math import floor
-        indexes = []
+        from math import floor, inf, nextafter
+        from fractions import Fraction
+        if len(position)!=3 or not all(isfinite(x) for x in position):
+            raise ValueError("Require finite three-dimensional parcel position")
+        indexes=[]
         for x,a,h,n in zip(position,self.origin_m,self.spacing_m,self.shape):
-            if not a <= x < a+n*h:
+            # Outward-rounded enclosure of the normalized coordinate. Only
+            # ambiguous floor decisions pay for the exact dyadic predicate.
+            d=x-a
+            lo=nextafter(nextafter(d,-inf)/h,-inf)
+            hi=nextafter(nextafter(d,inf)/h,inf)
+            if isfinite(lo) and isfinite(hi) and floor(lo)==floor(hi):
+                i=floor(lo)
+            else:
+                i=(Fraction(x)-Fraction(a))//Fraction(h)
+            if not 0<=i<n:
                 raise ValueError(f"Parcel outside grid: {position}")
-            i = floor((x-a)/h)
-            if not 0 <= i < n:
-                raise ValueError(f"Parcel grid index not representable: {position}")
             indexes.append(i)
         return tuple(indexes)
 
