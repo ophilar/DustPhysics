@@ -5,7 +5,7 @@ comparison is evidence for this sphere only, not a general DDA error bound.
 """
 from dataclasses import dataclass
 from importlib.metadata import version
-from math import isfinite, pi, ulp
+from math import fsum, isfinite, pi, ulp
 from pathlib import Path
 import hashlib
 import json
@@ -61,11 +61,25 @@ def mie_properties(case):
 def mie_cross_sections(case, *, solve=None):
     """Extinction, absorption, scattering (m²), and asymmetry from one Mie call."""
     eff,g = (mie_properties if solve is None else solve)(case)
-    area = pi*case.radius_m**2
-    cross = (area*eff.extinction,area*eff.absorption,area*eff.scattering)
+    return sphere_cross_sections(case,eff),g
+
+
+def sphere_cross_sections(case,eff):
+    """One geometric-area conversion for upstream sphere efficiencies."""
+    area=pi*case.radius_m**2
+    cross=(area*eff.extinction,area*eff.absorption,area*eff.scattering)
     if not all(isfinite(v) and v>=0 for v in cross):
         raise ValueError("Invalid sphere cross sections")
-    return cross,g
+    return cross
+
+
+def population_cross_sections(counts,cross_sections):
+    """Compensated sums of number-weighted sphere cross sections (m²)."""
+    totals=tuple(fsum(number*cross_sections[size][i] for size,number in counts.items() if number)
+                 for i in range(3))
+    if not all(isfinite(v) and v>=0 for v in totals):
+        raise ValueError("Invalid population cross sections")
+    return totals
 
 def mie_sphere(case):
     return mie_properties(case)[0]

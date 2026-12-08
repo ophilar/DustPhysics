@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 import re
 
-from .scattering import SphereCase, mie_cross_sections
+from .scattering import SphereCase, mie_cross_sections, population_cross_sections
 from scripts.source_acquisition import read_bounded_file
 
 SCHEMA = "dustphysics.aerosol-optics.v1"
@@ -56,16 +56,19 @@ def mass_optics(counts, density_kg_m3, spectrum):
     if not 1<=len(samples)<=MAX_SPECTRAL_NODES or any(a.wavelength_m >= b.wavelength_m for a, b in zip(samples, samples[1:])):
         raise ValueError("Require increasing distinct spectral samples")
     rows = []
+    number_weights=dict(weights)
     for sample in samples:
-        terms = []
-        for radius, weight in weights:
-            (_, absorption, scattering), g = mie_cross_sections(
-                SphereCase(radius, sample.wavelength_m, sample.n, sample.k))
-            if scattering and (not isfinite(g) or not -1 <= g <= 1):
+        cross_sections={}
+        moments=[]
+        for radius,weight in weights:
+            cross,g=mie_cross_sections(SphereCase(radius,sample.wavelength_m,sample.n,sample.k))
+            cross_sections[radius]=cross
+            scattering=cross[2]
+            if scattering and (not isfinite(g) or not -1<=g<=1):
                 raise ValueError("Invalid native Mie asymmetry")
-            terms.append((weight * absorption, weight * scattering,
-                          weight * scattering * g if scattering else 0.0))
-        a, s, moment = (fsum(t[i] for t in terms) for i in range(3))
+            moments.append(weight*scattering*g if scattering else 0.)
+        _,a,s=population_cross_sections(number_weights,cross_sections)
+        moment=fsum(moments)
         rows.append(SpectralOptics(sample.wavelength_m, a / mass, s / mass, moment / s if s else 0.0))
     return tuple(rows), mean_volume, effective_radius
 

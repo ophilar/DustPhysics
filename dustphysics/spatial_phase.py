@@ -7,7 +7,7 @@ Only the upstream tabphase/blendphase plugins evaluate and sample directions.
 from dataclasses import dataclass
 from math import fsum, isfinite, pi, prod
 from .coupling import cell_diameter_counts, BulkOptics, MAX_PHASE_PARCELS
-from .scattering import SphereCase, mie_cross_sections
+from .scattering import SphereCase, mie_cross_sections, population_cross_sections
 from .phase import phase_from_weights
 from .transport import make_volume, native_grid_volume, medium, native_fraction, MAX_OPTICAL_VOLUME_BYTES
 
@@ -50,11 +50,12 @@ def _prepare(parcels, grid, sample, initial_intervals, max_intervals,
     # Sparse local scattering cross sections; aggregate extinction/albedo from
     # the very same upstream evaluations used to form the phase weights.
     weights = {d:{} for d in sizes}
+    cross_sections={d:entry[1] for d,entry in properties.items()}
+    volume=grid.cell_volume_m3
     for cell,row in counts.items():
-        totals = tuple(fsum(n*properties[d][1][i] for d,n in row.items())
-                       for i in range(3))
+        totals=population_cross_sections(row,cross_sections)
         coefficients[cell] = [BulkOptics(sample.wavelength_m,
-                                         *(v/grid.cell_volume_m3 for v in totals))]
+                                         *(v/volume for v in totals))]
         for d,n in row.items():
             if d in weights:
                 weight = n*properties[d][1][2]

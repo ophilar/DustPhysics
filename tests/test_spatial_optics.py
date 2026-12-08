@@ -107,3 +107,15 @@ class SpatialTests(unittest.TestCase):
         after=preparation.properties.cache_info()
         self.assertEqual(after.misses,before.misses)
         self.assertEqual(after.hits-before.hits,2)
+
+
+    def test_phase_and_bulk_share_population_coefficients(self):
+        from dustphysics.scattering import population_cross_sections
+        from dustphysics.spatial_phase import _prepare
+        sample=self.spectrum[0]
+        fields,_,_=_prepare(self.parcels,self.grid,sample,4,8,.1,10,10000,
+                            exact=True,max_parcels=100,max_volume_bytes=10000,max_table_values=10000)
+        expected=spatial_optics(self.parcels,self.grid,[sample])
+        self.assertEqual({cell:tuple(rows) for cell,rows in fields.items()},expected)
+        self.assertEqual(population_cross_sections({1:1e16,2:1,3:1},{1:(1.,1.,0.),2:(1.,1.,0.),3:(1.,1.,0.)}),
+                         (1e16+2,1e16+2,0.))

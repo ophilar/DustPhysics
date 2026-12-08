@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from functools import cache, cached_property
 from math import fsum, isfinite, pi
 from scripts.source_acquisition import checked_input_file
-from .scattering import SphereCase, mie_sphere
+from .scattering import SphereCase, mie_sphere, sphere_cross_sections, population_cross_sections
 
 MAX_PHASE_PARCELS = 1_000_000
 MAX_VTK_BYTES = 512*1024**2
@@ -227,16 +227,12 @@ def _bulk_from_counts(counts,volume_m3,spectrum,solve):
         raise ValueError("Invalid diameter population")
     result = []
     for sample in spectrum:
-        terms = []
-        for diameter, number in counts.items():
-            if number==0:
-                continue
-            radius = diameter/2
-            eff = solve(SphereCase(radius, sample.wavelength_m, sample.n, sample.k))
-            area_density = number*pi*radius**2/volume_m3
-            terms.append((area_density*eff.extinction, area_density*eff.absorption,
-                          area_density*eff.scattering))
-        coefficients = tuple(fsum(t[i] for t in terms) for i in range(3))
+        cross={}
+        for diameter,number in counts.items():
+            if number:
+                case=SphereCase(diameter/2,sample.wavelength_m,sample.n,sample.k)
+                cross[diameter]=sphere_cross_sections(case,solve(case))
+        coefficients=tuple(v/volume_m3 for v in population_cross_sections(counts,cross))
         if not all(isfinite(v) for v in coefficients):
             raise ValueError("Nonfinite optical coefficient")
         result.append(BulkOptics(sample.wavelength_m, *coefficients))

@@ -101,3 +101,14 @@ continues to compute segment lengths using represented voxel bounds.
 The exact predicate is not a certificate of the full VTK intersection.
 IrrimPhysics consumes DustPhysics optics through its existing vendor
 submodule/artifact contract; no duplicate numerical package or SOCRATES build.
+
+
+## Shared optical aggregation
+
+Bulk, sparse phase, and mass-specific aerosol coefficients now use one
+number-weighted cross-section reduction in scattering.py. Each sphere's
+geometric area conversion has one owner; normalization by physical volume
+or particle mass is applied by the caller. Retain phase weighting and
+native solver policies at their respective physical layers. This changes
+binary64 rounding order, not the physical closure. Tests compare the
+same particle population across the bulk, spatial and phase paths.
