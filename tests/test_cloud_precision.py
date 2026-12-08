@@ -30,6 +30,17 @@ class CloudPrecisionTests(unittest.TestCase):
         self.assertEqual(a["standard_error_pp"],0.)
         self.assertIsNone(a["estimated_independent_batches"])
 
+    def test_absolute_radiance_uncertainty_is_separate_from_rejection(self):
+        result=rejection_precision([batch(2.,1.),batch(8.,4.)])
+        p=result["unfiltered_radiance_sum_precision"]
+        self.assertEqual(p["mean"],5.)
+        self.assertAlmostEqual(p["standard_error"],3.)
+        self.assertAlmostEqual(p["nominal_95_halfwidth"],3*t.ppf(.975,1))
+        self.assertAlmostEqual(p["relative_nominal_95_halfwidth_percent"],60*t.ppf(.975,1))
+        self.assertEqual(result["analyzers"][0]["standard_error_pp"],0.)
+        empty=rejection_precision([batch(0.,0.),batch(0.,0.)])
+        self.assertIsNone(empty["unfiltered_radiance_sum_precision"]["relative_nominal_95_halfwidth_percent"])
+
     def test_zero_signal_and_invalid_inputs(self):
         a,=rejection_precision([batch(0.,0.),batch(0.,0.)])["analyzers"]
         self.assertIsNone(a["rejection_percent"])

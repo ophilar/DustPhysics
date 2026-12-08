@@ -196,6 +196,27 @@ def cell_parcels(parcels, grid):
             bins.setdefault(cell, []).append(parcel)
     return dict(sorted(bins.items()))
 
+def parcel_sampling_summary(bins, grid):
+    """Describe the existing cell assignment without altering the density field.
+
+    Solid volume weights describe numerical sampling of material volume,
+    not optical cross section or an inferred microscopic correlation length.
+    """
+    from math import prod
+    counts = [len(items) for items in bins.values()]
+    volumes = [fsum(p.multiplicity*pi/6*p.diameter_m**3 for p in items)
+               for items in bins.values()]
+    total = fsum(volumes)
+    singleton = sum(n == 1 for n in counts)
+    return {"grid_cells":prod(grid.shape), "occupied_cells":len(counts),
+            "nonzero_parcels":sum(counts), "singleton_cells":singleton,
+            "occupied_fraction":len(counts)/prod(grid.shape),
+            "mean_parcels_per_occupied_cell":sum(counts)/len(counts) if counts else None,
+            "represented_solid_volume_m3":total,
+            "solid_volume_fraction_in_singleton_cells":
+                fsum(v for n,v in zip(counts,volumes) if n==1)/total if total>0 else None}
+
+
 def spatial_optics(parcels, grid, spectrum):
     """Sparse map of occupied cell -> optical coefficients using existing closure.
 

@@ -63,6 +63,23 @@ class CouplingTests(unittest.TestCase):
         b, = bulk_optics([p,p], 2, sample)
         self.assertEqual(a, b)
 
+    def test_parcel_sampling_summary_preserves_volume_across_grids(self):
+        from dustphysics.coupling import UniformGrid, cell_parcels, parcel_sampling_summary
+        parcels=[Parcel((.1,.1,.1),(0,0,0),1e-6,2),
+                 Parcel((.6,.1,.1),(0,0,0),1e-6,6),
+                 Parcel((.7,.1,.1),(0,0,0),1e-6,0)]
+        coarse=UniformGrid((0,0,0),(1,1,1),(1,1,1))
+        fine=UniformGrid((0,0,0),(.5,.5,.5),(2,2,2))
+        a,b=(parcel_sampling_summary(cell_parcels(parcels,g),g) for g in (coarse,fine))
+        self.assertEqual((a["occupied_cells"],b["occupied_cells"]),(1,2))
+        self.assertEqual((a["singleton_cells"],b["singleton_cells"]),(0,2))
+        self.assertEqual(a["nonzero_parcels"],2)
+        self.assertEqual(b["nonzero_parcels"],2)
+        self.assertAlmostEqual(a["represented_solid_volume_m3"]/b["represented_solid_volume_m3"],1.)
+        self.assertEqual(a["solid_volume_fraction_in_singleton_cells"],0.)
+        self.assertEqual(b["solid_volume_fraction_in_singleton_cells"],1.)
+        self.assertIsNone(parcel_sampling_summary({},fine)["mean_parcels_per_occupied_cell"])
+
     def test_invalid_volume(self):
         with self.assertRaises(ValueError):
             bulk_optics([],0,[MaterialSample(550e-9,1.5,0)])

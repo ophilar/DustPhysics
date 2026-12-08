@@ -209,8 +209,10 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
     wavelengths=[w for w in wavelengths if round(w*1e9,9)==wavelength_nm]
     if len(wavelengths)!=1:
         raise ValueError("Require one exact published material node per shard")
-    from dustphysics.coupling import cell_parcels
+    from dustphysics.coupling import cell_parcels, parcel_sampling_summary
     cells=cell_parcels(parcels,grid)
+    sampling=parcel_sampling_summary(cells,grid)
+    print(json.dumps({"parcel_sampling":sampling,"grid":asdict(grid)},allow_nan=False),flush=True)
     solid_fraction=max((fsum(p.multiplicity*pi/6*p.diameter_m**3 for p in items)/grid.cell_volume_m3
                         for items in cells.values()),default=0.)
     if "wavelength_nm" in controls and wavelength_nm!=controls["wavelength_nm"]:
@@ -259,7 +261,7 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
             "radiation_component":("total_thermal_observed" if thermal else "external_scattering") if cloud else "target_study",
             "reference_loading_rays":reference_rays,
             "radiance_units":"W m^-3 sr^-1" if thermal or (diffuse and mode=="thermal") else "normalized monochromatic radiance","snapshot":snapshot,
-            "grid":asdict(grid),"configuration":config,"native_variant":mi.variant(),
+            "grid":asdict(grid),"parcel_sampling":sampling,"configuration":config,"native_variant":mi.variant(),
             "wavelength_nm":wavelength_nm,"native_wheel":native_wheel,
             "backend_admission":"reference" if variant==CPU_VARIANT else "experimental CUDA; compare with CPU before acceptance",
             "packages":{

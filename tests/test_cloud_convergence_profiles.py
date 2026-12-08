@@ -44,3 +44,18 @@ class CloudConvergenceProfileTests(unittest.TestCase):
             _,fine=acquisition_profile(base,mode,"cloud_diffuse_grid4")
             self.assertEqual(fine["grid_refinement"],4)
             self.assertEqual(fine["loading_selection"],[10])
+
+    def test_fine_physical_camera_controls_change_one_axis(self):
+        base=json.loads((Path(__file__).resolve().parents[1]/"benchmarks/vehicle-sightlines.json").read_text())
+        for mode in ("visible","thermal"):
+            reference,control=acquisition_profile(base,mode,"cloud_diffuse_physical_grid4")
+            for axis in ("film","spp"):
+                resolved,refined=acquisition_profile(base,mode,"cloud_diffuse_physical_grid4_"+axis)
+                self.assertEqual(resolved["grid"],reference["grid"])
+                self.assertEqual(resolved["views"],reference["views"])
+                self.assertEqual(refined["loading_selection"],[None])
+                self.assertEqual(resolved["imaging"][mode]["seeds"],reference["imaging"][mode]["seeds"])
+                for key in ("diffuse_illuminations","tracking","objective","radiation_component"):
+                    self.assertEqual(refined[key],control[key])
+                self.assertEqual(resolved["imaging"]["film_width"],reference["imaging"]["film_width"]*(2 if axis=="film" else 1))
+                self.assertEqual(resolved["imaging"][mode]["spp"],reference["imaging"][mode]["spp"]*(2 if axis=="spp" else 1))

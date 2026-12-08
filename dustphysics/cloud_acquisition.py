@@ -107,6 +107,13 @@ def rejection_precision(replicates, *, target_halfwidth_pp=None):
     result={"replicate_count":n,"confidence_level_nominal":.95,
             "method":"paired ratio delta method, Student-t, fixed angles",
             "target_halfwidth_pp":target_halfwidth_pp,"analyzers":[]}
+    # The radiance ratio can be precise even while absolute radiance is noisy.
+    # Retain a separate pointwise batch uncertainty for the unfiltered sum.
+    se_i=float(np.std(intensity,ddof=1)/sqrt(n))
+    half_i=float(t.ppf(.975,n-1)*se_i)
+    result["unfiltered_radiance_sum_precision"]={
+        "mean":mean_i, "standard_error":se_i, "nominal_95_halfwidth":half_i,
+        "relative_nominal_95_halfwidth_percent":100*half_i/mean_i if mean_i>0 else None}
     for j,angle in enumerate(angles):
         filtered=np.array([m["analyzers"][j]["filtered_radiance_sum"] for m in replicates],dtype=float)
         if (not np.all(np.isfinite(filtered)) or np.any(filtered<0)
