@@ -406,3 +406,26 @@ one running float64 sum and one read-only disk-spooled raw frame at a time rathe
 retaining every replicate in RAM. Raw evidence and seed ordering are
 preserved; floating-point accumulation order may differ. Benchmark actual
 runtime and peak memory before claiming speedups.
+
+
+### 2026-12-08 — exact phase cache and independent adaptive confirmation
+
+The acquisition preparation also caches serialized native scalar/Mueller
+tables by exact sphere, asymmetry, angular algorithm, resolution,
+tolerance and time convention. Default host table payload budget 32 MiB;
+LRU eviction, no cached native device objects. Cache statistics are logged.
+The adaptive planner consumes completed fixed-seed cloud pilot reports and
+an independently supplied configuration; it chooses a common fresh seed
+count from both radiance and analyzer uncertainty, subject to explicit
+batch bounds. It produces a distinct confirmation profile, never modifies
+the reference. Example:
+
+python -m benchmarks.adaptive_cloud_plan --config benchmarks/vehicle-sightlines.json --pilot <pilot-report.json> --mode visible --profile cloud_diffuse_dense --rejection-halfwidth-pp 0.1 --radiance-relative-halfwidth-percent 2 --min-batches 4 --max-batches 32 --seed 20261208 --output confirmation.json --decision decision.json
+
+Run vehicle_sightlines using confirmation.json and the reported confirmation
+profile, on the same audited source, and check achieved precision. Pilot
+variance estimates do not establish confidence under optional stopping;
+pilot observations are excluded from the fresh confirmation estimate.
+For a spectral band supply all pilot nodes together to share confirmation
+seeds; do not combine a pilot with confirmation results. Example targets
+are illustrative, not adopted scientific acceptance thresholds.

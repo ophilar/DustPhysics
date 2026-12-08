@@ -98,3 +98,24 @@ class MuellerTests(unittest.TestCase):
                     self.assertLessEqual(error,tolerance)
                     self.assertLessEqual(abs(normalization-1),tolerance)
                 self.assertTrue(np.any(abs(np.diff(configs["adaptive"][1],n=2))>1e-10))
+
+
+
+    def test_exact_mueller_cache_preserves_convention_and_budget(self):
+        from dustphysics.scattering import MiePreparation
+        case,_,g=scattering_components(self.parcels,self.sample)[0]
+        prep=MiePreparation(max_phase_bytes=1024**2)
+        def evaluate(convention):
+            return prep.phase_config(case,g,16,4096,.01,time_convention=convention,angular_grid="uniform")
+        a=evaluate("+")
+        original=dict(a)
+        a["type"]="mutated"
+        self.assertEqual(evaluate("+"),original)
+        b=evaluate("-")
+        self.assertNotEqual(original["m34"],b["m34"])
+        self.assertEqual(prep.phase_hits,1)
+        self.assertEqual(prep.phase_misses,2)
+        self.assertLessEqual(prep.phase_bytes,prep.max_phase_bytes)
+        disabled=MiePreparation(max_phase_bytes=0)
+        self.assertEqual(disabled.phase_config(case,g,16,4096,.01,time_convention="+",angular_grid="uniform"),original)
+        self.assertEqual(disabled.phase_bytes,0)

@@ -153,14 +153,16 @@ def run(args):
         if getattr(args,"imaging_all_wavelengths",False):
             args.imaging_output.mkdir()
         for wavelength in wavelengths:
-            output=(args.imaging_output/str(wavelength) if getattr(args,"imaging_all_wavelengths",False) else args.imaging_output)
+            output=(args.imaging_output/str(wavelength)/"vehicle-imaging-evidence" if getattr(args,"imaging_all_wavelengths",False) else args.imaging_output)
+            if getattr(args,"imaging_all_wavelengths",False):
+                output.parent.mkdir()
             render_vehicle_screen(grid,bins,samples,config,output,
                                   {"inventory":selected,"loading_reference_inventory":reference,"material_provenance":provenance,
                                    "mass_audit_sha256":report["mass_audit_sha256"]},rays,
                                   mode=args.imaging_mode,wavelength_nm=wavelength,
                                   profile=args.imaging_profile,reference_rays=reference_rays,variant=args.imaging_variant,
                                   wheel=args.imaging_wheel,wheel_sha256=args.imaging_wheel_sha256,preparation=preparation)
-        print(json.dumps({"mie_cache":preparation.properties.cache_info()._asdict()}),flush=True)
+        print(json.dumps({"optical_cache":preparation.diagnostics()}),flush=True)
 
 
 if __name__=="__main__":

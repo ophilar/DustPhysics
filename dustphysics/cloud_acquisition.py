@@ -156,3 +156,50 @@ def rejection_precision(replicates, *, target_halfwidth_pp=None):
             if a["estimated_independent_batches"] is not None]
     result["estimated_batches_for_all_tested_angles"]=max(counts) if counts else None
     return result
+
+
+
+def independent_confirmation_batches(pilot_groups, *, rejection_halfwidth_pp,
+                                    radiance_relative_halfwidth_percent,
+                                    min_batches,max_batches):
+    """Choose a fixed, fresh confirmation sample size from separate pilot batches.
+
+    Use the most demanding predeclared condition and observable. This is a
+    variance-based planning estimate, not a sequential confidence bound.
+    Confirmation must use independent seeds and report achieved precision.
+    """
+    from math import ceil,isfinite
+    from scipy.stats import t
+    if (any(type(n) is not int for n in (min_batches,max_batches))
+            or not 2<=min_batches<=max_batches
+            or not all(isfinite(x) and x>0 for x in
+                       (rejection_halfwidth_pp,radiance_relative_halfwidth_percent))):
+        raise ValueError("Require explicit positive precision targets and batch bounds")
+    required=min_batches
+    unresolved=False
+    count=0
+    for rows in pilot_groups:
+        count+=1
+        precision=rejection_precision(rows)
+        n=len(rows)
+        multiplier=float(t.ppf(.975,min_batches-1)/t.ppf(.975,n-1))
+        limits=[(a["nominal_95_halfwidth_pp"],rejection_halfwidth_pp)
+                for a in precision["analyzers"]]
+        limits.append((precision["unfiltered_radiance_sum_precision"]["relative_nominal_95_halfwidth_percent"],
+                       radiance_relative_halfwidth_percent))
+        for half,target in limits:
+            if half is None or not isfinite(half):
+                unresolved=True
+                continue
+            ratio=half/target*multiplier
+            if not isfinite(ratio) or ratio>(max_batches/n)**.5:
+                unresolved=True
+                continue
+            required=max(required,ceil(n*ratio**2))
+    if not count:
+        raise ValueError("Require pilot condition evidence")
+    return {"confirmation_batches":max_batches if unresolved else min(required,max_batches),
+            "pilot_conditions":count,"budget_limited_or_undefined":unresolved or required>max_batches,
+            "rejection_halfwidth_pp":rejection_halfwidth_pp,
+            "radiance_relative_halfwidth_percent":radiance_relative_halfwidth_percent,
+            "method":"independent fixed-size confirmation from pilot delta-method variance"}

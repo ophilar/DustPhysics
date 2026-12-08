@@ -64,3 +64,18 @@ class CloudPrecisionTests(unittest.TestCase):
             integrate_stokes(wave,iter(images[:3]),response)
         with self.assertRaises(ValueError):
             integrate_stokes(wave,iter([*images,images[0]]),response)
+
+
+
+    def test_independent_confirmation_is_bounded_and_uses_radiance(self):
+        from dustphysics.cloud_acquisition import independent_confirmation_batches
+        kwargs=dict(rejection_halfwidth_pp=.1,radiance_relative_halfwidth_percent=5.,
+                    min_batches=4,max_batches=64)
+        quiet=[batch(5.,2.5)]*4
+        noisy=[batch(2.,1.),batch(8.,4.),batch(2.,1.),batch(8.,4.)]
+        self.assertEqual(independent_confirmation_batches([quiet],**kwargs)["confirmation_batches"],4)
+        result=independent_confirmation_batches([quiet,noisy],**kwargs)
+        self.assertEqual(result["confirmation_batches"],64)
+        self.assertTrue(result["budget_limited_or_undefined"])
+        empty=[batch(0.,0.)]*4
+        self.assertTrue(independent_confirmation_batches([empty],**kwargs)["budget_limited_or_undefined"])

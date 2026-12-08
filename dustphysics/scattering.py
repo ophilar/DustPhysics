@@ -73,17 +73,57 @@ def mie_sphere(case):
 
 class MiePreparation:
     """Bounded exact sphere cache scoped to one acquisition session."""
-    def __init__(self, max_entries=256):
+    def __init__(self, max_entries=256, *, max_phase_bytes=32*1024**2):
         from functools import lru_cache
+        from collections import OrderedDict
         if type(max_entries) is not int or max_entries<1:
             raise ValueError("Require positive Mie cache capacity")
         self.properties=lru_cache(maxsize=max_entries)(mie_properties)
+        if type(max_phase_bytes) is not int or max_phase_bytes<0:
+            raise ValueError("Require nonnegative phase cache byte budget")
+        self.max_phase_bytes=max_phase_bytes
+        self.phase_bytes=0
+        self.phase_hits=0
+        self.phase_misses=0
+        self.phase_tables=OrderedDict()
 
     def sphere(self,case):
         return self.properties(case)[0]
 
     def cross_sections(self,case):
         return mie_cross_sections(case,solve=self.properties)
+
+    def phase_config(self,case,g,initial_intervals,max_intervals,tolerance,*,time_convention,angular_grid):
+        """Cache only immutable host-side table text, never native plugin objects."""
+        from .phase import phase_from_weights
+        from .polarization import refined_mueller_config, adaptive_mueller_config
+        import sys
+        key=(case,g,initial_intervals,max_intervals,tolerance,time_convention,angular_grid)
+        if key in self.phase_tables:
+            self.phase_hits+=1
+            self.phase_tables.move_to_end(key)
+            return dict(self.phase_tables[key][0])
+        self.phase_misses+=1
+        weighted=[(case,1.,g)]
+        if time_convention is None:
+            config=phase_from_weights(case.wavelength_m,weighted,initial_intervals,max_intervals,tolerance).mitsuba_config()
+        else:
+            build=adaptive_mueller_config if angular_grid=="adaptive" else refined_mueller_config
+            config=build(case.wavelength_m,weighted,initial_intervals,max_intervals,tolerance,time_convention=time_convention)
+        items=tuple(config.items())
+        size=sys.getsizeof(key)+sys.getsizeof(items)+sum(sys.getsizeof(pair)+sum(sys.getsizeof(v) for v in pair) for pair in items)
+        if size<=self.max_phase_bytes and self.max_phase_bytes:
+            while self.phase_bytes+size>self.max_phase_bytes:
+                _,(_,removed)=self.phase_tables.popitem(last=False)
+                self.phase_bytes-=removed
+            self.phase_tables[key]=(items,size)
+            self.phase_bytes+=size
+        return config
+
+    def diagnostics(self):
+        return {"mie":self.properties.cache_info()._asdict(),"phase_hits":self.phase_hits,
+                "phase_misses":self.phase_misses,"phase_payload_bytes":self.phase_bytes,
+                "phase_payload_budget":self.max_phase_bytes}
 
 def _read_adda_quantities(path, keys):
     values = {}

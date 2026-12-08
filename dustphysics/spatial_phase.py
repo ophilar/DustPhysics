@@ -131,7 +131,10 @@ def spatial_phase_medium(parcels, grid, sample, *, initial_intervals,
     leaves = []
     for d,local in weights.items():
         case,cross,g = properties[d]
-        if time_convention is None:
+        if preparation is not None:
+            phase=preparation.phase_config(case,g,initial_intervals,max_intervals,tolerance,
+                                          time_convention=time_convention,angular_grid=angular_grid)
+        elif time_convention is None:
             table = phase_from_weights(sample.wavelength_m,[(case,1.0,g)],
                                        initial_intervals,max_intervals,tolerance)
             phase = table.mitsuba_config()
