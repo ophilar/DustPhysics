@@ -52,7 +52,12 @@ class SphericalSceneTests(unittest.TestCase):
         optics["refractive_index_samples"][0]["k"]=.01
         snapshot["particle_density_kg_m3"]=[1e-4,5e-5]
         snapshot["angular"]={"initial_intervals":16,"max_intervals":2048,"tolerance":.001}
-        mixed=render_stokes(spherical_scene(snapshot,optics,0),seed=9,spp=4096)
+        from unittest.mock import patch
+        from dustphysics.scattering import mie_properties
+        with patch("dustphysics.scattering.mie_properties",wraps=mie_properties) as solve:
+            mixed_scene=spherical_scene(snapshot,optics,0)
+            self.assertEqual(solve.call_count,1)
+        mixed=render_stokes(mixed_scene,seed=9,spp=4096)
         self.assertTrue(np.isfinite(mixed).all())
         self.assertGreater(mixed[...,0].mean(),0.)
         optics["spectral"][0]["scattering_m2_kg"]*=2

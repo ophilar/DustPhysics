@@ -119,3 +119,15 @@ coefficient validation. Explicit atmospheric size populations and parcel
 mixtures use the same phase-weight calculation without manufacturing
 dummy particle positions. Native algorithms, error budgets and public
 optics data contracts remain unchanged.
+
+
+## Planetary Mie reuse
+
+A native spherical scene shares one existing MiePreparation cache between
+mass-specific closure validation and phase-component construction. Its
+capacity is the already enforced maximum population size, with phase-text
+caching disabled because this path does not use it. No second cache or
+solver is introduced. The complete-spectrum preflight remains deliberately
+independent, so invalid spectra fail before native rendering and memory
+does not scale with the product of wavelengths and population bins.
+A native integration test checks the actual upstream invocation count.

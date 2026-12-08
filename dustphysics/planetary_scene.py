@@ -13,6 +13,7 @@ from .aerosol import SCHEMA, MAX_POPULATION_BINS, MAX_SPECTRAL_NODES, MAX_OPTICS
 from .coupling import MaterialSample
 from .imaging import native_polarized_scene, render_stokes, admit_polarized_renderer, CPU_VARIANT, CUDA_VARIANT
 from .phase import scattering_components_from_counts
+from .scattering import MiePreparation, mie_cross_sections
 from .polarization import adaptive_mueller_config
 from scripts.source_acquisition import sha256_file, read_bounded_file
 from hashlib import sha256
@@ -35,7 +36,7 @@ def _radial_volume(values, radius, top):
     })
 
 
-def _spectral_row(snapshot, optics, index):
+def _spectral_row(snapshot, optics, index, *, solve=mie_cross_sections):
     import numpy as np
     if snapshot["schema"] != "dustphysics.spherical-scene.v1" or optics["schema"] != SCHEMA:
         raise ValueError("Unsupported physical scene or particle optics contract")
@@ -66,7 +67,7 @@ def _spectral_row(snapshot, optics, index):
         if len(counts)!=len(population):
             raise ValueError("Duplicate planetary particle diameters")
         declared=SpectralOptics(**props)
-        (expected,),_,_=mass_optics(counts,optics["material"]["density_kg_m3"],[sample])
+        (expected,),_,_=mass_optics(counts,optics["material"]["density_kg_m3"],[sample],solve=solve)
         for name in ("absorption_m2_kg","scattering_m2_kg","asymmetry"):
             actual,value=getattr(declared,name),getattr(expected,name)
             if not isclose(actual,value,rel_tol=64*ulp(1.),abs_tol=0.):
@@ -88,7 +89,10 @@ def spherical_scene(snapshot, optics, index):
     """Construct native spherical geometry and scattering, at one exact wavelength."""
     import mitsuba as mi
     import numpy as np
-    row,sample,extinction,ssa,weight = _spectral_row(snapshot,optics,index)
+    # One wavelength's exact-size population fits the existing bounded
+    # preparation cache; validation and phase weights share its Mie solves.
+    preparation=MiePreparation(max_entries=MAX_POPULATION_BINS,max_phase_bytes=0)
+    row,sample,extinction,ssa,weight = _spectral_row(snapshot,optics,index,solve=preparation.cross_sections)
     radius,top = snapshot["radius_m"],snapshot["outer_radius_m"]
     phase = {"type":"rayleigh_polarized"}
     if np.any(weight>0):
@@ -99,7 +103,7 @@ def spherical_scene(snapshot, optics, index):
         settings=snapshot["angular"]
         if settings["max_intervals"]>65536 or len(counts)*(settings["max_intervals"]+1)*16>4_000_000:
             raise ValueError("Particle phase table budget exceeded")
-        mie = adaptive_mueller_config(sample.wavelength_m,scattering_components_from_counts(counts,sample),
+        mie = adaptive_mueller_config(sample.wavelength_m,scattering_components_from_counts(counts,sample,solve=preparation.cross_sections),
                     settings["initial_intervals"],settings["max_intervals"],settings["tolerance"],
                     time_convention="+")
         phase = {"type":"blendphase","phase_0":phase,"phase_1":mie,

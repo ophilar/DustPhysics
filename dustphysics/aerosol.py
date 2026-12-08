@@ -35,7 +35,7 @@ class SpectralOptics:
             raise ValueError("Nonphysical aerosol optical properties")
 
 
-def mass_optics(counts, density_kg_m3, spectrum):
+def mass_optics(counts, density_kg_m3, spectrum, *, solve=mie_cross_sections):
     """Size-bin number weights; normalize by total particle mass, not air mass."""
     if not isfinite(density_kg_m3) or density_kg_m3 <= 0:
         raise ValueError("Require positive material density")
@@ -61,7 +61,7 @@ def mass_optics(counts, density_kg_m3, spectrum):
         cross_sections={}
         moments=[]
         for radius,weight in weights:
-            cross,g=mie_cross_sections(SphereCase(radius,sample.wavelength_m,sample.n,sample.k))
+            cross,g=solve(SphereCase(radius,sample.wavelength_m,sample.n,sample.k))
             cross_sections[radius]=cross
             scattering=cross[2]
             if scattering and (not isfinite(g) or not -1<=g<=1):
