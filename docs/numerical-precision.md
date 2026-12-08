@@ -338,3 +338,49 @@ outside the timed process. Retain explicit failed qualification as
 evidence and do not select a production backend until the comparison
 is complete. Native FLINT Arb currently leads runtime, while iRRAM
 is the faster genuine CRA candidate in the prior experiment.
+
+
+### Decision: FLINT-first certified arithmetic
+
+Same-runner qualification [48043242681](https://github.com/ophilar/DustPhysics/actions/runs/48043242681)
+passed all five advanced implementations at every accuracy target.
+Median amortized microseconds per six-expression corpus:
+
+| Backend | 80 bits | 160 bits | 320 bits |
+|---|---:|---:|---:|
+| native Arb | 82.993 | 77.077 | 90.616 |
+| iRRAM | 279.981 | 200.937 | 444.114 |
+| native Calcium | 536.570 | 547.073 | 582.167 |
+| Google CR | 3961.692 | 4283.753 | 5036.629 |
+| Python Arb | 6259.516 | 4825.152 | 4819.157 |
+
+Native Arb was fastest at every target. These are end-to-end timings
+including fresh expression construction, parsing, serialization and startup
+amortized across 100 corpora, not isolated operation timings. Python
+evaluation repeatedly parses the AST and constructs rational constants;
+this is not the cost of the existing production scalar APIs. Identical
+acceptance thresholds do not imply identical achieved precision.
+The binary64 direct-expression control missed the accuracy target, not
+a claim about the stabilized production formulas or GPU throughput.
+
+Retain FLINT Arb as the single certified numerical backend, with the
+shared Fluxcommon precision controller and Python-FLINT binding for
+existing scalar diagnostics. Prefer native FLINT when profiling an
+actual hot native path establishes a benefit; do not create another
+production wrapper or rewrite solvers on benchmark evidence alone.
+Use exact rational/algebraic predicates when sufficient; reserve
+Calcium for demonstrated symbolic exactness requirements and iRRAM for
+demonstrated constructive-real requirements. Neither warrants an
+additional production dependency for these six observables. Google CR
+is an independent reference candidate, not a runtime dependency.
+Keep native floating-point/GPU field computations and separate physical
+model/convergence error budgets.
+
+Owner-side shared-code integration [48029006208](https://github.com/ophilar/FluxCommon/actions/runs/48029006208)
+passed on its second attempt: DustPhysics five certified integration
+tests and the rational collision comparison; IrrimPhysics eight passed,
+one skipped (native AMUSE unavailable). Both passed the shared package
+tests and upstream FLINT tests. The integration receipts apply to the
+pinned consumer revisions, not arbitrary future commits. No upstream
+patch is justified by the comparison; next profile actual scalar
+batches and evaluate native migration only when warranted.
