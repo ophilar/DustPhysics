@@ -1,0 +1,31 @@
+import json
+from pathlib import Path
+import unittest
+from benchmarks.foam_replay_plan import vehicle_matrix, spectral_matrix
+
+ROOT=Path(__file__).resolve().parents[1]
+REPLAY=json.loads((ROOT/"benchmarks/foam_replay_config.json").read_text())
+SCENE=json.loads((ROOT/"benchmarks/vehicle-sightlines.json").read_text())
+
+
+class ReplayPlanTests(unittest.TestCase):
+    def test_experiment_sizes(self):
+        self.assertEqual([len(vehicle_matrix(REPLAY,SCENE,k)["include"])
+                          for k in ("push","parcel","wake","manual")],[12,12,12,11])
+
+    def test_suffixed_artifacts_are_separated(self):
+        names=[f"vehicle-optical-replay-evidence-visible-{wave}-cloud_diffuse_dense-t1-run123"
+               for wave in (470,520,660)]
+        names.append("vehicle-optical-replay-evidence-visible-520-cloud_diffuse_grid4-run456")
+        matrix,diagnostics=spectral_matrix(names,SCENE,REPLAY)
+        self.assertEqual(matrix["include"],[{"mode":"visible","profile":"cloud_diffuse_dense",
+                                              "suffix":"-t1-run123"}])
+        self.assertEqual(diagnostics[0]["missing"],[470,660])
+        with self.assertRaises(ValueError):
+            spectral_matrix(names[:2],SCENE,REPLAY)
+
+    def test_duplicate_and_unrecognized_cloud_artifacts_fail(self):
+        name="vehicle-optical-replay-evidence-visible-520-cloud_diffuse_grid4-run123"
+        for names in ([name,name],[name+"-unexpected"]):
+            with self.assertRaises(ValueError):
+                spectral_matrix(names,SCENE,REPLAY)

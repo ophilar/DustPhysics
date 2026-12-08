@@ -10,6 +10,9 @@ from math import fsum, isfinite, pi
 from pathlib import Path
 from .scattering import SphereCase, mie_sphere
 
+MAX_PHASE_PARCELS = 1_000_000
+MAX_VTK_BYTES = 512*1024**2
+
 @dataclass(frozen=True)
 class Parcel:
     position_m: tuple[float, float, float]
@@ -29,8 +32,10 @@ def _read_foam_fields(path, specs):
     """Read explicit point fields through the upstream VTK reader."""
     from vtkmodules.vtkIOLegacy import vtkPolyDataReader
     path = Path(path)
-    if not path.is_file():
-        raise FileNotFoundError(path)
+    if not path.is_file() or path.is_symlink():
+        raise ValueError("Expected ordinary native VTK input")
+    if path.stat().st_size>MAX_VTK_BYTES:
+        raise ValueError("Native VTK input exceeds byte budget")
     reader = vtkPolyDataReader()
     reader.SetFileName(str(path))
     reader.ReadAllFieldsOn()
@@ -43,6 +48,8 @@ def _read_foam_fields(path, specs):
         raise ValueError(f"VTK reader error {reader.GetErrorCode()}")
     cloud = reader.GetOutput()
     count = cloud.GetNumberOfPoints()
+    if count>MAX_PHASE_PARCELS:
+        raise ValueError("Native VTK parcel budget exceeded")
     data = cloud.GetPointData()
     fields = {}
     for name, components in specs:
@@ -63,23 +70,32 @@ def read_foam_cloud(path):
     """Read legacy OpenFOAM parcels; require explicit diameter, multiplicity and velocity."""
     return _parcels_from_fields(*_read_foam_fields(path, _PARCEL_FIELDS))
 
+def read_foam_inventory(path, *, require_active=True):
+    """Load density and optional active flags once from the native point data."""
+    specs=(*_PARCEL_FIELDS,("rho",1))
+    if require_active:
+        specs+=(("active",1),)
+    cloud,fields=_read_foam_fields(path,specs)
+    count=cloud.GetNumberOfPoints()
+    densities=tuple(fields["rho"].GetTuple1(i) for i in range(count))
+    if not all(isfinite(rho) and rho>0 for rho in densities):
+        raise ValueError("Invalid parcel density")
+    parcels=_parcels_from_fields(cloud,fields)
+    flags=None
+    if require_active:
+        flags=tuple(fields["active"].GetTuple1(i) for i in range(count))
+        if any(flag not in (0,1) for flag in flags):
+            raise ValueError("Invalid native active flag")
+    return parcels,densities,flags
+
+
 def read_foam_cloud_with_density(path, *, moving_only=False):
     """Read aligned density; optionally require native active flags for airborne optics."""
-    specs = (*_PARCEL_FIELDS, ("rho", 1))
+    parcels,densities,flags=read_foam_inventory(path,require_active=moving_only)
     if moving_only:
-        specs += (("active", 1),)
-    cloud, fields = _read_foam_fields(path, specs)
-    densities = tuple(fields["rho"].GetTuple1(i) for i in range(cloud.GetNumberOfPoints()))
-    if not all(isfinite(rho) and rho > 0 for rho in densities):
-        raise ValueError("Invalid parcel density")
-    parcels = _parcels_from_fields(cloud, fields)
-    if moving_only:
-        flags = tuple(fields["active"].GetTuple1(i) for i in range(cloud.GetNumberOfPoints()))
-        if any(flag not in (0, 1) for flag in flags):
-            raise ValueError("Invalid native active flag")
-        pairs = [(p,rho) for p,rho,flag in zip(parcels,densities,flags) if flag == 1]
-        return tuple(p for p,_ in pairs), tuple(rho for _,rho in pairs)
-    return parcels, densities
+        selected=tuple(i for i,flag in enumerate(flags) if flag==1)
+        return tuple(parcels[i] for i in selected),tuple(densities[i] for i in selected)
+    return parcels,densities
 
 @dataclass(frozen=True)
 class MaterialSample:
@@ -187,14 +203,34 @@ class UniformGrid:
             indexes.append(i)
         return tuple(indexes)
 
-def cell_parcels(parcels, grid):
-    """Validate positions and group nonzero-multiplicity parcels exactly once."""
-    bins = {}
-    for parcel in parcels:
-        cell = grid.cell(parcel.position_m)
-        if parcel.multiplicity:
-            bins.setdefault(cell, []).append(parcel)
-    return dict(sorted(bins.items()))
+class ParcelBins:
+    """One validated cell assignment for a specific snapshot and grid."""
+    def __init__(self,parcels,grid,*,max_parcels=MAX_PHASE_PARCELS):
+        if type(max_parcels) is not int or max_parcels<1:
+            raise ValueError("Require positive parcel budget")
+        self.grid=grid
+        self.count=0
+        cells={}
+        for parcel in parcels:
+            self.count+=1
+            if self.count>max_parcels:
+                raise ValueError("Phase parcel budget exceeded")
+            cell=grid.cell(parcel.position_m)
+            if parcel.multiplicity:
+                cells.setdefault(cell,[]).append(parcel)
+        self.cells=dict(sorted(cells.items()))
+
+
+def cell_parcels(parcels, grid, *, max_parcels=MAX_PHASE_PARCELS):
+    """Reuse a validated assignment, or group a raw parcel iterable once."""
+    if isinstance(parcels,ParcelBins):
+        if parcels.grid!=grid:
+            raise ValueError("Parcel assignment belongs to a different grid")
+        if parcels.count>max_parcels:
+            raise ValueError("Phase parcel budget exceeded")
+        return parcels.cells
+    return ParcelBins(parcels,grid,max_parcels=max_parcels).cells
+
 
 def parcel_sampling_summary(bins, grid):
     """Describe the existing cell assignment without altering the density field.

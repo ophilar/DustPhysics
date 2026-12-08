@@ -1,0 +1,95 @@
+"""Authoritative vehicle replay and spectral artifact selection."""
+import argparse
+from collections import defaultdict
+import json
+from pathlib import Path
+import re
+import sys
+
+
+def vehicle_matrix(replay, scene, kind):
+    plan=replay["vehicle_replay"]
+    nodes=plan["diagnostic_nodes"]
+    def rows(profiles, source=None):
+        return [{"mode":mode,"wavelength_nm":wave,"profile":profile,
+                 **({"source_run_id":source} if source is not None else {})}
+                for mode,wave in nodes.items() for profile in profiles]
+    if kind=="push":
+        result=rows(plan["camera_profiles"]+plan["dense_profiles"],plan["refined_run_id"])
+    elif kind=="parcel":
+        result=[row for source in (replay["vehicle_baseline_run_id"],plan["refined_run_id"])
+                for row in rows(plan["physical_profiles"],source)]
+    elif kind=="wake":
+        result=rows(plan["physical_profiles"]+plan["dense_profiles"])
+    elif kind=="manual":
+        responses=scene["imaging"]["cloud"]["spectral_responses"]
+        result=[{"mode":mode,"wavelength_nm":wave,"profile":plan["spectral_profile"]}
+                for mode,response in responses.items() for wave in response["wavelengths_nm"]]
+        result.extend({**row,"snapshot_label_s":label}
+                      for label in plan["time_labels_s"] for row in rows([plan["time_profile"]]))
+    else:
+        raise ValueError("Unknown replay experiment")
+    if not result or any(row["profile"] not in scene["imaging"]["profiles"] for row in result):
+        raise ValueError("Invalid acquisition plan")
+    if len({json.dumps(row,sort_keys=True) for row in result})!=len(result):
+        raise ValueError("Duplicate acquisition")
+    return {"include":result}
+
+
+ARTIFACT=re.compile(r"vehicle-optical-replay-evidence-(visible|thermal)-([0-9]+)-(cloud_[a-z0-9_]+)((?:-t[0-9]+(?:\.[0-9]+)?)?(?:-run[0-9]+)?)")
+
+
+def spectral_matrix(names, scene, replay):
+    """Group by band, profile, time and source; report incomplete diagnostics."""
+    groups=defaultdict(set)
+    profiles=scene["imaging"]["profiles"]
+    for name in names:
+        match=ARTIFACT.fullmatch(name.strip())
+        if match is None:
+            if name.startswith("vehicle-optical-replay-evidence-") and "-cloud_" in name:
+                raise ValueError(f"Unrecognized cloud artifact identity: {name}")
+            continue
+        mode,wave,profile,suffix=match.groups()
+        if profile not in profiles:
+            raise ValueError(f"Unknown cloud profile {profile}")
+        key=(mode,profile,suffix)
+        if int(wave) in groups[key]:
+            raise ValueError(f"Duplicate spectral node: {name}")
+        groups[key].add(int(wave))
+    complete=[]
+    diagnostics=[]
+    responses=scene["imaging"]["cloud"]["spectral_responses"]
+    plan=replay["vehicle_replay"]
+    partial=set(plan["physical_profiles"]+plan["dense_profiles"]+plan["camera_profiles"]+[plan["time_profile"]])
+    for (mode,profile,suffix),actual in sorted(groups.items()):
+        expected=set(responses[mode]["wavelengths_nm"])
+        if not actual<=expected:
+            raise ValueError(f"Unexpected spectral nodes in {(mode,profile,suffix)}")
+        identity={"mode":mode,"profile":profile,"suffix":suffix}
+        if actual==expected:
+            complete.append(identity)
+        elif profile in partial:
+            diagnostics.append({**identity,"available":sorted(actual),"missing":sorted(expected-actual)})
+        else:
+            raise ValueError(f"Incomplete spectral band {identity}: missing {sorted(expected-actual)}")
+    return {"include":complete},diagnostics
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("kind",choices=("push","parcel","wake","manual","spectral"))
+    p.add_argument("--replay",type=Path,default=Path("benchmarks/foam_replay_config.json"))
+    p.add_argument("--scene",type=Path,default=Path("benchmarks/vehicle-sightlines.json"))
+    a=p.parse_args()
+    replay=json.loads(a.replay.read_text())
+    scene=json.loads(a.scene.read_text())
+    if a.kind=="spectral":
+        matrix,diagnostics=spectral_matrix(sys.stdin.read().splitlines(),scene,replay)
+        print(json.dumps({"monochromatic_diagnostics":diagnostics},sort_keys=True),file=sys.stderr)
+    else:
+        matrix=vehicle_matrix(replay,scene,a.kind)
+    print(json.dumps(matrix,separators=(",",":")))
+
+
+if __name__=="__main__":
+    main()

@@ -15,7 +15,8 @@ python -m dustphysics.planetary_scene --scene scene.json --optics optics.json --
 ```
 
 Select cuda_mono_polarized only if the existing native CUDA kernel is
-built and verified. No silent fallback. The scene contract v1 includes:
+built and verified; pass --imaging-wheel and --imaging-wheel-sha256.
+The same wheel admission gate as vehicle rendering is mandatory. No silent fallback. The scene contract v1 includes:
 - radius_m, outer_radius_m, particle_density_kg_m3 on equally spaced radial
   cells (inner to outer); explicit provenance and fixed particle material
   and size distribution in the separate optics.json.

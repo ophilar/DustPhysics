@@ -68,3 +68,14 @@ class SpatialTests(unittest.TestCase):
             spatial_phase_medium(self.parcels,self.grid,self.spectrum[0],**limits,max_volume_bytes=1)
         with self.assertRaisesRegex(ValueError,"angular table budget"):
             spatial_phase_medium(self.parcels,self.grid,self.spectrum[0],**limits,max_table_values=1)
+
+    def test_prebinned_optics_preserves_results_and_budget(self):
+        from dustphysics.coupling import ParcelBins,cell_parcels
+        bins=ParcelBins(self.parcels,self.grid)
+        self.assertEqual(spatial_optics(bins,self.grid,self.spectrum),
+                         spatial_optics(self.parcels,self.grid,self.spectrum))
+        self.assertIs(cell_parcels(bins,self.grid),bins.cells)
+        with self.assertRaisesRegex(ValueError,"parcel budget"):
+            cell_parcels(bins,self.grid,max_parcels=1)
+        with self.assertRaisesRegex(ValueError,"different grid"):
+            cell_parcels(bins,UniformGrid((0,0,0),(1,1,1),(3,2,2)))

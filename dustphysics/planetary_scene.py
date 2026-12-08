@@ -11,7 +11,7 @@ import json
 
 from .aerosol import SCHEMA
 from .coupling import MaterialSample, Parcel
-from .imaging import native_polarized_scene, render_stokes, select_polarized_variant, CPU_VARIANT, CUDA_VARIANT
+from .imaging import native_polarized_scene, render_stokes, admit_polarized_renderer, CPU_VARIANT, CUDA_VARIANT
 from .phase import scattering_components
 from .polarization import adaptive_mueller_config
 from .socrates import fingerprint
@@ -127,14 +127,16 @@ def spherical_scene(snapshot, optics, index):
     return native_polarized_scene(sensor=sensor,objects=objects,max_depth=-1)
 
 
-def render_snapshot(scene_path,optics_path,output,*,variant,seed):
+def render_snapshot(scene_path,optics_path,output,*,variant,seed,wheel=None,wheel_sha256=None):
     """Render each physical wavelength into the existing disk-backed Stokes archive."""
     from importlib.metadata import version
     import numpy as np
     if type(seed) is not int or not 0<=seed<2**32:
         raise ValueError("Require explicit unsigned 32-bit seed")
-    snapshot = json.loads(Path(scene_path).read_text(encoding="utf-8"))
-    optics = json.loads(Path(optics_path).read_text(encoding="utf-8"))
+    from scripts.source_acquisition import read_bounded_file
+    native_wheel=admit_polarized_renderer(variant,wheel=wheel,wheel_sha256=wheel_sha256)
+    snapshot = json.loads(read_bounded_file(scene_path,max_bytes=64*1024**2))
+    optics = json.loads(read_bounded_file(optics_path,max_bytes=16*1024**2))
     if snapshot.get("optics_sha256") is not None and snapshot["optics_sha256"] != fingerprint(optics_path):
         raise ValueError("Particle optics differs from the scene fingerprint")
     waves = [r["wavelength_m"] for r in snapshot["spectral"]]
@@ -147,7 +149,6 @@ def render_snapshot(scene_path,optics_path,output,*,variant,seed):
     # Validate the entire spectral contract before any native rendering.
     for i in range(len(waves)):
         _spectral_row(snapshot,optics,i)
-    select_polarized_variant(variant)
     output = Path(output)
     output.mkdir(parents=True,exist_ok=False)
     archive = StokesArchive(output)
@@ -162,6 +163,7 @@ def render_snapshot(scene_path,optics_path,output,*,variant,seed):
     report = {"schema":"dustphysics.spherical-render.v1","complete":True,
               "scene_sha256":fingerprint(scene_path),"optics_sha256":fingerprint(optics_path),
               "native_variant":variant,"kernel":version("eradiate-mitsuba"),
+              "native_wheel":native_wheel,
               "wavelengths_m":waves,"seed":seed,"spp":snapshot["camera"]["spp"],
               "radiance_units":"W m^-2 sr^-1 m^-1",
               "stokes_sha256":fingerprint(output/"stokes.npz"),
@@ -178,8 +180,11 @@ def main():
         p.add_argument("--"+k,type=Path,required=True)
     p.add_argument("--variant",choices=(CPU_VARIANT,CUDA_VARIANT),required=True)
     p.add_argument("--seed",type=int,required=True)
+    p.add_argument("--imaging-wheel",type=Path)
+    p.add_argument("--imaging-wheel-sha256")
     a=p.parse_args()
-    render_snapshot(a.scene,a.optics,a.output,variant=a.variant,seed=a.seed)
+    render_snapshot(a.scene,a.optics,a.output,variant=a.variant,seed=a.seed,
+                    wheel=a.imaging_wheel,wheel_sha256=a.imaging_wheel_sha256)
 
 
 if __name__=="__main__":

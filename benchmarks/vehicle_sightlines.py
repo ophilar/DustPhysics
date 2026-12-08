@@ -6,14 +6,14 @@ only, not a polarized image or a verified vehicle-wake measurement.
 """
 import argparse
 from dataclasses import asdict
-from hashlib import sha256
 import json
 from math import fsum, pi, isclose
 from decimal import Decimal
 from pathlib import Path
 
 from benchmarks.foam_pulse_optics import spectrum, snapshot_paths
-from dustphysics.coupling import UniformGrid, read_foam_cloud_with_density, spatial_optics
+from dustphysics.coupling import UniformGrid, ParcelBins, read_foam_inventory, spatial_optics
+from scripts.source_acquisition import read_bounded_file, sha256_file
 from dustphysics.transport import direct_spectral_sightline
 
 
@@ -24,7 +24,7 @@ def resolve_snapshot(args):
     if args.artifact is not None:
         if args.snapshot is not None or args.time_s is not None or args.native_log is not None:
             raise ValueError("Artifact and explicit snapshot inputs are mutually exclusive")
-        source=json.loads((args.artifact/"dust-source.json").read_text())
+        source=json.loads(read_bounded_file(args.artifact/"dust-source.json",max_bytes=1024**2))
         end=Decimal(str(source["end_time_s"]))
         step=Decimal(str(source["write_interval_s"]))
         dt=Decimal(str(source["delta_t_s"]))
@@ -53,19 +53,19 @@ def resolve_snapshot(args):
 
 
 def audited_snapshot(path, label, time, state, native_counts):
-    parcels,rhos=read_foam_cloud_with_density(path)
-    moving,moving_rhos=read_foam_cloud_with_density(path,moving_only=True)
-    def mass(ps,ds):
-        return fsum(p.multiplicity*pi/6*p.diameter_m**3*rho for p,rho in zip(ps,ds))
-    exported=mass(parcels,rhos)
-    airborne=mass(moving,moving_rhos)
+    parcels,rhos,flags=read_foam_inventory(path)
+    moving=tuple(p for p,flag in zip(parcels,flags,strict=True) if flag==1)
+    def mass(p,rho):
+        return p.multiplicity*pi/6*p.diameter_m**3*rho
+    exported=fsum(mass(p,rho) for p,rho in zip(parcels,rhos,strict=True))
+    airborne=fsum(mass(p,rho) for p,rho,flag in zip(parcels,rhos,flags,strict=True) if flag==1)
     inventories = {"airborne":(airborne,state["suspended_kg"]),
                    "total":(exported,state["suspended_kg"]+state["deposited_kg"]),
                    "deposited":(exported-airborne,state["deposited_kg"])}
     counts = {"total":len(parcels),"airborne":len(moving),
               "deposited":len(parcels)-len(moving)}
     details={"time_s":time,"snapshot_label_s":label,
-             "snapshot_sha256":sha256(path.read_bytes()).hexdigest(),
+             "snapshot_sha256":sha256_file(path),
              "parcel_counts":counts,"native_parcel_counts":native_counts,
              "inventory":{name:{"export_kg":actual,"native_kg":expected,
                                  "residual_kg":actual-expected,
@@ -77,11 +77,11 @@ def audited_snapshot(path, label, time, state, native_counts):
     return moving,details
 
 
-def load_audited_vehicle(args):
+def load_audited_vehicle(args, *, include_reference=False):
     """Shared, source-aligned mass/count gate for sightlines and rendering."""
     resolve_snapshot(args)
-    audit=json.loads(args.mass_audit.read_text())
-    if not audit["passed"] or audit["scope"]!="vehicle retained-stick inventory, rounded native log counters" or audit["source_sha256"]!=sha256(args.native_log.read_bytes()).hexdigest():
+    audit=json.loads(read_bounded_file(args.mass_audit,max_bytes=16*1024**2))
+    if not audit["passed"] or audit["scope"]!="vehicle retained-stick inventory, rounded native log counters" or audit["source_sha256"]!=sha256_file(args.native_log):
         raise ValueError("Require passed mass audit for this exact native log")
     states={s["time_s"]:s for s in audit["states"]}
     counts={s["time_s"]:{k:v for k,v in s.items() if k!="time_s"} for s in audit["parcel_counts"]}
@@ -94,23 +94,16 @@ def load_audited_vehicle(args):
             selected=moving
     if selected is None:
         raise ValueError("Selected native snapshot was not audited")
-    return selected,series
+    return (selected,series,moving) if include_reference else (selected,series)
 
 
 def run(args):
-    moving,series=load_audited_vehicle(args)
+    moving,series,reference_moving=load_audited_vehicle(args,include_reference=True)
     reference=series[-1]
     selected, = (item for item in series if item["snapshot_label_s"]==args.snapshot_label_s
                   and item["time_s"]==args.time_s)
-    reference_moving=moving
-    if selected!=reference:
-        # Earlier frames retain the final-frame loading reference, not a
-        # newly normalized optical depth that would erase time evolution.
-        reference_path=args.snapshot_series[-1][2]
-        if sha256(reference_path.read_bytes()).hexdigest()!=reference["snapshot_sha256"]:
-            raise ValueError("Final loading-reference snapshot changed after audit")
-        reference_moving,_=read_foam_cloud_with_density(reference_path,moving_only=True)
-    config=json.loads(args.config.read_text())
+    # The final reference was already read and audited in the same pass.
+    config=json.loads(read_bounded_file(args.config,max_bytes=16*1024**2))
     samples,provenance=spectrum(args.shortwave,args.longwave)
     def sightlines(parcels, grid, views):
         cells=spatial_optics(parcels,grid,samples)
@@ -125,15 +118,19 @@ def run(args):
             raise ValueError("Require explicit camera/target coordinates")
         return cells,rays
     reference_grid=UniformGrid(**config["grid"])
-    cells,reference_rays=sightlines(reference_moving,reference_grid,config["views"])
+    reference_bins=ParcelBins(reference_moving,reference_grid)
+    cells,reference_rays=sightlines(reference_bins,reference_grid,config["views"])
     if args.imaging_output is not None:
         from benchmarks.vehicle_imaging import acquisition_profile
         config,controls=acquisition_profile(config,args.imaging_mode,args.imaging_profile)
     grid=UniformGrid(**config["grid"])
     if grid==reference_grid and selected==reference:
         rays=reference_rays
+        bins=reference_bins
     else:
-        cells,rays=sightlines(moving,grid,config["views"])
+        bins=ParcelBins(moving,grid)
+        cells,rays=sightlines(bins,grid,config["views"])
+    del reference_bins,reference_moving
     report={"scope":"uncollided scene transmission only; no scattered radiance, thermal emission or polarization claim",
             "snapshot_sha256":selected["snapshot_sha256"],"snapshot_label_s":args.snapshot_label_s,
             "snapshot_inventory_series":series,"loading_reference_inventory":reference,
@@ -142,14 +139,14 @@ def run(args):
             "exported_mass_kg":selected["inventory"]["total"]["export_kg"],
             "airborne_mass_kg":selected["inventory"]["airborne"]["export_kg"],
             "deposited_mass_kg":selected["inventory"]["deposited"]["export_kg"],"time_s":args.time_s,
-            "mass_audit_sha256":sha256(args.mass_audit.read_bytes()).hexdigest(),
+            "mass_audit_sha256":sha256_file(args.mass_audit),
             "occupied_cells":len(cells),"views":rays}
     with args.output.open("x") as stream:
         json.dump(report,stream,indent=2,allow_nan=False)
     print(json.dumps(rays,indent=2,allow_nan=False))
     if args.imaging_output is not None:
         from benchmarks.vehicle_imaging import render_vehicle_screen
-        render_vehicle_screen(grid,moving,samples,config,args.imaging_output,
+        render_vehicle_screen(grid,bins,samples,config,args.imaging_output,
                               {"inventory":selected,"loading_reference_inventory":reference,"material_provenance":provenance,
                                "mass_audit_sha256":report["mass_audit_sha256"]},rays,
                               mode=args.imaging_mode,wavelength_nm=args.imaging_wavelength_nm,

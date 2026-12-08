@@ -80,6 +80,17 @@ class CouplingTests(unittest.TestCase):
         self.assertEqual(b["solid_volume_fraction_in_singleton_cells"],1.)
         self.assertIsNone(parcel_sampling_summary({},fine)["mean_parcels_per_occupied_cell"])
 
+    def test_inventory_reads_active_and_density_together(self):
+        from dustphysics.coupling import read_foam_inventory, read_foam_cloud_with_density
+        text=CLOUD.replace("FIELD attributes 3","FIELD attributes 5")+"rho 1 2 float\n2500 2600\nactive 1 2 float\n1 0\n"
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/"cloud.vtk"
+            path.write_text(text)
+            parcels,rhos,flags=read_foam_inventory(path)
+            self.assertEqual((rhos,flags),((2500.,2600.),(1.,0.)))
+            self.assertEqual(read_foam_cloud_with_density(path,moving_only=True),
+                             ((parcels[0],),(rhos[0],)))
+
     def test_invalid_volume(self):
         with self.assertRaises(ValueError):
             bulk_optics([],0,[MaterialSample(550e-9,1.5,0)])

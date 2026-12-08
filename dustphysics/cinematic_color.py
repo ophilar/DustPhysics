@@ -53,7 +53,8 @@ def render_color(run,output,*,exposure, max_frame_bytes, max_gap_nm=5.):
     if not isfinite(exposure) or exposure<=0 or type(max_frame_bytes) is not int or max_frame_bytes<1:
         raise ValueError("Require positive explicit exposure and frame memory budget")
     run,output=Path(run),Path(output)
-    report=json.loads((run/"report.json").read_text(encoding="utf-8"))
+    from scripts.source_acquisition import read_bounded_file
+    report=json.loads(read_bounded_file(run/"report.json",max_bytes=16*1024**2))
     if (report.get("schema")!="dustphysics.spherical-render.v1" or report.get("complete") is not True
             or report.get("radiance_units")!="W m^-2 sr^-1 m^-1"):
         raise ValueError("Require complete native spectral radiance")

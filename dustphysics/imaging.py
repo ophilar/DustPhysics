@@ -26,6 +26,18 @@ def select_polarized_variant(variant=CPU_VARIANT):
     return variant
 
 
+def admit_polarized_renderer(variant, *, wheel=None, wheel_sha256=None):
+    """Verify an experimental native installation before choosing its backend."""
+    native_wheel=None
+    if variant!=CPU_VARIANT or wheel is not None or wheel_sha256 is not None:
+        if wheel is None or wheel_sha256 is None:
+            raise ValueError("Require reviewed native wheel and SHA-256 for experimental rendering")
+        from scripts.verify_native_wheel import verify_wheel
+        native_wheel=verify_wheel(wheel,wheel_sha256)
+    select_polarized_variant(variant)
+    return native_wheel
+
+
 def native_polarized_scene(*, sensor, objects, max_depth, hide_emitters=False):
     """Shared native scene composition for any supported world geometry."""
     import mitsuba as mi

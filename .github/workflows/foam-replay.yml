@@ -31,7 +31,7 @@ on:
       - 'benchmarks/vehicle_sightlines.py'
       - 'benchmarks/vehicle_imaging.py'
       - 'benchmarks/view_cloud.py'
-      - 'benchmarks/cloud_spectral.py'
+      - 'benchmarks/cloud_band_integration.py'
       - 'benchmarks/vehicle-sightlines.json'
       - 'dustphysics/imaging.py'
       - 'dustphysics/cloud_acquisition.py'
@@ -115,11 +115,27 @@ jobs:
           path: pulse-optics.json
 
 
-  vehicle-optics:
+  vehicle-plan:
     if: github.event_name == 'push' || (github.event_name == 'workflow_run' && github.event.workflow_run.name == 'Native vehicle wake simulation' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (inputs.vehicle_run_id != '' || inputs.parcel_convergence))
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Resolve canonical experiment matrix
+        id: plan
+        env:
+          KIND: ${{ github.event_name == 'push' && 'push' || inputs.parcel_convergence && 'parcel' || github.event_name == 'workflow_run' && 'wake' || 'manual' }}
+        run: |
+          set -euo pipefail
+          matrix=$(python -m benchmarks.foam_replay_plan "$KIND")
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  vehicle-optics:
+    needs: vehicle-plan
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(github.event_name == 'push' && '{"include":[{"mode":"visible","wavelength_nm":520,"profile":"cloud_diffuse_physical_grid4","source_run_id":47870439698},{"mode":"visible","wavelength_nm":520,"profile":"cloud_diffuse_physical_grid4_film","source_run_id":47870439698},{"mode":"visible","wavelength_nm":520,"profile":"cloud_diffuse_physical_grid4_spp","source_run_id":47870439698},{"mode":"visible","wavelength_nm":520,"profile":"cloud_diffuse_holdout","source_run_id":47870439698},{"mode":"visible","wavelength_nm":520,"profile":"cloud_diffuse_grid","source_run_id":47870439698},{"mode":"visible","wavelength_nm":520,"profile":"cloud_diffuse_grid4","source_run_id":47870439698},{"mode":"thermal","wavelength_nm":10000,"profile":"cloud_diffuse_physical_grid4","source_run_id":47870439698},{"mode":"thermal","wavelength_nm":10000,"profile":"cloud_diffuse_physical_grid4_film","source_run_id":47870439698},{"mode":"thermal","wavelength_nm":10000,"profile":"cloud_diffuse_physical_grid4_spp","source_run_id":47870439698},{"mode":"thermal","wavelength_nm":10000,"profile":"cloud_diffuse_holdout","source_run_id":47870439698},{"mode":"thermal","wavelength_nm":10000,"profile":"cloud_diffuse_grid","source_run_id":47870439698},{"mode":"thermal","wavelength_nm":10000,"profile":"cloud_diffuse_grid4","source_run_id":47870439698}]}' || inputs.parcel_convergence && '{"include":[{"mode":"visible","wavelength_nm":520,"profile":"cloud_diffuse_physical","source_run_id":46843580396},{"mode":"visible","wavelength_nm":520,"profile":"cloud_diffuse_physical_grid2","source_run_id":46843580396},{"mode":"visible","wavelength_nm":520,"profile":"cloud_diffuse_physical_grid4","source_run_id":46843580396},{"mode":"thermal","wavelength_nm":10000,"profile":"cloud_diffuse_physical","source_run_id":46843580396},{"mode":"thermal","wavelength_nm":10000,"profile":"cloud_diffuse_physical_grid2","source_run_id":46843580396},{"mode":"thermal","wavelength_nm":10000,"profile":"cloud_diffuse_physical_grid4","source_run_id":46843580396},{"mode":"visible","wavelength_nm":520,"profile":"cloud_diffuse_physical","source_run_id":47870439698},{"mode":"visible","wavelength_nm":520,"profile":"cloud_diffuse_physical_grid2","source_run_id":47870439698},{"mode":"visible","wavelength_nm":520,"profile":"cloud_diffuse_physical_grid4","source_run_id":47870439698},{"mode":"thermal","wavelength_nm":10000,"profile":"cloud_diffuse_physical","source_run_id":47870439698},{"mode":"thermal","wavelength_nm":10000,"profile":"cloud_diffuse_physical_grid2","source_run_id":47870439698},{"mode":"thermal","wavelength_nm":10000,"profile":"cloud_diffuse_physical_grid4","source_run_id":47870439698}]}' || github.event_name == 'workflow_run' && '{"include":[{"mode":"visible","wavelength_nm":520,"profile":"cloud_diffuse_physical"},{"mode":"visible","wavelength_nm":520,"profile":"cloud_diffuse_physical_grid2"},{"mode":"visible","wavelength_nm":520,"profile":"cloud_diffuse_physical_grid4"},{"mode":"visible","wavelength_nm":520,"profile":"cloud_diffuse_holdout"},{"mode":"visible","wavelength_nm":520,"profile":"cloud_diffuse_grid"},{"mode":"visible","wavelength_nm":520,"profile":"cloud_diffuse_grid4"},{"mode":"thermal","wavelength_nm":10000,"profile":"cloud_diffuse_physical"},{"mode":"thermal","wavelength_nm":10000,"profile":"cloud_diffuse_physical_grid2"},{"mode":"thermal","wavelength_nm":10000,"profile":"cloud_diffuse_physical_grid4"},{"mode":"thermal","wavelength_nm":10000,"profile":"cloud_diffuse_holdout"},{"mode":"thermal","wavelength_nm":10000,"profile":"cloud_diffuse_grid"},{"mode":"thermal","wavelength_nm":10000,"profile":"cloud_diffuse_grid4"}]}' || '{"include":[{"mode":"visible","wavelength_nm":470,"profile":"cloud_diffuse_dense"},{"mode":"visible","wavelength_nm":520,"profile":"cloud_diffuse_dense"},{"mode":"visible","wavelength_nm":660,"profile":"cloud_diffuse_dense"},{"mode":"thermal","wavelength_nm":8000,"profile":"cloud_diffuse_dense"},{"mode":"thermal","wavelength_nm":10000,"profile":"cloud_diffuse_dense"},{"mode":"thermal","wavelength_nm":12000,"profile":"cloud_diffuse_dense"},{"mode":"thermal","wavelength_nm":14000,"profile":"cloud_diffuse_dense"},{"mode":"visible","wavelength_nm":520,"profile":"cloud_diffuse_grid","snapshot_label_s":1},{"mode":"thermal","wavelength_nm":10000,"profile":"cloud_diffuse_grid","snapshot_label_s":1},{"mode":"visible","wavelength_nm":520,"profile":"cloud_diffuse_grid","snapshot_label_s":3},{"mode":"thermal","wavelength_nm":10000,"profile":"cloud_diffuse_grid","snapshot_label_s":3}]}') }}
+      matrix: ${{ fromJSON(needs.vehicle-plan.outputs.matrix) }}
     runs-on: ubuntu-latest
     timeout-minutes: 95
     steps:

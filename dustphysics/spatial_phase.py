@@ -6,13 +6,12 @@ Only the upstream tabphase/blendphase plugins evaluate and sample directions.
 """
 from dataclasses import dataclass
 from math import fsum, isfinite, pi, prod
-from .coupling import cell_parcels, diameter_counts, BulkOptics
+from .coupling import cell_parcels, diameter_counts, BulkOptics, MAX_PHASE_PARCELS
 from .scattering import SphereCase, mie_cross_sections
 from .phase import phase_from_weights
 from .transport import make_volume, native_grid_volume, medium, MAX_OPTICAL_VOLUME_BYTES
 
 # Bounds on Python-side preparation, separate from native renderer allocations.
-MAX_PHASE_PARCELS = 1_000_000
 MAX_PHASE_TABLE_VALUES = 4_000_000
 
 @dataclass(frozen=True)
@@ -37,12 +36,8 @@ def _prepare(parcels, grid, sample, initial_intervals, max_intervals,
         raise ValueError("Require positive integer phase resource limits")
     if prod(grid.shape)*8 > max_volume_bytes:
         raise ValueError("Dense optical volume budget exceeded")
-    def bounded_parcels():
-        for i, parcel in enumerate(parcels):
-            if i >= max_parcels:
-                raise ValueError("Phase parcel budget exceeded")
-            yield parcel
-    counts = {cell:diameter_counts(items) for cell,items in cell_parcels(bounded_parcels(),grid).items()}
+    counts = {cell:diameter_counts(items) for cell,items in
+              cell_parcels(parcels,grid,max_parcels=max_parcels).items()}
     sizes = sorted({d for row in counts.values() for d in row})
     if exact and len(sizes)>max_components:
         raise ValueError("Exact-size component budget exceeded")

@@ -14,7 +14,7 @@ from importlib.metadata import version
 from math import radians, fsum, pi, isfinite
 import numpy as np
 
-from dustphysics.imaging import polarized_scene, render_stokes, select_polarized_variant, CPU_VARIANT
+from dustphysics.imaging import polarized_scene, render_stokes, CPU_VARIANT
 from dustphysics.instrument import ideal_dual_channel_detectability, linear_rejection
 from dustphysics.spatial_phase import spatial_phase_medium
 
@@ -184,14 +184,9 @@ def acquisition_conditions(config, mode, profile, reference_rays):
 
 def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays, *, mode, wavelength_nm, profile, reference_rays, variant=CPU_VARIANT,
                           wheel=None, wheel_sha256=None):
-    native_wheel=None
-    if wheel is not None or wheel_sha256 is not None or variant!=CPU_VARIANT:
-        if wheel is None or wheel_sha256 is None:
-            raise ValueError("Require reviewed native wheel and SHA-256 for experimental rendering")
-        from scripts.verify_native_wheel import verify_wheel
-        native_wheel=verify_wheel(wheel,wheel_sha256)
+    from dustphysics.imaging import admit_polarized_renderer
+    native_wheel=admit_polarized_renderer(variant,wheel=wheel,wheel_sha256=wheel_sha256)
     import mitsuba as mi
-    select_polarized_variant(variant)
     settings=config["imaging"]
     band=settings[mode]
     controls=settings["profiles"][profile]
