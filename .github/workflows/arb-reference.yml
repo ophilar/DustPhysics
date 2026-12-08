@@ -1,0 +1,41 @@
+name: Arb reference admission
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'benchmarks/arb_collision_reference.py'
+      - 'reference/rational_collision_enclosure.py'
+      - 'locks/arb-experiment-3.14.txt'
+      - '.github/workflows/arb-reference.yml'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.14'
+      - name: Audit candidate wheel profile
+        run: |
+          python -m venv "$RUNNER_TEMP/audit-env"
+          "$RUNNER_TEMP/audit-env/bin/python" -m pip install --require-hashes --only-binary=:all: -r locks/audit-3.14.txt
+          "$RUNNER_TEMP/audit-env/bin/python" -m pip_audit --strict --require-hashes --disable-pip -r locks/arb-experiment-3.14.txt
+      - name: Install reviewed candidate wheel
+        run: |
+          python -m pip install --require-hashes --only-binary=:all: -r locks/arb-experiment-3.14.txt
+          python -m pip check
+      - name: Check upstream library
+        run: python -m flint.test
+      - name: Compare certified collision references
+        run: python -m benchmarks.arb_collision_reference | tee arb-reference.json
+      - if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: arb-reference
+          path: arb-reference.json

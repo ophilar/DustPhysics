@@ -131,3 +131,27 @@ solver is introduced. The complete-spectrum preflight remains deliberately
 independent, so invalid spectra fail before native rendering and memory
 does not scale with the product of wavelengths and population bins.
 A native integration test checks the actual upstream invocation count.
+
+
+## Arb admission experiment
+
+Python-FLINT 0.9.0 (released 2026-07-03) publishes compatible wheels for
+CPython 3.10–3.14. The interactive execution environment returned no
+available distributions even though its Linux x86-64 CPython 3.13 runtime
+is supported. This is a package-access/resolution blocker, not evidence
+that the release is incompatible; the exact infrastructure cause remains
+unverified. Use the hash-locked CPython 3.14 wheel for a bounded, isolated
+repository admission check. See https://pypi.org/project/python-flint/0.9.0/
+and https://python-flint.readthedocs.io/en/stable/arb.html.
+
+Run `python -m pip install --require-hashes --only-binary=:all: -r locks/arb-experiment-3.14.txt`
+in the explicit experimental environment, then `python -m benchmarks.arb_collision_reference`.
+The `Arb reference admission` workflow audits the candidate, runs upstream
+tests, and compares all three collision observables with the existing
+exact-rational witness using its exact nominal inputs. Fixed experiment
+target: at least 80 relative accuracy bits, maximum 256 working bits.
+Stop on disagreement or exhausted precision. Timings and achieved
+accuracy are emitted, without claiming a matched-accuracy speedup.
+The original independent witness and production dependency set remain
+unchanged. No upstream patch or production dependency admission until
+the experiment passes and further application-specific tests justify it.
