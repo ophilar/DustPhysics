@@ -73,9 +73,10 @@ jobs:
           printf 'Installed OpenFOAM: %s\n' "$installed"
           [[ "$installed" == "$VERSION" ]]
       - name: Run extended DrivAer carrier wake and high-parcel-density prescribed dust replay
-        # Eightfold numerical sampling offsets the eightfold volume decrease
-        # between adjacent 3D voxel refinements. Physical source is unchanged.
-        run: bash scripts/run_vehicle_wake.sh vehicle-wake-evidence run 2 packaged benchmarks/vehicle-dust-source.json 8
+        # Fourfold increase over the archived 8x run; projected active parcels
+        # ~532k, below the existing one-million-parcel rendering limit.
+        # Physical source mass, geometry and native solver controls are unchanged.
+        run: bash scripts/run_vehicle_wake.sh vehicle-wake-evidence run 2 packaged benchmarks/vehicle-dust-source.json 32
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
