@@ -119,16 +119,88 @@ def mineral_morphology(executable, output, material, measured):
     return report
 
 
+def averaged_mineral_morphology(executable, output, material, measured, orientation_coarse, orientation_fine):
+    """Native random-orientation pilot; retain full matrices and cross sections."""
+    output=Path(output).resolve()
+    output.mkdir(parents=True,exist_ok=False)
+    material,measured,orientation_coarse,orientation_fine=map(Path,
+        (material,measured,orientation_coarse,orientation_fine))
+    observation=json.loads(read_bounded_file(measured,max_bytes=1024**2))
+    sample,=shortwave_samples(json.loads(read_bounded_file(material,max_bytes=1024**2)),
+                              [observation["wavelength_nm"]])
+    case=SphereCase(.25e-6,sample.wavelength_m,sample.n,sample.k)
+    _,g=mie_cross_sections(case)
+    report={"scope":"Native ADDA orientation averaging; equal volume 0.5 µm particles, hypothetical spheroid ratios; not size-converged or validated against matched dust.",
+            "case":asdict(case),"source_sha256":{str(p):sha256_file(p) for p in
+                (material,measured,orientation_coarse,orientation_fine)},
+            "measurement":observation,"attempts":[]}
+    previous={}
+    for grid,level,parameters in ((16,"coarse",orientation_coarse),
+                                  (24,"coarse",orientation_coarse),
+                                  (24,"fine",orientation_fine)):
+        for name,geometry in (("sphere",None),("oblate",AxisymmetricGeometry("ellipsoid",2/3)),
+                              ("prolate",AxisymmetricGeometry("ellipsoid",1.5))):
+            eff,theta,matrix=native_geometry(case,geometry,grid,executable,
+                output/f"{name}-{grid}-{level}",intervals=180,
+                residual_exponent=8,timeout_seconds=900,orientation_parameters=parameters)
+            mu,intensity=normalized_intensity(theta,matrix)
+            values=matrix[::-1]
+            integral=2*pi*np.trapezoid(values[:,0,0],mu)
+            normalized=values/integral
+            expected=np.moveaxis(mueller_from_weights(case.wavelength_m,[(case,1.,g)],mu,
+                                   time_convention="+").phase_matrix_sr_inv,-1,0)
+            index,=np.flatnonzero(theta==90.)
+            m=matrix[index]
+            if m[0,0]<=0:
+                raise ValueError("Undefined native side-scattering polarization")
+            # Compare the six mirror-symmetric random-orientation entries;
+            # retain all 16 raw elements in the native result. Do not convert
+            # circular convention until independently admitted.
+            mask=np.ones((4,4),dtype=bool)
+            for i,j in ((0,0),(0,1),(1,0),(1,1),(2,2),(2,3),(3,2),(3,3)):
+                mask[i,j]=False
+            side=-float(m[1,0]/m[0,0])
+            row={"geometry":name,"grid":grid,"orientation_level":level,
+                 "efficiencies":asdict(eff),"normalized_mueller_asymmetry":float(2*pi*np.trapezoid(mu*intensity,mu)),
+                 "minus_s21_over_s11":side,"minus_s12_over_s11":-float(m[0,1]/m[0,0]),
+                 "s22_over_s11":float(m[1,1]/m[0,0]),
+                 "ideal_side_rejection_percent":50*(1+float(np.hypot(m[1,0],m[2,0])/m[0,0])),
+                 "forbidden_matrix_entry_integrated_l1":float(np.max(2*pi*np.trapezoid(abs(normalized[:,mask]),mu,axis=0))),
+                 "reciprocity_s12_s21_integrated_l1":float(2*pi*np.trapezoid(abs(normalized[:,0,1]-normalized[:,1,0]),mu)),
+                 "sphere_m11_l1":float(2*pi*np.trapezoid(abs(intensity-expected[:,0,0]),mu)) if geometry is None else None,
+                 "sphere_m12_signed_l1":float(2*pi*np.trapezoid(abs(normalized[:,0,1]-expected[:,0,1]),mu)) if geometry is None else None,
+                 "sphere_m34_same_sign_l1":float(2*pi*np.trapezoid(abs(normalized[:,2,3]-expected[:,2,3]),mu)) if geometry is None else None,
+                 "sphere_m34_opposite_sign_l1":float(2*pi*np.trapezoid(abs(normalized[:,2,3]+expected[:,2,3]),mu)) if geometry is None else None}
+            if name in previous:
+                old_matrix,old_side=previous[name]
+                row["successive_matrix_max_l1"]=float(np.max(2*pi*np.trapezoid(abs(normalized-old_matrix),mu,axis=0)))
+                row["successive_side_polarization_difference"]=side-old_side
+            previous[name]=(normalized,side)
+            report["attempts"].append(row)
+            (output/"comparison.json").write_text(json.dumps(report,indent=2,allow_nan=False))
+            print(json.dumps(row,allow_nan=False),flush=True)
+    return report
+
+
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--adda",required=True)
     p.add_argument("--output",required=True)
     p.add_argument("--mineral-material",type=Path)
     p.add_argument("--measured-dust",type=Path)
+    p.add_argument("--orientation-coarse",type=Path)
+    p.add_argument("--orientation-fine",type=Path)
     args=p.parse_args()
+    if (args.orientation_coarse is None)!=(args.orientation_fine is None):
+        p.error("Supply both orientation quadratures")
+    if args.orientation_coarse is not None and (args.mineral_material is None or args.measured_dust is None):
+        p.error("Orientation averaging requires mineral and laboratory references")
     if (args.mineral_material is None)!=(args.measured_dust is None):
         p.error("Supply both mineral material and measured dust reference")
-    if args.mineral_material is not None:
+    if args.orientation_coarse is not None:
+        averaged_mineral_morphology(args.adda,args.output,args.mineral_material,args.measured_dust,
+                                    args.orientation_coarse,args.orientation_fine)
+    elif args.mineral_material is not None:
         mineral_morphology(args.adda,args.output,args.mineral_material,args.measured_dust)
     else:
         raise SystemExit(0 if benchmark(args.adda,args.output)["accepted"] else 1)

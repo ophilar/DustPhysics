@@ -20,6 +20,10 @@ python -m benchmarks.dda_geometry --adda "$PWD/vendor/adda/src/seq/adda" --outpu
 python -m benchmarks.dda_geometry --adda "$PWD/vendor/adda/src/seq/adda" --output "$output/mineral-morphology" \
     --mineral-material reference/data/di-biagio-2019-table4.json --measured-dust reference/data/desert-dust-polarization-488.json
 
+python -m benchmarks.dda_geometry --adda "$PWD/vendor/adda/src/seq/adda" --output "$output/averaged-mineral-morphology" \
+    --mineral-material reference/data/di-biagio-2019-table4.json --measured-dust reference/data/desert-dust-polarization-488.json \
+    --orientation-coarse benchmarks/adda-orientation-coarse.dat --orientation-fine benchmarks/adda-orientation-fine.dat
+
 python -m benchmarks.cluster_reference --output "$output/cluster-reference.json"
 
 python -m benchmarks.dda_cluster --adda "$PWD/vendor/adda/src/seq/adda" --source "$output/cluster-reference.json" --output "$output/coupled-cluster" --angular-input "$PWD/vendor/adda/input/alldir_params.dat"

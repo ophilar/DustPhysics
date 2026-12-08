@@ -1,0 +1,27 @@
+# ADDA native averaging for mirror-symmetric axisymmetric spheroids.
+# Use full alpha and beta ranges; gamma uses the upstream recommended
+# 0–45 degree lattice-symmetry sector, rather than assuming a single gamma.
+alpha:
+min=0
+max=360
+Jmin=2
+Jmax=6
+eps=0
+equiv=true
+periodic=true
+beta:
+min=0
+max=180
+Jmin=2
+Jmax=4
+eps=1e-3
+equiv=false
+periodic=false
+gamma:
+min=0
+max=45
+Jmin=2
+Jmax=2
+eps=1e-3
+equiv=false
+periodic=false
