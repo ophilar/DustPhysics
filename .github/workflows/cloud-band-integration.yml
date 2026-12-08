@@ -1,12 +1,5 @@
 name: Cloud spectral channel integration
 on:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/cloud-band-integration.yml'
-      - 'benchmarks/cloud_band_integration.py'
-      - 'benchmarks/foam_replay_plan.py'
-      - 'scripts/fetch_solar_spectrum.py'
   workflow_run:
     workflows: [OpenFOAM artifact optical replay]
     types: [completed]
@@ -22,7 +15,7 @@ permissions:
   actions: read
 jobs:
   discover:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.full_name == github.repository
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     outputs:
       cloud: ${{ steps.source.outputs.cloud }}
@@ -36,7 +29,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.event.workflow_run.id || inputs.source_run_id }}
         run: |
-          run_id="${RUN_ID:-$(python -c 'import json; print(json.load(open("benchmarks/vehicle-sightlines.json"))["imaging"]["cloud"]["baseline_cloud_replay_run_id"])')}"
+          run_id="$RUN_ID"
           [[ "$run_id" =~ ^[0-9]+$ ]]
           echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
           set -o pipefail

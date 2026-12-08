@@ -27,6 +27,9 @@ on:
     paths:
       - '.github/workflows/foam-replay.yml'
       - 'benchmarks/foam_replay*'
+      - '.github/workflows/cloud-band-integration.yml'
+      - 'dustphysics/stokes_archive.py'
+      - 'scripts/source_acquisition.py'
       - 'benchmarks/foam_mass_history.py'
       - 'benchmarks/vehicle_sightlines.py'
       - 'benchmarks/vehicle_imaging.py'

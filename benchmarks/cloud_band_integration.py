@@ -1,41 +1,18 @@
 """Assemble cloud-only wavelength artifacts into matched spectral channels."""
 import argparse
-from math import isclose, prod
+from math import isclose
 import json
 from pathlib import Path
 from zipfile import ZipFile
 import numpy as np
-from scripts.source_acquisition import read_bounded_file, inspect_archive
-from dustphysics.stokes_archive import StokesArchive
+from scripts.source_acquisition import read_bounded_file, inspect_archive_file
+from dustphysics.stokes_archive import StokesArchive, load_stokes_frame
 from benchmarks.compare_native_renderers import raw_groups, check_groups
 from benchmarks.vehicle_imaging import acquisition_conditions
 
 REPORT_BYTES=16*1024**2
 ARCHIVE_BYTES=256*1024**2
 from dustphysics.cloud_acquisition import cloud_maps, integrate_stokes, rejection_precision
-
-
-def load_frame(archive, key, shape):
-    """Validate native NPY metadata before allocating a frame."""
-    member=archive.getinfo(key+".npy")
-    if (len(shape)!=3 or shape[-1]!=4 or any(type(n) is not int or n<1 for n in shape)
-            or prod(shape)*8>ARCHIVE_BYTES or member.file_size>prod(shape)*8+65536):
-        raise ValueError("Spectral frame exceeds expected storage")
-    with archive.open(member) as stream:
-        version=np.lib.format.read_magic(stream)
-        if version==(1,0):
-            actual,_,dtype=np.lib.format.read_array_header_1_0(stream)
-        elif version==(2,0):
-            actual,_,dtype=np.lib.format.read_array_header_2_0(stream)
-        else:
-            raise ValueError("Unsupported native NPY header")
-        if actual!=shape or dtype.kind!="f" or dtype.itemsize not in (4,8):
-            raise ValueError("Unexpected spectral frame shape or type")
-        stream.seek(0)
-        result=np.load(stream,allow_pickle=False)
-    if not np.isfinite(result).all():
-        raise ValueError("Nonfinite spectral frame")
-    return result
 
 
 def read_shards(root, *, max_archive_bytes=ARCHIVE_BYTES):
@@ -51,8 +28,8 @@ def read_shards(root, *, max_archive_bytes=ARCHIVE_BYTES):
         if node!=report["wavelength_nm"] or node in shards:
             raise ValueError(f"Invalid or duplicate wavelength {node}")
         source=path.parent/"stokes.npz"
-        inventory=inspect_archive(read_bounded_file(source,max_bytes=max_archive_bytes),
-                                  max_uncompressed_bytes=max_archive_bytes)
+        inventory=inspect_archive_file(source,max_archive_bytes=max_archive_bytes,
+                                       max_uncompressed_bytes=max_archive_bytes)
         check_groups(raw_groups([row["name"].removesuffix(".npy") for row in inventory]),report)
         cases={}
         config=report["configuration"]
@@ -143,7 +120,8 @@ def run(root,output,mode,profile, *, solar_reference=None,max_archive_bytes=ARCH
         with ExitStack() as stack:
             sources=[stack.enter_context(ZipFile(case["archive"])) for case in aligned]
             def load_integrated(suffix):
-                return integrate([load_frame(source,case["prefix"]+suffix,shape)
+                return integrate([load_stokes_frame(source,case["prefix"]+suffix,
+                                                    max_frame_bytes=max_archive_bytes,shape=shape)
                                   for source,case in zip(sources,aligned,strict=True)])
             images={name:load_integrated("_"+name) for name in ("observed","clean","dust_source")}
             replicates=[load_integrated(f"_seed{seed}_observed") for seed in reference["seeds"]]

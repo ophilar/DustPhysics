@@ -79,3 +79,14 @@ class SpatialTests(unittest.TestCase):
             cell_parcels(bins,self.grid,max_parcels=1)
         with self.assertRaisesRegex(ValueError,"different grid"):
             cell_parcels(bins,UniformGrid((0,0,0),(1,1,1),(3,2,2)))
+
+    def test_native_albedo_and_mixture_underflow(self):
+        from dustphysics.transport import make_volume,native_fraction
+        from dustphysics.coupling import BulkOptics
+        wavelength=self.spectrum[0].wavelength_m
+        with self.assertRaisesRegex(ValueError,"underflows"):
+            make_volume(self.grid,wavelength,{(0,0,0):[BulkOptics(wavelength,1.,1.,1e-80)]})
+        with self.assertRaisesRegex(ValueError,"complement"):
+            native_fraction(1-1e-10,quantity="test")
+        self.assertEqual(float(native_fraction(0.,quantity="test")),0.)
+        self.assertEqual(float(native_fraction(1.,quantity="test")),1.)

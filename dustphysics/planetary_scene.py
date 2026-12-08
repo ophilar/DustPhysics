@@ -14,19 +14,18 @@ from .coupling import MaterialSample, Parcel
 from .imaging import native_polarized_scene, render_stokes, admit_polarized_renderer, CPU_VARIANT, CUDA_VARIANT
 from .phase import scattering_components
 from .polarization import adaptive_mueller_config
-from .socrates import fingerprint
+from scripts.source_acquisition import sha256_file, read_bounded_file
+from hashlib import sha256
 from .stokes_archive import StokesArchive
+from .transport import native_float32, native_fraction
+
+MAX_PLANET_SAMPLES=2_000_000_000
+MAX_PLANET_STOKES_BYTES=64*1024**3
 
 
 def _radial_volume(values, radius, top):
-    import numpy as np
     import mitsuba as mi
-    data = np.asarray(values, dtype=np.float64)
-    if np.any(np.abs(data)>np.finfo(np.float32).max):
-        raise ValueError("Radial volume coefficients exceed native float32 storage")
-    stored = data.astype(np.float32)
-    if not np.isfinite(stored).all() or np.any((data != 0) & (stored == 0)):
-        raise ValueError("Radial volume coefficients outside native float32 storage")
+    stored=native_float32(values,quantity="Radial volume coefficients")
     return mi.load_dict({
         "type": "sphericalcoordsvolume", "rmin": radius/top, "rmax": 1.,
         "to_world": mi.ScalarTransform4f.scale([top]*3),
@@ -67,7 +66,7 @@ def _spectral_row(snapshot, optics, index):
         raise ValueError("Nonrepresentable extinction")
     ssa = np.divide(scatter,extinction,out=np.zeros_like(scatter),where=extinction>0)
     particle_weight = np.divide(particle_s,scatter,out=np.zeros_like(scatter),where=scatter>0)
-    return row,sample,extinction,ssa,particle_weight
+    return row,sample,extinction,native_fraction(ssa,quantity="Radial albedo"),native_fraction(particle_weight,quantity="Radial phase weight")
 
 
 def spherical_scene(snapshot, optics, index):
@@ -127,17 +126,35 @@ def spherical_scene(snapshot, optics, index):
     return native_polarized_scene(sensor=sensor,objects=objects,max_depth=-1)
 
 
-def render_snapshot(scene_path,optics_path,output,*,variant,seed,wheel=None,wheel_sha256=None):
+def render_budget(snapshot,wavelength_count,*,max_samples,max_stokes_bytes):
+    from math import prod
+    camera=snapshot["camera"]
+    dimensions=(camera["width"],camera["height"],camera["spp"],wavelength_count)
+    if any(type(v) is not int or v<1 for v in (*dimensions,max_samples,max_stokes_bytes)):
+        raise ValueError("Require positive integer render budgets and dimensions")
+    pixels=dimensions[0]*dimensions[1]
+    samples=prod(dimensions)
+    stokes_bytes=pixels*wavelength_count*4*8
+    if pixels>16_777_216 or samples>max_samples or stokes_bytes>max_stokes_bytes:
+        raise ValueError("Aggregate planetary rendering budget exceeded")
+    return {"primary_samples":samples,"raw_stokes_bytes":stokes_bytes,
+            "max_samples":max_samples,"max_stokes_bytes":max_stokes_bytes}
+
+
+def render_snapshot(scene_path,optics_path,output,*,variant,seed,wheel=None,wheel_sha256=None,
+                    max_samples=MAX_PLANET_SAMPLES,max_stokes_bytes=MAX_PLANET_STOKES_BYTES):
     """Render each physical wavelength into the existing disk-backed Stokes archive."""
     from importlib.metadata import version
     import numpy as np
     if type(seed) is not int or not 0<=seed<2**32:
         raise ValueError("Require explicit unsigned 32-bit seed")
-    from scripts.source_acquisition import read_bounded_file
     native_wheel=admit_polarized_renderer(variant,wheel=wheel,wheel_sha256=wheel_sha256)
-    snapshot = json.loads(read_bounded_file(scene_path,max_bytes=64*1024**2))
-    optics = json.loads(read_bounded_file(optics_path,max_bytes=16*1024**2))
-    if snapshot.get("optics_sha256") is not None and snapshot["optics_sha256"] != fingerprint(optics_path):
+    scene_raw=read_bounded_file(scene_path,max_bytes=64*1024**2)
+    optics_raw=read_bounded_file(optics_path,max_bytes=16*1024**2)
+    scene_digest,optics_digest=(sha256(raw).hexdigest() for raw in (scene_raw,optics_raw))
+    snapshot,optics=json.loads(scene_raw),json.loads(optics_raw)
+    del scene_raw,optics_raw
+    if snapshot.get("optics_sha256") is not None and snapshot["optics_sha256"] != optics_digest:
         raise ValueError("Particle optics differs from the scene fingerprint")
     waves = [r["wavelength_m"] for r in snapshot["spectral"]]
     if (len(waves)<2 or len(waves)>4096 or len(waves)!=len(optics["spectral"])
@@ -146,6 +163,7 @@ def render_snapshot(scene_path,optics_path,output,*,variant,seed,wheel=None,whee
         raise ValueError("Require matched increasing spectral grids")
     if len(optics["refractive_index_samples"]) != len(waves):
         raise ValueError("Particle material spectrum differs from the scene grid")
+    budget=render_budget(snapshot,len(waves),max_samples=max_samples,max_stokes_bytes=max_stokes_bytes)
     # Validate the entire spectral contract before any native rendering.
     for i in range(len(waves)):
         _spectral_row(snapshot,optics,i)
@@ -161,12 +179,12 @@ def render_snapshot(scene_path,optics_path,output,*,variant,seed,wheel=None,whee
         del image,scene
     archive.finish()
     report = {"schema":"dustphysics.spherical-render.v1","complete":True,
-              "scene_sha256":fingerprint(scene_path),"optics_sha256":fingerprint(optics_path),
+              "scene_sha256":scene_digest,"optics_sha256":optics_digest,
               "native_variant":variant,"kernel":version("eradiate-mitsuba"),
-              "native_wheel":native_wheel,
+              "native_wheel":native_wheel,"resource_budget":budget,
               "wavelengths_m":waves,"seed":seed,"spp":snapshot["camera"]["spp"],
               "radiance_units":"W m^-2 sr^-1 m^-1",
-              "stokes_sha256":fingerprint(output/"stokes.npz"),
+              "stokes_sha256":sha256_file(output/"stokes.npz"),
               "scope":"Radial independent scattering, explicit gas and stellar spectra, diffuse sphere; no thermal emission, terrain or clouds"}
     with (output/"report.json").open("x",encoding="utf-8") as stream:
         json.dump(report,stream,indent=2,allow_nan=False)
@@ -180,11 +198,14 @@ def main():
         p.add_argument("--"+k,type=Path,required=True)
     p.add_argument("--variant",choices=(CPU_VARIANT,CUDA_VARIANT),required=True)
     p.add_argument("--seed",type=int,required=True)
+    p.add_argument("--max-samples",type=int,default=MAX_PLANET_SAMPLES)
+    p.add_argument("--max-stokes-bytes",type=int,default=MAX_PLANET_STOKES_BYTES)
     p.add_argument("--imaging-wheel",type=Path)
     p.add_argument("--imaging-wheel-sha256")
     a=p.parse_args()
     render_snapshot(a.scene,a.optics,a.output,variant=a.variant,seed=a.seed,
-                    wheel=a.imaging_wheel,wheel_sha256=a.imaging_wheel_sha256)
+                    wheel=a.imaging_wheel,wheel_sha256=a.imaging_wheel_sha256,
+                    max_samples=a.max_samples,max_stokes_bytes=a.max_stokes_bytes)
 
 
 if __name__=="__main__":

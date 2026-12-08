@@ -6,7 +6,7 @@ aerosol type 6 format; the reference volume fraction is a normalization only.
 """
 from math import isfinite
 from pathlib import Path
-import hashlib
+from scripts.source_acquisition import sha256_file as fingerprint, read_bounded_file
 import json
 import re
 import shutil
@@ -21,13 +21,8 @@ AGNI_DUST_REFERENCE_DENSITY = 1000.0
 BAND_SCHEMA = "dustphysics.socrates-bands.v1"
 
 
-def fingerprint(path):
-    with Path(path).open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
-
-
 def spectral_bands(path):
-    text = Path(path).read_text(encoding="ascii")
+    text = read_bounded_file(path,max_bytes=64*1024**2).decode("ascii")
     match = re.search(r"(?m)^\*BLOCK:\s*TYPE\s*=\s*1\s*:.*?\n([\s\S]*?)^\*END", text)
     if not match:
         raise ValueError("Missing SOCRATES wavelength band block")
@@ -45,7 +40,7 @@ def spectral_bands(path):
 
 
 def read_optics(path):
-    report = json.loads(Path(path).read_text(encoding="utf-8"))
+    report = json.loads(read_bounded_file(path,max_bytes=16*1024**2).decode("utf-8"))
     if report["schema"] != SCHEMA or report["closure"] != "independent-homogeneous-spheres-unit-index-host":
         raise ValueError("Unsupported aerosol optics contract")
     rows = tuple(SpectralOptics(**row) for row in report["spectral"])
@@ -89,7 +84,7 @@ def write_mon(path, report, rows, *, reference_density=None):
 
 def read_averages(path, bands, mass_density):
     result = []
-    for line in Path(path).read_text(encoding="ascii").splitlines():
+    for line in read_bounded_file(path,max_bytes=64*1024**2).decode("ascii").splitlines():
         fields = line.split()
         if len(fields) != 4 or not fields[0].isdigit():
             continue

@@ -91,6 +91,17 @@ class CouplingTests(unittest.TestCase):
             self.assertEqual(read_foam_cloud_with_density(path,moving_only=True),
                              ((parcels[0],),(rhos[0],)))
 
+    def test_native_declarations_rejected_before_reader(self):
+        from dustphysics.coupling import preflight_foam_ascii
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/"cloud.vtk"
+            for text in (CLOUD.replace("POINTS 2","POINTS 1000000000"),
+                         CLOUD.replace("U 3 2 float","U 3 1000000000 float"),
+                         CLOUD.replace("VERTICES 2 4","VERTICES 2 1000000000")):
+                path.write_text(text)
+                with self.assertRaises(ValueError):
+                    preflight_foam_ascii(path)
+
     def test_invalid_volume(self):
         with self.assertRaises(ValueError):
             bulk_optics([],0,[MaterialSample(550e-9,1.5,0)])

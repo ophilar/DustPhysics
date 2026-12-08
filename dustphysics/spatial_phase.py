@@ -9,7 +9,7 @@ from math import fsum, isfinite, pi, prod
 from .coupling import cell_parcels, diameter_counts, BulkOptics, MAX_PHASE_PARCELS
 from .scattering import SphereCase, mie_cross_sections
 from .phase import phase_from_weights
-from .transport import make_volume, native_grid_volume, medium, MAX_OPTICAL_VOLUME_BYTES
+from .transport import make_volume, native_grid_volume, medium, native_fraction, MAX_OPTICAL_VOLUME_BYTES
 
 # Bounds on Python-side preparation, separate from native renderer allocations.
 MAX_PHASE_TABLE_VALUES = 4_000_000
@@ -103,7 +103,8 @@ def blend_phases(grid, leaves, *, max_components, max_weight_bytes):
         for cell,total in merged.items():
             if total>0:
                 local = tuple(i-a for i,a in zip(cell,lower))
-                field[tuple(reversed(local))+(0,)] = rw.get(cell,0.0)/total
+                field[tuple(reversed(local))+(0,)]=native_fraction(rw.get(cell,0.0)/total,
+                                                                  quantity="Phase mixture weight")
         return {"type":"blendphase","phase_0":left,"phase_1":right,
                 "weight":native_grid_volume(subgrid,field)},merged
 

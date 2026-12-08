@@ -14,17 +14,22 @@ def vehicle_matrix(replay, scene, kind):
         return [{"mode":mode,"wavelength_nm":wave,"profile":profile,
                  **({"source_run_id":source} if source is not None else {})}
                 for mode,wave in nodes.items() for profile in profiles]
+    responses=scene["imaging"]["cloud"]["spectral_responses"]
+    def spectral_rows(profiles,source=None):
+        return [{"mode":mode,"wavelength_nm":wave,"profile":profile,
+                 **({"source_run_id":source} if source is not None else {})}
+                for profile in profiles for mode,response in responses.items()
+                for wave in response["wavelengths_nm"]]
     if kind=="push":
         result=rows(plan["camera_profiles"]+plan["dense_profiles"],plan["refined_run_id"])
+        result.extend(spectral_rows(plan["spectral_regression_profiles"],replay["vehicle_baseline_run_id"]))
     elif kind=="parcel":
         result=[row for source in (replay["vehicle_baseline_run_id"],plan["refined_run_id"])
                 for row in rows(plan["physical_profiles"],source)]
     elif kind=="wake":
         result=rows(plan["physical_profiles"]+plan["dense_profiles"])
     elif kind=="manual":
-        responses=scene["imaging"]["cloud"]["spectral_responses"]
-        result=[{"mode":mode,"wavelength_nm":wave,"profile":plan["spectral_profile"]}
-                for mode,response in responses.items() for wave in response["wavelengths_nm"]]
+        result=spectral_rows([plan["spectral_profile"]])
         result.extend({**row,"snapshot_label_s":label}
                       for label in plan["time_labels_s"] for row in rows([plan["time_profile"]]))
     else:

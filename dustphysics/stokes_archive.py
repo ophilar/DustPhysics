@@ -7,6 +7,7 @@ spool and last report remain available as explicitly incomplete evidence.
 from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 import re
+from math import prod
 import numpy as np
 
 
@@ -38,3 +39,31 @@ class StokesArchive:
         for name in self.names:
             (self.spool/(name+".npy")).unlink()
         self.spool.rmdir()
+
+def load_stokes_frame(archive,key,*,max_frame_bytes,shape=None):
+    """Check NPY shape, dtype and payload size before NumPy allocates."""
+    if type(max_frame_bytes) is not int or max_frame_bytes<1:
+        raise ValueError("Require positive frame memory budget")
+    member=archive.getinfo(key+".npy")
+    if member.file_size>max_frame_bytes+65536:
+        raise ValueError("Stokes frame exceeds byte budget")
+    with archive.open(member) as stream:
+        version=np.lib.format.read_magic(stream)
+        if version==(1,0):
+            actual,_,dtype=np.lib.format.read_array_header_1_0(stream)
+        elif version==(2,0):
+            actual,_,dtype=np.lib.format.read_array_header_2_0(stream)
+        else:
+            raise ValueError("Unsupported native NPY header")
+        if (len(actual)!=3 or actual[-1]!=4 or any(type(n) is not int or n<1 for n in actual)
+                or dtype.kind!="f" or dtype.itemsize not in (4,8)
+                or (shape is not None and actual!=shape)):
+            raise ValueError("Unexpected Stokes frame shape or type")
+        payload=prod(actual)*dtype.itemsize
+        if payload>max_frame_bytes or stream.tell()+payload!=member.file_size:
+            raise ValueError("Stokes frame exceeds byte budget or has invalid payload size")
+        stream.seek(0)
+        frame=np.load(stream,allow_pickle=False)
+    if not np.isfinite(frame).all():
+        raise ValueError("Nonfinite Stokes frame")
+    return frame

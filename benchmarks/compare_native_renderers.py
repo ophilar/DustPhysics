@@ -9,7 +9,6 @@ import json
 import re
 from collections import defaultdict
 from hashlib import sha256
-from io import BytesIO
 from math import isfinite, sqrt
 from pathlib import Path
 
@@ -18,7 +17,7 @@ from scipy.stats import t
 
 from dustphysics.imaging import CPU_VARIANT, CUDA_VARIANT
 from benchmarks.vehicle_imaging import acquisition_conditions, acquisition_profile
-from scripts.source_acquisition import read_bounded_file, inspect_archive
+from scripts.source_acquisition import read_bounded_file, inspect_archive_file, sha256_file
 
 RAW = re.compile(r"(.+)_seed([0-9]+)_(raw|target|background|clean)$")
 MATCH_FIELDS = ("loading_model","loading_cases","scope","mode","profile",
@@ -112,10 +111,11 @@ def open_evidence(path,max_archive_bytes):
     report=json.loads(report_raw)
     if report.get("complete") is not True:
         raise ValueError("Require complete native acquisition evidence")
-    raw=read_bounded_file(path/"stokes.npz",max_bytes=max_archive_bytes)
-    inspect_archive(raw,max_uncompressed_bytes=max_archive_bytes)
-    return report,raw,{"report_sha256":sha256(report_raw).hexdigest(),
-                       "stokes_sha256":sha256(raw).hexdigest()}
+    source=path/"stokes.npz"
+    inspect_archive_file(source,max_archive_bytes=max_archive_bytes,
+                         max_uncompressed_bytes=max_archive_bytes)
+    return report,source,{"report_sha256":sha256(report_raw).hexdigest(),
+                          "stokes_sha256":sha256_file(source)}
 
 
 def compare(cpu_dir,gpu_dir,*,planned_config,mode,profile,wavelength_nm,
@@ -136,7 +136,7 @@ def compare(cpu_dir,gpu_dir,*,planned_config,mode,profile,wavelength_nm,
         raise ValueError("CPU and CUDA must use the same verified native wheel")
     if condition_identity(cpu)!=condition_identity(gpu):
         raise ValueError("Native acquisitions differ in physical or numerical configuration")
-    with np.load(BytesIO(raw_a),allow_pickle=False) as a, np.load(BytesIO(raw_b),allow_pickle=False) as b:
+    with np.load(raw_a,allow_pickle=False) as a, np.load(raw_b,allow_pickle=False) as b:
         groups_a,groups_b=raw_groups(a.files),raw_groups(b.files)
         check_groups(groups_a,cpu)
         check_groups(groups_b,gpu)

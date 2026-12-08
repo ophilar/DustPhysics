@@ -17,6 +17,31 @@ class OpticalVolume:
 
 MAX_OPTICAL_VOLUME_BYTES = 512 * 1024**2
 
+def native_float32(value, *, quantity):
+    """Reject loss of a nonzero optical component in native storage."""
+    import numpy as np
+    data=np.asarray(value,dtype=np.float64)
+    if not np.isfinite(data).all() or np.any(np.abs(data)>np.finfo(np.float32).max):
+        raise ValueError(f"{quantity} outside native float32 range")
+    with np.errstate(under="ignore"):
+        stored=data.astype(np.float32)
+    if np.any((data!=0)&(stored==0)):
+        raise ValueError(f"{quantity} underflows native float32 storage")
+    return stored
+
+
+def native_fraction(value, *, quantity):
+    """Keep a nonzero mixture weight and its complement representable."""
+    import numpy as np
+    data=np.asarray(value,dtype=np.float64)
+    if np.any((data<0)|(data>1)):
+        raise ValueError(f"{quantity} outside unit interval")
+    stored=native_float32(data,quantity=quantity)
+    if np.any((data<1)&(stored==1)):
+        raise ValueError(f"{quantity} loses its complement in native float32")
+    return stored
+
+
 def make_volume(grid, wavelength_m, cells, *, max_volume_bytes=MAX_OPTICAL_VOLUME_BYTES):
     import numpy as np
     if not isfinite(wavelength_m) or wavelength_m <= 0:
@@ -41,10 +66,8 @@ def make_volume(grid, wavelength_m, cells, *, max_volume_bytes=MAX_OPTICAL_VOLUM
         if not np.isclose(e,a+s,rtol=1e-12,atol=0):
             raise ValueError(f"Optical balance violated in cell {index}")
         zyx = tuple(reversed(index))+(0,)
-        if e > np.finfo(np.float32).max or (e and e < np.finfo(np.float32).smallest_subnormal):
-            raise ValueError(f"Extinction is outside Mitsuba float32 range in cell {index}")
-        extinction[zyx] = e
-        albedo[zyx] = s/e if e else 0
+        extinction[zyx]=native_float32(e,quantity="Extinction")
+        albedo[zyx]=native_fraction(s/e if e else 0,quantity="Single-scattering albedo")
     return OpticalVolume(grid,wavelength_m,extinction,albedo)
 
 def native_grid_volume(grid, array):

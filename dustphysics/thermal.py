@@ -68,20 +68,22 @@ def native_source_volume(grid, sources, wavelength_m):
     native transport emission support or polarized propagation is implied.
     """
     import numpy as np
-    from .transport import native_grid_volume
+    from .transport import native_grid_volume, native_float32, MAX_OPTICAL_VOLUME_BYTES
+    from math import prod
     if not isfinite(wavelength_m) or wavelength_m<=0:
         raise ValueError("Require positive finite wavelength")
+    if prod(grid.shape)*4>MAX_OPTICAL_VOLUME_BYTES:
+        raise ValueError("Thermal volume budget exceeded")
     array=np.zeros(tuple(reversed(grid.shape))+(1,),dtype=np.float32)
-    info=np.finfo(np.float32)
     for index, values in sources.items():
         if len(index)!=3 or not all(type(i) is int and 0<=i<n for i,n in zip(index,grid.shape)):
             raise ValueError("Invalid thermal cell index")
         if wavelength_m not in values:
             raise ValueError("Missing thermal wavelength")
         value=values[wavelength_m]
-        if not isfinite(value) or value<0 or value>info.max or (value and value<info.smallest_subnormal):
-            raise ValueError("Thermal source outside native float32 range")
-        array[tuple(reversed(index))+(0,)]=value
+        if not isfinite(value) or value<0:
+            raise ValueError("Invalid thermal source")
+        array[tuple(reversed(index))+(0,)]=native_float32(value,quantity="Thermal source")
     return native_grid_volume(grid,array)
 
 

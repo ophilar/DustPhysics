@@ -57,6 +57,10 @@
       1,
       3
     ],
-    "time_profile": "cloud_diffuse_grid"
+    "time_profile": "cloud_diffuse_grid",
+    "spectral_regression_profiles": [
+      "cloud_screen",
+      "cloud_dense"
+    ]
   }
 }

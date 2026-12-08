@@ -7,7 +7,7 @@ host, and independent scattering. Spatial averaging loses correlations.
 from dataclasses import dataclass
 from functools import cache
 from math import fsum, isfinite, pi
-from pathlib import Path
+from scripts.source_acquisition import checked_input_file
 from .scattering import SphereCase, mie_sphere
 
 MAX_PHASE_PARCELS = 1_000_000
@@ -28,14 +28,89 @@ class Parcel:
         if self.diameter_m <= 0 or self.multiplicity < 0:
             raise ValueError("Diameter must be positive and multiplicity nonnegative")
 
+def preflight_foam_ascii(path):
+    """Bound native legacy POLYDATA declarations before invoking VTK.
+
+    The OpenFOAM export contract uses ASCII point coordinates, optional
+    vertex connectivity and point FIELD arrays, not arbitrary VTK datasets.
+    """
+    path=checked_input_file(path,max_bytes=MAX_VTK_BYTES)
+    with path.open("rb") as stream:
+        def line():
+            value=stream.readline(1024**2+1)
+            if len(value)>1024**2:
+                raise ValueError("Native VTK line budget exceeded")
+            return value
+        if not line().startswith(b"# vtk DataFile Version"):
+            raise ValueError("Expected native legacy VTK header")
+        line()
+        if line().strip()!=b"ASCII" or line().split()!=[b"DATASET",b"POLYDATA"]:
+            raise ValueError("Require native ASCII VTK POLYDATA")
+        def tokens():
+            while value:=line():
+                yield from value.split()
+        values=iter(tokens())
+        def take():
+            try:
+                return next(values)
+            except StopIteration as exc:
+                raise ValueError("Truncated native VTK declaration") from exc
+        def expect(token):
+            if take()!=token:
+                raise ValueError("Unexpected native VTK declaration")
+        def integer():
+            token=take()
+            if not token.isdigit() or len(token)>12:
+                raise ValueError("Invalid native VTK count")
+            return int(token)
+        def numbers(count):
+            for _ in range(count):
+                try:
+                    float(take())
+                except ValueError as exc:
+                    raise ValueError("Invalid native VTK numeric payload") from exc
+        expect(b"POINTS")
+        points=integer()
+        if points>MAX_PHASE_PARCELS:
+            raise ValueError("Native VTK parcel budget exceeded")
+        if take() not in (b"float",b"double"):
+            raise ValueError("Invalid native VTK coordinate type")
+        numbers(3*points)
+        section=take()
+        if section==b"VERTICES":
+            vertices,entries=integer(),integer()
+            if vertices!=points or entries!=2*points:
+                raise ValueError("Invalid native VTK vertex budget")
+            for _ in range(vertices):
+                if integer()!=1 or integer()>=points:
+                    raise ValueError("Invalid native VTK vertex connectivity")
+            section=take()
+        if section!=b"POINT_DATA" or integer()!=points:
+            raise ValueError("Invalid native VTK point-data count")
+        expect(b"FIELD")
+        take()  # native field collection name
+        fields=integer()
+        if not 1<=fields<=16:
+            raise ValueError("Native VTK field budget exceeded")
+        names=set()
+        for _ in range(fields):
+            name=take()
+            components,count=integer(),integer()
+            dtype=take()
+            if (name in names or not 1<=components<=3 or count!=points
+                    or dtype not in (b"float",b"double",b"int",b"unsigned_int",b"long",b"long_long",b"char",b"unsigned_char",b"short",b"unsigned_short")):
+                raise ValueError("Invalid native VTK field declaration")
+            names.add(name)
+            numbers(components*count)
+        if next(values,None) is not None:
+            raise ValueError("Unexpected trailing native VTK section")
+    return path,points
+
+
 def _read_foam_fields(path, specs):
     """Read explicit point fields through the upstream VTK reader."""
     from vtkmodules.vtkIOLegacy import vtkPolyDataReader
-    path = Path(path)
-    if not path.is_file() or path.is_symlink():
-        raise ValueError("Expected ordinary native VTK input")
-    if path.stat().st_size>MAX_VTK_BYTES:
-        raise ValueError("Native VTK input exceeds byte budget")
+    path,expected_count=preflight_foam_ascii(path)
     reader = vtkPolyDataReader()
     reader.SetFileName(str(path))
     reader.ReadAllFieldsOn()
@@ -48,8 +123,8 @@ def _read_foam_fields(path, specs):
         raise ValueError(f"VTK reader error {reader.GetErrorCode()}")
     cloud = reader.GetOutput()
     count = cloud.GetNumberOfPoints()
-    if count>MAX_PHASE_PARCELS:
-        raise ValueError("Native VTK parcel budget exceeded")
+    if count!=expected_count:
+        raise ValueError("Native VTK point count differs from preflight")
     data = cloud.GetPointData()
     fields = {}
     for name, components in specs:

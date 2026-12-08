@@ -43,3 +43,20 @@ Run [47822145343](https://github.com/ophilar/DustPhysics/actions/runs/4782214534
 ## 2026-12-08 targeted audit remediation
 
 Centralize vehicle experiment selection in the existing replay configuration and executable plan; preserve the current four matrix variants. Spectral discovery distinguishes complete bands from declared monochromatic diagnostics, including time/run suffixes. Spectral integration checks shared renderer, units, radiation component, material/snapshot provenance, complete planned conditions and raw seed inventory. It bounds archive and frame reads and uses the existing disk spool for integrated images. Planetary experimental CUDA requires the same reviewed-wheel check as vehicle replay. Reuse one native VTK inventory read per audited snapshot and one cell assignment per distinct snapshot/grid; preserve the nearest-cell estimator and physical coefficients. Stream provenance hashes and apply existing-size input budgets (VTK 512 MiB and one million parcels, JSON 1/16/64 MiB according to input type, spectral archive 256 MiB). These are explicit engineering resource boundaries, not native-device memory guarantees. Regression coverage added; fresh automated and native evidence pending. The ongoing 32x wake is not restarted or cancelled by this correction.
+
+## Follow-up audit remediation
+
+The previous broadband regression was reproduced in all four integration
+jobs of run 47999876801: old spectral artifacts lacked wavelength_nm.
+Regenerate the four full bands on the reviewed native replay pipeline
+instead of weakening the metadata contract. Preserve the twelve convergence
+diagnostics on push; manual integration accepts an explicit completed run.
+Reuse a streaming ZIP inventory and a shared NPY header/payload validator
+before allocating Stokes frames. Apply the same file validation and SHA-256
+implementation to the relevant acquisition paths. Native VTK input is
+explicitly limited to bounded OpenFOAM ASCII parcel exports; preflight
+declarations before calling VTK, retaining native interpretation of the
+physical fields. Reject underflow and lost mixture complements in native
+float32 conversion. Planetary aggregate budgets are explicit operational
+limits (2 billion primary samples and 64 GiB raw Stokes by default).
+Fresh verification is required; no physical convergence claim.

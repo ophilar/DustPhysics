@@ -43,13 +43,24 @@ def fetch_source(url, *, allowed_hosts, max_download_bytes):
     return raw, resolved
 
 
+def checked_input_file(path, *, max_bytes=None):
+    """Validate an ordinary input before native or streaming consumption."""
+    path=Path(path)
+    if not path.is_file() or path.is_symlink():
+        raise ValueError("Expected ordinary input file")
+    if max_bytes is not None:
+        if type(max_bytes) is not int or max_bytes<=0:
+            raise ValueError("Require positive file budget")
+        if path.stat().st_size>max_bytes:
+            raise ValueError("Local file budget exceeded")
+    return path
+
+
 def read_bounded_file(path, *, max_bytes):
     """Read only ordinary local files and enforce the limit before parsing."""
     if type(max_bytes) is not int or max_bytes <= 0:
         raise ValueError("Require positive file budget")
-    path = Path(path)
-    if not path.is_file() or path.is_symlink():
-        raise ValueError("Expected ordinary input file")
+    path=checked_input_file(path,max_bytes=max_bytes)
     with path.open("rb") as stream:
         raw = stream.read(max_bytes + 1)
     if len(raw) > max_bytes:
@@ -58,9 +69,20 @@ def read_bounded_file(path, *, max_bytes):
 
 
 def inspect_archive(raw, *, max_uncompressed_bytes, max_members=10000):
+    """Inspect an in-memory publisher archive or a bounded local ZIP stream."""
+    return inspect_zip(io.BytesIO(raw),max_uncompressed_bytes=max_uncompressed_bytes,
+                       max_members=max_members)
+
+
+def inspect_archive_file(path, *, max_archive_bytes, max_uncompressed_bytes, max_members=10000):
+    return inspect_zip(checked_input_file(path,max_bytes=max_archive_bytes),
+                       max_uncompressed_bytes=max_uncompressed_bytes,max_members=max_members)
+
+
+def inspect_zip(source, *, max_uncompressed_bytes, max_members):
     if type(max_uncompressed_bytes) is not int or max_uncompressed_bytes <= 0:
         raise ValueError("Require positive archive budget")
-    with ZipFile(io.BytesIO(raw)) as archive:
+    with ZipFile(source) as archive:
         entries = archive.infolist()
         if type(max_members) is not int or not 0 < len(entries) <= max_members:
             raise ValueError("Archive member budget exceeded")
@@ -92,8 +114,5 @@ def inspect_archive(raw, *, max_uncompressed_bytes, max_members=10000):
 
 def sha256_file(path):
     """Hash a regular scientific input incrementally, without retaining it."""
-    path = Path(path)
-    if not path.is_file() or path.is_symlink():
-        raise ValueError("Expected ordinary input file")
-    with path.open("rb") as stream:
+    with checked_input_file(path).open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()

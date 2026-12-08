@@ -10,7 +10,8 @@ from pathlib import Path
 from zipfile import ZipFile
 import numpy as np
 
-from .socrates import fingerprint
+from scripts.source_acquisition import sha256_file, read_bounded_file
+from .stokes_archive import load_stokes_frame
 from .imaging import CPU_VARIANT, select_polarized_variant
 
 
@@ -53,13 +54,12 @@ def render_color(run,output,*,exposure, max_frame_bytes, max_gap_nm=5.):
     if not isfinite(exposure) or exposure<=0 or type(max_frame_bytes) is not int or max_frame_bytes<1:
         raise ValueError("Require positive explicit exposure and frame memory budget")
     run,output=Path(run),Path(output)
-    from scripts.source_acquisition import read_bounded_file
     report=json.loads(read_bounded_file(run/"report.json",max_bytes=16*1024**2))
     if (report.get("schema")!="dustphysics.spherical-render.v1" or report.get("complete") is not True
             or report.get("radiance_units")!="W m^-2 sr^-1 m^-1"):
         raise ValueError("Require complete native spectral radiance")
     source=run/"stokes.npz"
-    if report["stokes_sha256"]!=fingerprint(source):
+    if report["stokes_sha256"]!=sha256_file(source):
         raise ValueError("Raw Stokes fingerprint mismatch")
     if report["kernel"]!=version("eradiate-mitsuba"):
         raise ValueError("Color conversion must use the recorded native kernel release")
@@ -69,16 +69,15 @@ def render_color(run,output,*,exposure, max_frame_bytes, max_gap_nm=5.):
     with ZipFile(source) as z:
         members=z.infolist()
         if (len(members)!=len(keys) or {x.filename for x in members}!={k+".npy" for k in keys}
-                or any(x.file_size>max_frame_bytes for x in members)):
+                or any(x.file_size>max_frame_bytes+65536 for x in members)):
             raise ValueError("Unexpected or oversized native spectral archive")
     xyz=None
-    with np.load(source,allow_pickle=False) as ds:
+    with ZipFile(source) as ds:
         for key,w in zip(keys,weights,strict=True):
-            image=ds[key]
-            if (image.ndim!=3 or image.shape[-1]!=4 or not image.size
-                    or image.nbytes>max_frame_bytes or not np.isfinite(image).all()
-                    or np.any(image[...,0]<0)):
-                raise ValueError("Invalid native Stokes frame")
+            image=load_stokes_frame(ds,key,max_frame_bytes=max_frame_bytes,
+                                    shape=None if xyz is None else (*xyz.shape[:2],4))
+            if np.any(image[...,0]<0):
+                raise ValueError("Invalid native Stokes intensity")
             if xyz is None:
                 xyz=np.zeros((*image.shape[:2],3),dtype=np.float64)
             if image.shape[:2]!=xyz.shape[:2]:
@@ -107,9 +106,9 @@ def render_color(run,output,*,exposure, max_frame_bytes, max_gap_nm=5.):
             "integration":"piecewise-linear radiance and CMF, exact two-point Gauss-Legendre",
             "xyz_y_units":"cd/m2","hdr_rgb":"linear Rec.709/sRGB primaries, signed and unexposed",
             "exposure":exposure,"max_gap_nm":max_gap_nm,
-            "source_report_sha256":fingerprint(run/"report.json"),"display":"sRGB transfer, explicit exposure, hard gamut clipping",
+            "source_report_sha256":sha256_file(run/"report.json"),"display":"sRGB transfer, explicit exposure, hard gamut clipping",
             "clipped_pixel_fraction":float(np.mean(np.any((exposed<0)|(exposed>1),axis=-1))),
-            "outputs":{name:fingerprint(output/name) for name in
+            "outputs":{name:sha256_file(output/name) for name in
                        ("xyz.npy","linear_rgb.npy","linear_rgb.exr","preview.png")}}
     (output/"report.json").write_text(json.dumps(result,indent=2,allow_nan=False),encoding="utf-8")
     return result
