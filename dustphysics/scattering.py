@@ -101,6 +101,15 @@ class MiePreparation:
         self.phase_misses=0
         self.phase_tables=OrderedDict()
 
+    @classmethod
+    def for_spectrum(cls, diameter_count, sample_count, *, max_entries=4096):
+        """Exact cache capacity for a finite population, with explicit upper bound."""
+        if any(type(v) is not int or v<0 for v in (diameter_count,sample_count)) or not sample_count:
+            raise ValueError("Require nonnegative diameter count and positive sample count")
+        if type(max_entries) is not int or max_entries<1:
+            raise ValueError("Require positive cache bound")
+        return cls(max_entries=max(1,min(max_entries,diameter_count*sample_count)))
+
     def sphere(self,case):
         return self.properties(case)[0]
 

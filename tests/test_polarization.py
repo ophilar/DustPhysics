@@ -134,3 +134,17 @@ class MuellerTests(unittest.TestCase):
         m[0,1]=.1
         with self.assertRaises(ValueError):
             linear_depolarization(m)
+
+
+    def test_spectral_cache_capacity_and_exact_reuse(self):
+        from dustphysics.scattering import MiePreparation, SphereCase
+        prep=MiePreparation.for_spectrum(24,35)
+        self.assertEqual(prep.properties.cache_info().maxsize,840)
+        cases=[SphereCase(d*1e-8, (400+10*w)*1e-9,1.5,.01)
+               for d in range(1,25) for w in range(35)]
+        expected=[prep.sphere(case) for case in cases]
+        self.assertEqual([prep.sphere(case) for case in cases],expected)
+        self.assertEqual(prep.properties.cache_info().misses,840)
+        self.assertEqual(prep.properties.cache_info().hits,840)
+        self.assertEqual(MiePreparation.for_spectrum(1000,100).properties.cache_info().maxsize,4096)
+        self.assertEqual(MiePreparation.for_spectrum(0,35).properties.cache_info().maxsize,1)

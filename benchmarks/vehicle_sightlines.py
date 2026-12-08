@@ -147,7 +147,11 @@ def run(args):
             "ground_albedo":albedo,"solar_zenith_deg":solar["solar_zenith_deg"],
             "nodes":ground_spectral_illumination(solar,config["imaging"]["visible"]["wavelengths_nm"],ground_albedo=albedo)}
     from dustphysics.scattering import MiePreparation
-    preparation=MiePreparation()
+    # Bound the exact cache by distinct admitted diameters and spectral samples.
+    # A 256-entry cache thrashes across cells for the broad visible population.
+    diameters={parcel.diameter_m for parcel in reference_moving}
+    diameters.update(parcel.diameter_m for parcel in moving)
+    preparation=MiePreparation.for_spectrum(len(diameters),len(samples))
     def sightlines(parcels, grid, views):
         cells=spatial_optics(parcels,grid,samples,solve=preparation.sphere)
         rays=[]

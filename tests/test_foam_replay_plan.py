@@ -12,7 +12,7 @@ SCENE=json.loads((ROOT/"benchmarks/vehicle-sightlines.json").read_text())
 class ReplayPlanTests(unittest.TestCase):
     def test_experiment_sizes(self):
         self.assertEqual([len(vehicle_matrix(REPLAY,SCENE,k)["include"])
-                          for k in ("push","full","parcel","wake","manual")],[2,16,12,12,6])
+                          for k in ("push","full","parcel","wake","manual")],[3,16,12,12,6])
 
     def test_full_regenerates_all_broadband_reference_bands(self):
         rows=vehicle_matrix(REPLAY,SCENE,"full")["include"]
@@ -25,7 +25,7 @@ class ReplayPlanTests(unittest.TestCase):
 
     def test_push_smoke_preserves_both_bands(self):
         historical=deepcopy(REPLAY)
-        historical["vehicle_replay"].pop("broad_visible_admission_run_id",None)
+        historical["vehicle_replay"].pop("broad_spectral_run_id",None)
         rows=vehicle_matrix(historical,SCENE,"push")["include"]
         names=[f"vehicle-optical-replay-evidence-{r['mode']}-{r['wavelength_nm']}-{r['profile']}-run{r['source_run_id']}" for r in rows]
         matrix,diagnostics=spectral_matrix(names,SCENE,REPLAY)
@@ -78,15 +78,15 @@ class ReplayPlanTests(unittest.TestCase):
         self.assertEqual(len(matrix["include"]),1)
         self.assertFalse(diagnostics)
 
-    def test_push_retries_only_current_broad_visible_admission(self):
+    def test_push_launches_current_broad_spectral_admission(self):
         rows=vehicle_matrix(REPLAY,SCENE,"push")["include"]
-        self.assertEqual(len(rows),2)
+        self.assertEqual(len(rows),3)
         self.assertEqual({r["profile"] for r in rows},
                          {"cloud_broad_dense","cloud_broad_ground_solar"})
-        self.assertTrue(all(r["mode"]=="visible" and r["wavelength_nm"]==520
-                            and r["source_run_id"]==REPLAY["vehicle_replay"]["broad_visible_admission_run_id"]
+        self.assertTrue(all(r["wavelength_nm"]=="all"
+                            and r["source_run_id"]==REPLAY["vehicle_replay"]["broad_spectral_run_id"]
                             for r in rows))
         invalid=deepcopy(REPLAY)
-        invalid["vehicle_replay"]["broad_visible_admission_run_id"]=0
+        invalid["vehicle_replay"]["broad_spectral_run_id"]=0
         with self.assertRaises(ValueError):
             vehicle_matrix(invalid,SCENE,"push")
