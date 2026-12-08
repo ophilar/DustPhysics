@@ -24,10 +24,19 @@ class PhaseTable:
 
 def scattering_components(parcels, sample):
     """Exact-size mixture components weighted by total scattering cross section."""
-    weighted = []
-    for diameter, count in diameter_counts(parcels).items():
+    return scattering_components_from_counts(diameter_counts(parcels),sample)
+
+
+def scattering_components_from_counts(counts,sample,*,solve=mie_cross_sections):
+    """Same phase weights for spatial parcels and explicit size populations."""
+    weighted=[]
+    for diameter,count in counts.items():
+        if not isfinite(count) or count<0:
+            raise ValueError("Invalid scattering population")
+        if not count:
+            continue
         case = SphereCase(diameter/2,sample.wavelength_m,sample.n,sample.k)
-        cross,g = mie_cross_sections(case)
+        cross,g=solve(case)
         weight = count*cross[2]
         if not isfinite(weight) or weight < 0:
             raise ValueError("Invalid scattering weight")

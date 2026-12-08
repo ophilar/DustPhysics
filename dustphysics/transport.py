@@ -42,6 +42,21 @@ def native_fraction(value, *, quantity):
     return stored
 
 
+def optical_coefficients(rows,wavelength_m):
+    """Resolve exactly one wavelength and enforce the passive optical contract."""
+    from math import isclose
+    matches=[row for row in rows if row.wavelength_m==wavelength_m]
+    if len(matches)!=1:
+        raise ValueError("Missing or duplicate optical wavelength")
+    row=matches[0]
+    e,a,s=row.extinction_m_inv,row.absorption_m_inv,row.scattering_m_inv
+    if not all(isfinite(v) and v>=0 for v in (e,a,s)):
+        raise ValueError("Nonphysical optical coefficients")
+    if not isclose(e,a+s,rel_tol=1e-12,abs_tol=0.):
+        raise ValueError("Optical balance violated")
+    return e,a,s
+
+
 def make_volume(grid, wavelength_m, cells, *, max_volume_bytes=MAX_OPTICAL_VOLUME_BYTES):
     import numpy as np
     if not isfinite(wavelength_m) or wavelength_m <= 0:
@@ -56,15 +71,7 @@ def make_volume(grid, wavelength_m, cells, *, max_volume_bytes=MAX_OPTICAL_VOLUM
     for index, rows in cells.items():
         if len(index) != 3 or not all(type(i) is int and 0 <= i < n for i,n in zip(index,grid.shape)):
             raise ValueError(f"Invalid optical cell: {index}")
-        matches = [row for row in rows if row.wavelength_m == wavelength_m]
-        if len(matches) != 1:
-            raise ValueError(f"Missing or duplicate wavelength in cell {index}")
-        row = matches[0]
-        e,a,s = row.extinction_m_inv,row.absorption_m_inv,row.scattering_m_inv
-        if not all(isfinite(v) and v >= 0 for v in (e,a,s)):
-            raise ValueError(f"Nonphysical coefficients in cell {index}")
-        if not np.isclose(e,a+s,rtol=1e-12,atol=0):
-            raise ValueError(f"Optical balance violated in cell {index}")
+        e,a,s=optical_coefficients(rows,wavelength_m)
         zyx = tuple(reversed(index))+(0,)
         extinction[zyx]=native_float32(e,quantity="Extinction")
         albedo[zyx]=native_fraction(s/e if e else 0,quantity="Single-scattering albedo")
@@ -157,7 +164,7 @@ def sightline_segments(grid, occupied_indices, start_m, end_m):
 
 def direct_spectral_sightline(grid, cells, wavelengths_m, start_m, end_m):
     """Uncollided scene throughput; no scattered or thermal path radiance."""
-    from math import exp, fsum, dist, isclose
+    from math import exp, fsum, dist
     wavelengths=tuple(wavelengths_m)
     if not wavelengths or len(set(wavelengths))!=len(wavelengths) or any(not isfinite(w) or w<=0 for w in wavelengths):
         raise ValueError("Require distinct positive spectral nodes")
@@ -166,13 +173,7 @@ def direct_spectral_sightline(grid, cells, wavelengths_m, start_m, end_m):
     for w in wavelengths:
         tau_terms=[]
         for _,_,index,length in segments:
-            matches=[r for r in cells[index] if r.wavelength_m==w]
-            if len(matches)!=1:
-                raise ValueError("Require unique optical coefficient at each crossed cell")
-            r=matches[0]
-            e,a,s=r.extinction_m_inv,r.absorption_m_inv,r.scattering_m_inv
-            if not all(isfinite(v) and v>=0 for v in (e,a,s)) or not isclose(e,a+s,rel_tol=1e-12,abs_tol=0):
-                raise ValueError("Nonphysical optical coefficient")
+            e,_,_=optical_coefficients(cells[index],w)
             tau_terms.append(e*length)
         tau=fsum(tau_terms)
         if not isfinite(tau):

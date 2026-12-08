@@ -10,9 +10,9 @@ from pathlib import Path
 import json
 
 from .aerosol import SCHEMA, MAX_POPULATION_BINS, MAX_SPECTRAL_NODES, MAX_OPTICS_INPUT_BYTES, mass_optics, SpectralOptics
-from .coupling import MaterialSample, Parcel
+from .coupling import MaterialSample
 from .imaging import native_polarized_scene, render_stokes, admit_polarized_renderer, CPU_VARIANT, CUDA_VARIANT
-from .phase import scattering_components
+from .phase import scattering_components_from_counts
 from .polarization import adaptive_mueller_config
 from scripts.source_acquisition import sha256_file, read_bounded_file
 from hashlib import sha256
@@ -95,11 +95,11 @@ def spherical_scene(snapshot, optics, index):
         population = optics["population"]
         if not population or len(population)>MAX_POPULATION_BINS:
             raise ValueError("Require bounded explicit particle population")
-        parcels = [Parcel((0.,0.,0.),(0.,0.,0.),b["diameter_m"],b["number_weight"]) for b in population]
-        settings = snapshot["angular"]
-        if settings["max_intervals"]>65536 or len(parcels)*(settings["max_intervals"]+1)*16>4_000_000:
+        counts={b["diameter_m"]:b["number_weight"] for b in population}
+        settings=snapshot["angular"]
+        if settings["max_intervals"]>65536 or len(counts)*(settings["max_intervals"]+1)*16>4_000_000:
             raise ValueError("Particle phase table budget exceeded")
-        mie = adaptive_mueller_config(sample.wavelength_m,scattering_components(parcels,sample),
+        mie = adaptive_mueller_config(sample.wavelength_m,scattering_components_from_counts(counts,sample),
                     settings["initial_intervals"],settings["max_intervals"],settings["tolerance"],
                     time_convention="+")
         phase = {"type":"blendphase","phase_0":phase,"phase_1":mie,

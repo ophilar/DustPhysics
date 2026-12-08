@@ -112,3 +112,10 @@ or particle mass is applied by the caller. Retain phase weighting and
 native solver policies at their respective physical layers. This changes
 binary64 rounding order, not the physical closure. Tests compare the
 same particle population across the bulk, spatial and phase paths.
+
+
+The native-volume and direct-sightline paths now share the same passive
+coefficient validation. Explicit atmospheric size populations and parcel
+mixtures use the same phase-weight calculation without manufacturing
+dummy particle positions. Native algorithms, error budgets and public
+optics data contracts remain unchanged.

@@ -20,3 +20,14 @@ class PhaseTests(unittest.TestCase):
         p = [Parcel((0,0,0),(0,0,0),3e-7,5)]
         with self.assertRaisesRegex(ValueError,"refinement exhausted"):
             mixture_phase(p,MaterialSample(550e-9,1.5,0),2,4,1e-12)
+
+
+class PhasePopulationParityTests(unittest.TestCase):
+    def test_explicit_population_and_parcels_have_identical_phase_weights(self):
+        from dustphysics.phase import scattering_components,scattering_components_from_counts
+        from dustphysics.coupling import MaterialSample,Parcel
+        sample=MaterialSample(550e-9,1.5,.01)
+        counts={1e-6:3,2e-6:5}
+        parcels=[Parcel((0.,0.,0.),(0.,0.,0.),d,n) for d,n in counts.items()]
+        self.assertEqual(scattering_components(parcels,sample),
+                         scattering_components_from_counts(counts,sample))

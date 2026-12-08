@@ -53,3 +53,13 @@ class SightlineTests(unittest.TestCase):
         self.assertEqual(len(segments),1)
         self.assertEqual(segments[0][2],cell)
         self.assertAlmostEqual(segments[0][3],1.)
+
+
+    def test_shared_optical_validation(self):
+        from dustphysics.transport import make_volume
+        for row in (BulkOptics(self.w[0],1.,.25,.25),BulkOptics(self.w[0],1.,-1.,2.)):
+            cells={(0,0,0):[row]}
+            with self.assertRaises(ValueError):
+                make_volume(self.grid,self.w[0],cells)
+            with self.assertRaises(ValueError):
+                direct_spectral_sightline(self.grid,cells,[self.w[0]],(0.,.5,.5),(1.,.5,.5))
