@@ -129,15 +129,16 @@ def sightline_segments(grid, occupied_indices, start_m, end_m):
     for point in (p,q):
         if not all(a<=x<=a+n*h for x,a,h,n in zip(point,grid.origin_m,grid.spacing_m,grid.shape)):
             raise ValueError("Sightline leaves modeled domain")
-    if any(x==y==a+n*h for x,y,a,h,n in zip(p,q,grid.origin_m,grid.spacing_m,grid.shape)):
-        raise ValueError("Sightline lies on excluded upper domain boundary")
+    # Share the exact half-open classification with parcel deposition on
+    # stationary axes. VTK remains authoritative for native intersections.
+    stationary={axis:grid.axis_index(axis,x) for axis,(x,y) in enumerate(zip(p,q)) if x==y}
     segments=[]
     for index in occupied_indices:
         if len(index)!=3 or not all(type(i) is int and 0<=i<n for i,n in zip(index,grid.shape)):
             raise ValueError("Invalid occupied cell")
         bounds=tuple(v for a,h,i in zip(grid.origin_m,grid.spacing_m,index)
                      for v in (a+i*h,a+(i+1)*h))
-        if any(x==y and not bounds[2*j]<=x<bounds[2*j+1] for j,(x,y) in enumerate(zip(p,q))):
+        if any(index[axis]!=cell for axis,cell in stationary.items()):
             continue
         t0,t1=reference(0.),reference(0.)
         plane0,plane1=reference(0),reference(0)

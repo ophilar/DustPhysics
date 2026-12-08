@@ -266,26 +266,30 @@ class UniformGrid:
         from math import prod
         return prod(self.spacing_m)
 
-    def cell(self, position):
+    def axis_index(self,axis,x):
+        """Shared half-open cell predicate for finite represented coordinates."""
         from math import floor, inf, nextafter
         from fractions import Fraction
-        if len(position)!=3 or not all(isfinite(x) for x in position):
-            raise ValueError("Require finite three-dimensional parcel position")
-        indexes=[]
-        for x,a,h,n in zip(position,self.origin_m,self.spacing_m,self.shape):
-            # Outward-rounded enclosure of the normalized coordinate. Only
-            # ambiguous floor decisions pay for the exact dyadic predicate.
-            d=x-a
-            lo=nextafter(nextafter(d,-inf)/h,-inf)
-            hi=nextafter(nextafter(d,inf)/h,inf)
-            if isfinite(lo) and isfinite(hi) and floor(lo)==floor(hi):
-                i=floor(lo)
-            else:
-                i=(Fraction(x)-Fraction(a))//Fraction(h)
-            if not 0<=i<n:
-                raise ValueError(f"Parcel outside grid: {position}")
-            indexes.append(i)
-        return tuple(indexes)
+        a,h,n=self.origin_m[axis],self.spacing_m[axis],self.shape[axis]
+        if not isfinite(x):
+            raise ValueError("Require finite grid coordinate")
+        # Outward-rounded enclosure of the normalized coordinate. Only
+        # ambiguous floor decisions pay for the exact dyadic predicate.
+        d=x-a
+        lo=nextafter(nextafter(d,-inf)/h,-inf)
+        hi=nextafter(nextafter(d,inf)/h,inf)
+        if isfinite(lo) and isfinite(hi) and floor(lo)==floor(hi):
+            i=floor(lo)
+        else:
+            i=(Fraction(x)-Fraction(a))//Fraction(h)
+        if not 0<=i<n:
+            raise ValueError(f"Coordinate outside grid: axis {axis}, {x}")
+        return i
+
+    def cell(self, position):
+        if len(position)!=3:
+            raise ValueError("Require three-dimensional parcel position")
+        return tuple(self.axis_index(axis,x) for axis,x in enumerate(position))
 
 class ParcelBins:
     """One validated cell assignment for a specific snapshot and grid."""

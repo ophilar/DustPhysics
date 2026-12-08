@@ -42,3 +42,14 @@ class SightlineTests(unittest.TestCase):
         self.assertEqual([s["direct_transmittance"] for s in r["spectrum"]],[1.,1.])
         with self.assertRaises(ValueError):
             direct_spectral_sightline(self.grid,self.cells,self.w,(0.,.5,.5),(70.,.5,.5))
+
+
+    def test_nonbinary_boundary_agrees_with_parcel_assignment(self):
+        grid=UniformGrid((0.,.1,0.),(1.,.1,1.),(1,8,1))
+        # Rounded 0.1+5*0.1 is below the exact represented-input boundary.
+        y=.1+5*.1
+        cell=grid.cell((.5,y,.5))
+        segments=sightline_segments(grid,[(0,j,0) for j in range(8)],(0.,y,.5),(1.,y,.5))
+        self.assertEqual(len(segments),1)
+        self.assertEqual(segments[0][2],cell)
+        self.assertAlmostEqual(segments[0][3],1.)

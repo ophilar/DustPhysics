@@ -86,3 +86,18 @@ solver or dependency. Regression tests target neighboring floats, adjacent
 density values and a counter difference that binary64 rounds away.
 Benchmark the adaptive predicate on real parcel inventories before claiming
 a performance improvement. Native rendering and transport are unchanged.
+
+
+## Reuse and numerical ownership
+
+The existing independent `reference/rational_collision_enclosure.py`
+already encloses the nominal collision example using exact fractions,
+series remainder bounds and Machin's identity. Retain it as an independent
+oracle; do not add another custom interval library or duplicate production
+particle solver. Evaluate FLINT/Arb against that witness before considering
+a new locked dependency. Particle binning and stationary-axis optical
+sightline classification now share UniformGrid.axis_index; native VTK
+continues to compute segment lengths using represented voxel bounds.
+The exact predicate is not a certificate of the full VTK intersection.
+IrrimPhysics consumes DustPhysics optics through its existing vendor
+submodule/artifact contract; no duplicate numerical package or SOCRATES build.
