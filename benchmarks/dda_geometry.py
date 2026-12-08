@@ -10,6 +10,10 @@ import miepython
 from dustphysics.scattering import SphereCase, mie_sphere, discrepancy
 from dustphysics.pair_reference import pair_reference
 from dustphysics.dda_geometry import AxisymmetricGeometry,native_geometry,normalized_intensity
+from benchmarks.foam_pulse_optics import shortwave_samples
+from dustphysics.polarization import mueller_from_weights
+from dustphysics.scattering import mie_cross_sections
+from scripts.source_acquisition import read_bounded_file,sha256_file
 
 def benchmark(executable, output):
     output = Path(output).resolve()
@@ -70,9 +74,61 @@ def benchmark(executable, output):
     print(json.dumps({"accepted":report["accepted"],"final":final},indent=2))
     return report
 
+def mineral_morphology(executable, output, material, measured):
+    """Matched-volume fixed-axis ADDA spheroid screen, not random orientations."""
+    output=Path(output).resolve()
+    output.mkdir(parents=True,exist_ok=False)
+    material,measured=Path(material),Path(measured)
+    observation=json.loads(read_bounded_file(measured,max_bytes=1024**2))
+    sample,=shortwave_samples(json.loads(read_bounded_file(material,max_bytes=1024**2)),
+                              [observation["wavelength_nm"]])
+    report={"scope":"Fixed incidence along the symmetry axis; synthetic spheroid ratios, not orientation-averaged natural dust. Laboratory comparison is unmatched in size and composition.",
+            "source_sha256":{str(p):sha256_file(p) for p in (material,measured)},
+            "measurement":observation,"attempts":[]}
+    for diameter in (0.5e-6,1e-6):
+        case=SphereCase(diameter/2,sample.wavelength_m,sample.n,sample.k)
+        _,g=mie_cross_sections(case)
+        reference=mueller_from_weights(case.wavelength_m,[(case,1.,g)],[0.],time_convention="+")
+        phase=reference.phase_matrix_sr_inv[:,:,0]
+        mie_pol=-float(phase[0,1]/phase[0,0])
+        for name,geometry in (("sphere",None),("oblate",AxisymmetricGeometry("ellipsoid",2/3)),
+                              ("prolate",AxisymmetricGeometry("ellipsoid",1.5))):
+            previous=None
+            for grid in (32,48):
+                eff,theta,matrix=native_geometry(case,geometry,grid,executable,
+                    output/f"{diameter*1e6:g}um-{name}-{grid}",intervals=180,
+                    residual_exponent=8,timeout_seconds=300)
+                side,=np.flatnonzero(theta==90.)
+                m=matrix[side]
+                if m[0,0]<=0:
+                    raise ValueError("Undefined native 90-degree polarization")
+                pol=-float(m[0,1]/m[0,0])
+                row={"diameter_m":diameter,"geometry":name,"grid":grid,
+                     "native_efficiencies":asdict(eff),"native_minus_s12_over_s11":pol,
+                     "native_minus_s21_over_s11":-float(m[1,0]/m[0,0]),
+                     "native_s22_over_s11":float(m[1,1]/m[0,0]),
+                     "native_side_mueller_relative_to_s11":(m/m[0,0]).tolist(),
+                     "mie_minus_f12_over_f11":mie_pol,
+                     "native_ideal_side_rejection_percent":50*(1+float(np.hypot(m[1,0],m[2,0])/m[0,0])),
+                     "sphere_signed_comparison_difference":pol-mie_pol if geometry is None else None,
+                     "successive_polarization_difference":pol-previous if previous is not None else None}
+                previous=pol
+                report["attempts"].append(row)
+                (output/"comparison.json").write_text(json.dumps(report,indent=2,allow_nan=False))
+                print(json.dumps(row,allow_nan=False),flush=True)
+    return report
+
+
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--adda",required=True)
     p.add_argument("--output",required=True)
+    p.add_argument("--mineral-material",type=Path)
+    p.add_argument("--measured-dust",type=Path)
     args=p.parse_args()
-    raise SystemExit(0 if benchmark(args.adda,args.output)["accepted"] else 1)
+    if (args.mineral_material is None)!=(args.measured_dust is None):
+        p.error("Supply both mineral material and measured dust reference")
+    if args.mineral_material is not None:
+        mineral_morphology(args.adda,args.output,args.mineral_material,args.measured_dust)
+    else:
+        raise SystemExit(0 if benchmark(args.adda,args.output)["accepted"] else 1)
