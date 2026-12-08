@@ -5,7 +5,7 @@ The closure assumes homogeneous spheres of one supplied material, a lossless
 host, and independent scattering. Spatial averaging loses correlations.
 """
 from dataclasses import dataclass
-from functools import cache
+from functools import cache, cached_property
 from math import fsum, isfinite, pi
 from scripts.source_acquisition import checked_input_file
 from .scattering import SphereCase, mie_sphere
@@ -295,6 +295,11 @@ class ParcelBins:
                 cells.setdefault(cell,[]).append(parcel)
         self.cells=dict(sorted(cells.items()))
 
+    @cached_property
+    def diameter_counts(self):
+        """One exact, wavelength-independent aggregation per occupied grid."""
+        return {cell:diameter_counts(items) for cell,items in self.cells.items()}
+
 
 def cell_parcels(parcels, grid, *, max_parcels=MAX_PHASE_PARCELS):
     """Reuse a validated assignment, or group a raw parcel iterable once."""
@@ -305,6 +310,13 @@ def cell_parcels(parcels, grid, *, max_parcels=MAX_PHASE_PARCELS):
             raise ValueError("Phase parcel budget exceeded")
         return parcels.cells
     return ParcelBins(parcels,grid,max_parcels=max_parcels).cells
+
+
+def cell_diameter_counts(parcels,grid,*,max_parcels=MAX_PHASE_PARCELS):
+    if isinstance(parcels,ParcelBins):
+        cell_parcels(parcels,grid,max_parcels=max_parcels)
+        return parcels.diameter_counts
+    return ParcelBins(parcels,grid,max_parcels=max_parcels).diameter_counts
 
 
 def parcel_sampling_summary(bins, grid):
@@ -329,7 +341,7 @@ def parcel_sampling_summary(bins, grid):
                 fsum(v for n,v in zip(counts,volumes) if n==1)/total if total>0 else None}
 
 
-def spatial_optics(parcels, grid, spectrum):
+def spatial_optics(parcels, grid, spectrum, *, solve=None):
     """Sparse map of occupied cell -> optical coefficients using existing closure.
 
     Absent cells represent exactly zero particles within the supplied snapshot,
@@ -340,8 +352,9 @@ def spatial_optics(parcels, grid, spectrum):
     spectrum = tuple(spectrum)
     # Validate even for an empty cloud using the same authoritative closure.
     bulk_optics((), grid.cell_volume_m3, spectrum)
-    bins = cell_parcels(parcels, grid)
+    counts = cell_diameter_counts(parcels,grid)
     # Exact parameter keys only; one run owns the cache, without quantization.
-    solve = cache(mie_sphere)
-    return {cell: _bulk_optics(items, grid.cell_volume_m3, spectrum, solve)
-            for cell,items in sorted(bins.items())}
+    if solve is None:
+        solve = cache(mie_sphere)
+    return {cell:_bulk_from_counts(row,grid.cell_volume_m3,spectrum,solve)
+            for cell,row in counts.items()}

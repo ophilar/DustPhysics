@@ -25,6 +25,14 @@ class StokesArchive:
             np.save(stream,np.asarray(array),allow_pickle=False)
         self.names.add(name)
 
+    def read(self,name):
+        """Read one frame from the private spool; retain no file mapping."""
+        if name not in self.names:
+            raise KeyError(name)
+        frame=np.load(self.spool/(name+".npy"),allow_pickle=False)
+        frame.setflags(write=False)
+        return frame
+
     def update(self,arrays):
         for name,array in arrays.items():
             self[name]=array

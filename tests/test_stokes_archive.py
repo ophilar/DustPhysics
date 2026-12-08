@@ -14,6 +14,10 @@ class StokesArchiveTests(unittest.TestCase):
             archive["first"]=a
             a[:]=0
             self.assertTrue((p/"stokes-arrays/first.npy").exists())
+            mapped=archive.read("first")
+            np.testing.assert_array_equal(mapped,np.arange(8).reshape(1,2,4))
+            self.assertFalse(mapped.flags.writeable)
+            del mapped
             with self.assertRaises(ValueError):
                 archive["first"]=a
             archive.update({"second":a})

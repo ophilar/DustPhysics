@@ -105,8 +105,10 @@ def run(args):
     # The final reference was already read and audited in the same pass.
     config=json.loads(read_bounded_file(args.config,max_bytes=16*1024**2))
     samples,provenance=spectrum(args.shortwave,args.longwave)
+    from dustphysics.scattering import MiePreparation
+    preparation=MiePreparation()
     def sightlines(parcels, grid, views):
-        cells=spatial_optics(parcels,grid,samples)
+        cells=spatial_optics(parcels,grid,samples,solve=preparation.sphere)
         rays=[]
         for view in views:
             if any(v["name"]==view["name"] for v in rays):
@@ -146,12 +148,19 @@ def run(args):
     print(json.dumps(rays,indent=2,allow_nan=False))
     if args.imaging_output is not None:
         from benchmarks.vehicle_imaging import render_vehicle_screen
-        render_vehicle_screen(grid,bins,samples,config,args.imaging_output,
-                              {"inventory":selected,"loading_reference_inventory":reference,"material_provenance":provenance,
-                               "mass_audit_sha256":report["mass_audit_sha256"]},rays,
-                              mode=args.imaging_mode,wavelength_nm=args.imaging_wavelength_nm,
-                              profile=args.imaging_profile,reference_rays=reference_rays,variant=args.imaging_variant,
-                              wheel=args.imaging_wheel,wheel_sha256=args.imaging_wheel_sha256)
+        wavelengths=(config["imaging"][args.imaging_mode]["wavelengths_nm"]
+                     if getattr(args,"imaging_all_wavelengths",False) else [args.imaging_wavelength_nm])
+        if getattr(args,"imaging_all_wavelengths",False):
+            args.imaging_output.mkdir()
+        for wavelength in wavelengths:
+            output=(args.imaging_output/str(wavelength) if getattr(args,"imaging_all_wavelengths",False) else args.imaging_output)
+            render_vehicle_screen(grid,bins,samples,config,output,
+                                  {"inventory":selected,"loading_reference_inventory":reference,"material_provenance":provenance,
+                                   "mass_audit_sha256":report["mass_audit_sha256"]},rays,
+                                  mode=args.imaging_mode,wavelength_nm=wavelength,
+                                  profile=args.imaging_profile,reference_rays=reference_rays,variant=args.imaging_variant,
+                                  wheel=args.imaging_wheel,wheel_sha256=args.imaging_wheel_sha256,preparation=preparation)
+        print(json.dumps({"mie_cache":preparation.properties.cache_info()._asdict()}),flush=True)
 
 
 if __name__=="__main__":
@@ -166,13 +175,16 @@ if __name__=="__main__":
                    help="Positive native output label; default final frame. All frames share the final-frame loading reference.")
     p.add_argument("--imaging-output",type=Path,help="Native Eradiate source-separated image evidence")
     p.add_argument("--imaging-mode",choices=("visible","thermal"))
-    p.add_argument("--imaging-wavelength-nm",type=int)
+    wavelengths=p.add_mutually_exclusive_group()
+    wavelengths.add_argument("--imaging-wavelength-nm",type=int)
+    wavelengths.add_argument("--imaging-all-wavelengths",action="store_true",
+                             help="Reuse the audited snapshot and sightlines for all nodes of one band/profile")
     p.add_argument("--imaging-profile")
     from dustphysics.imaging import CPU_VARIANT, CUDA_VARIANT
     p.add_argument("--imaging-variant",choices=(CPU_VARIANT,CUDA_VARIANT),default=CPU_VARIANT)
     p.add_argument("--imaging-wheel",type=Path)
     p.add_argument("--imaging-wheel-sha256")
     args=p.parse_args()
-    if args.imaging_output is not None and (args.imaging_mode is None or args.imaging_wavelength_nm is None or args.imaging_profile is None):
-        p.error("Specify imaging mode, profile and one published wavelength for imaging output")
+    if args.imaging_output is not None and (args.imaging_mode is None or (args.imaging_wavelength_nm is None and not getattr(args,"imaging_all_wavelengths",False)) or args.imaging_profile is None):
+        p.error("Specify imaging mode, profile and one wavelength or all wavelengths for imaging output")
     run(args)

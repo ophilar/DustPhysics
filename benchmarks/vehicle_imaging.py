@@ -183,7 +183,7 @@ def acquisition_conditions(config, mode, profile, reference_rays):
 
 
 def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays, *, mode, wavelength_nm, profile, reference_rays, variant=CPU_VARIANT,
-                          wheel=None, wheel_sha256=None):
+                          wheel=None, wheel_sha256=None, preparation=None):
     from dustphysics.imaging import admit_polarized_renderer
     native_wheel=admit_polarized_renderer(variant,wheel=wheel,wheel_sha256=wheel_sha256)
     import mitsuba as mi
@@ -269,7 +269,7 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
     tr=mi.ScalarTransform4f
     for wi,wavelength in enumerate(wavelengths):
         sample=selected[wavelength]
-        dusty=spatial_phase_medium(parcels,grid,sample,**settings["phase"])
+        dusty=spatial_phase_medium(parcels,grid,sample,preparation=preparation,**settings["phase"])
         clean=spatial_phase_medium([],grid,sample,**settings["phase"])
         for vi,view in enumerate(config["views"]):
             camera=np.asarray(view["camera_m"],dtype=float)
@@ -334,13 +334,16 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                                       hide_emitters=bool(diffuse),tracking=controls.get("tracking"))
             prefix=f"wave{wi}_view{vi}"
             if not cloud:
-                clean_images=[]
+                clean_sum=None
                 scene=build_scene(clean,illumination=None,emit=True)
                 for seed in seeds:
                     image=render_stokes(scene,seed=seed,spp=band["clean_spp"])
                     arrays[f"{prefix}_seed{seed}_clean"]=image
-                    clean_images.append(image)
-                clean_image=np.mean(clean_images,axis=0)
+                    if clean_sum is None:
+                        clean_sum=image.copy()
+                    else:
+                        clean_sum+=image
+                clean_image=clean_sum/len(seeds)
                 arrays[f"{prefix}_clean"]=clean_image
             ray, = (ray for ray in rays if ray["name"]==view["name"])
             row, = (row for row in ray["spectrum"] if row["wavelength_m"]==wavelength)
@@ -357,7 +360,7 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                     for si,illumination in enumerate(illuminations):
                         kind="equilibrium_boundary" if thermal else illumination["name"]
                         base=f"{case_prefix}_{kind}"
-                        raw=[]
+                        raw_sum=None
                         start=perf_counter()
                         scene=build_scene(model,illumination=illumination,emit=False,equilibrium=thermal)
                         build_seconds=perf_counter()-start
@@ -367,8 +370,11 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                             image=render_stokes(scene,seed=seed,spp=band["spp"])
                             render_seconds.append(perf_counter()-start)
                             arrays[f"{base}_seed{seed}_raw"]=image
-                            raw.append(image)
-                        ensemble=np.mean(raw,axis=0)
+                            if raw_sum is None:
+                                raw_sum=image.copy()
+                            else:
+                                raw_sum+=image
+                        ensemble=raw_sum/len(seeds)
                         condition={**result,"illumination":illumination,"cloud_cases":[],
                                    "timing":{"scene_build_seconds":build_seconds,
                                              "render_seconds":render_seconds}}
@@ -388,7 +394,8 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                             arrays[f"{key}_dust_source"]=emission
                             arrays.update({f"{key}_{name}":value for name,value in maps.items()})
                             per_seed=[]
-                            for seed,raw_image in zip(seeds,raw):
+                            for seed in seeds:
+                                raw_image=arrays.read(f"{base}_seed{seed}_raw")
                                 obs,off,_=observed(raw_image)
                                 _,m=cloud_maps(obs,off,settings["analyzer_angles_deg"])
                                 per_seed.append({"seed":seed,**m})
@@ -407,30 +414,37 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                     continue
                 # Target-originated transport is independent of illumination.
                 # Reuse each paired target render across all solar geometries.
-                targets=[]
+                target_sum=None
                 scene=build_scene(model,illumination=None,emit=True)
                 for seed in seeds:
                     target_image=render_stokes(scene,seed=seed,spp=band["spp"])
                     arrays[f"{case_prefix}_seed{seed}_target"]=target_image
-                    targets.append(target_image)
-                mean_target=np.mean(targets,axis=0)
+                    if target_sum is None:
+                        target_sum=target_image.copy()
+                    else:
+                        target_sum+=target_image
+                mean_target=target_sum/len(seeds)
                 for si,illumination in enumerate(illuminations):
-                    backgrounds=[]
+                    background_sum=None
                     kind="equilibrium_boundary" if thermal else f"sun{si}"
                     condition={**result,"illumination":illumination,
                                "background_array_prefix":f"{case_prefix}_{kind}",
                                "replicates":[],"ensemble_mean":[]}
                     scene=build_scene(model,illumination=illumination,emit=thermal,equilibrium=thermal)
-                    for seed,target_image in zip(seeds,targets):
+                    for seed in seeds:
+                        target_image=arrays.read(f"{case_prefix}_seed{seed}_target")
                         background=render_stokes(scene,seed=seed,spp=band["spp"])
                         arrays[f"{case_prefix}_{kind}_seed{seed}_background"]=background
-                        backgrounds.append(background)
+                        if background_sum is None:
+                            background_sum=background.copy()
+                        else:
+                            background_sum+=background
                         for scenario in scenarios:
                             metrics,_=metrics_for(background,target_image,clean_image,scenario,wavelength)
                             condition["replicates"].append({"seed":seed,**scenario,**metrics})
                     # Evaluate nonlinear metrics on ensemble-averaged radiance,
                     # not just the average of noisy per-seed metric estimates.
-                    mean_background=np.mean(backgrounds,axis=0)
+                    mean_background=background_sum/len(seeds)
                     for ci,scenario in enumerate(scenarios):
                         metrics,emitted=metrics_for(mean_background,mean_target,clean_image,scenario,wavelength)
                         if emitted is not None:

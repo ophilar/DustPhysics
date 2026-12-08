@@ -58,9 +58,9 @@ def mie_properties(case):
     eff, g, _ = mie_observables(case)
     return eff, g
 
-def mie_cross_sections(case):
+def mie_cross_sections(case, *, solve=None):
     """Extinction, absorption, scattering (m²), and asymmetry from one Mie call."""
-    eff,g = mie_properties(case)
+    eff,g = (mie_properties if solve is None else solve)(case)
     area = pi*case.radius_m**2
     cross = (area*eff.extinction,area*eff.absorption,area*eff.scattering)
     if not all(isfinite(v) and v>=0 for v in cross):
@@ -69,6 +69,21 @@ def mie_cross_sections(case):
 
 def mie_sphere(case):
     return mie_properties(case)[0]
+
+
+class MiePreparation:
+    """Bounded exact sphere cache scoped to one acquisition session."""
+    def __init__(self, max_entries=256):
+        from functools import lru_cache
+        if type(max_entries) is not int or max_entries<1:
+            raise ValueError("Require positive Mie cache capacity")
+        self.properties=lru_cache(maxsize=max_entries)(mie_properties)
+
+    def sphere(self,case):
+        return self.properties(case)[0]
+
+    def cross_sections(self,case):
+        return mie_cross_sections(case,solve=self.properties)
 
 def _read_adda_quantities(path, keys):
     values = {}

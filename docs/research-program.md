@@ -391,3 +391,18 @@ signed Stokes results against the original broadcast trapezoid formula.
 Floating-point summation order differs; no lower precision is introduced.
 The 32x native CFD case completed successfully before this change. Speed
 and peak-memory improvements require measured native replay evidence.
+
+
+### 2026-12-08 — reusable preparation and bounded replicate memory
+
+Reuse exact per-cell size counts between direct sightlines and phase model.
+Share a bounded 256-entry in-process Mie properties cache across both
+paths; no diameter, refractive-index or wavelength quantization. The
+vehicle CLI can render all published wavelength nodes of one mode/profile
+with one audit, voxelization and sightline preparation
+(--imaging-all-wavelengths); each node remains independently archived.
+Existing single-node workflow jobs remain parallel. Replicate means use
+one running float64 sum and one read-only disk-spooled raw frame at a time rather than
+retaining every replicate in RAM. Raw evidence and seed ordering are
+preserved; floating-point accumulation order may differ. Benchmark actual
+runtime and peak memory before claiming speedups.

@@ -6,7 +6,7 @@ Only the upstream tabphase/blendphase plugins evaluate and sample directions.
 """
 from dataclasses import dataclass
 from math import fsum, isfinite, pi, prod
-from .coupling import cell_parcels, diameter_counts, BulkOptics, MAX_PHASE_PARCELS
+from .coupling import cell_diameter_counts, BulkOptics, MAX_PHASE_PARCELS
 from .scattering import SphereCase, mie_cross_sections
 from .phase import phase_from_weights
 from .transport import make_volume, native_grid_volume, medium, native_fraction, MAX_OPTICAL_VOLUME_BYTES
@@ -22,7 +22,7 @@ class SpatialPhaseModel:
     weight_bytes: int
 
 def _prepare(parcels, grid, sample, initial_intervals, max_intervals,
-             tolerance, max_components, max_weight_bytes, *, exact, max_parcels, max_volume_bytes, max_table_values):
+             tolerance, max_components, max_weight_bytes, *, exact, max_parcels, max_volume_bytes, max_table_values, solve=mie_cross_sections):
     """Shared physical cross sections and sparse scattering weights."""
     if type(max_components) is not int or max_components < 1:
         raise ValueError("max_components must be a positive integer")
@@ -36,15 +36,14 @@ def _prepare(parcels, grid, sample, initial_intervals, max_intervals,
         raise ValueError("Require positive integer phase resource limits")
     if prod(grid.shape)*8 > max_volume_bytes:
         raise ValueError("Dense optical volume budget exceeded")
-    counts = {cell:diameter_counts(items) for cell,items in
-              cell_parcels(parcels,grid,max_parcels=max_parcels).items()}
+    counts=cell_diameter_counts(parcels,grid,max_parcels=max_parcels)
     sizes = sorted({d for row in counts.values() for d in row})
     if exact and len(sizes)>max_components:
         raise ValueError("Exact-size component budget exceeded")
     properties = {}
     for d in sizes:
         case = SphereCase(d/2,sample.wavelength_m,sample.n,sample.k)
-        cross,g = mie_cross_sections(case)
+        cross,g = solve(case)
         properties[d] = (case,cross,g)
     sizes = [d for d in sizes if properties[d][1][2]>0]
     coefficients = {}
@@ -115,13 +114,14 @@ def spatial_phase_medium(parcels, grid, sample, *, initial_intervals,
                          max_intervals, tolerance, max_components,
                          max_weight_bytes, time_convention=None, angular_grid="uniform",
                          max_parcels=MAX_PHASE_PARCELS, max_volume_bytes=MAX_OPTICAL_VOLUME_BYTES,
-                         max_table_values=MAX_PHASE_TABLE_VALUES):
+                         max_table_values=MAX_PHASE_TABLE_VALUES, preparation=None):
     """Exact-size native phase tree; explicit convention selects full Stokes."""
     if angular_grid not in ("uniform","adaptive") or (angular_grid=="adaptive" and time_convention is None):
         raise ValueError("Adaptive angular grid requires explicit polarized transport")
     coefficients,properties,weights = _prepare(parcels,grid,sample,initial_intervals,
         max_intervals,tolerance,max_components,max_weight_bytes,exact=True,max_parcels=max_parcels,
-        max_volume_bytes=max_volume_bytes,max_table_values=max_table_values)
+        max_volume_bytes=max_volume_bytes,max_table_values=max_table_values,
+        solve=mie_cross_sections if preparation is None else preparation.cross_sections)
     count = len(weights)
     if count>max_components:
         raise ValueError("Phase component budget exceeded")

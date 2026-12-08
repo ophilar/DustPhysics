@@ -90,3 +90,20 @@ class SpatialTests(unittest.TestCase):
             native_fraction(1-1e-10,quantity="test")
         self.assertEqual(float(native_fraction(0.,quantity="test")),0.)
         self.assertEqual(float(native_fraction(1.,quantity="test")),1.)
+
+
+    def test_prepared_counts_and_shared_mie_properties(self):
+        from dustphysics.coupling import ParcelBins,cell_diameter_counts
+        from dustphysics.scattering import MiePreparation,SphereCase,mie_cross_sections
+        bins=ParcelBins(self.parcels,self.grid)
+        self.assertIs(cell_diameter_counts(bins,self.grid),cell_diameter_counts(bins,self.grid))
+        preparation=MiePreparation(max_entries=8)
+        self.assertEqual(spatial_optics(bins,self.grid,self.spectrum,solve=preparation.sphere),
+                         spatial_optics(bins,self.grid,self.spectrum))
+        before=preparation.properties.cache_info()
+        for sample in self.spectrum:
+            case=SphereCase(5e-7,sample.wavelength_m,sample.n,sample.k)
+            self.assertEqual(preparation.cross_sections(case),mie_cross_sections(case))
+        after=preparation.properties.cache_info()
+        self.assertEqual(after.misses,before.misses)
+        self.assertEqual(after.hits-before.hits,2)
