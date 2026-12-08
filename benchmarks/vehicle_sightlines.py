@@ -107,6 +107,12 @@ def run(args):
     response_path=getattr(args,"visible_response",None)
     if response_path is not None:
         response=json.loads(read_bounded_file(response_path,max_bytes=1024**2))
+        step=getattr(args,"visible_step_nm",5)
+        if step not in (5,10,20):
+            raise ValueError("Require 5, 10 or 20 nm visible spacing")
+        selected=[i for i,w in enumerate(response["wavelengths_nm"]) if (w-400)%step==0]
+        response={**response,"wavelengths_nm":[response["wavelengths_nm"][i] for i in selected],
+                  "response":[response["response"][i] for i in selected],"sampling_step_nm":step}
         nodes=response["wavelengths_nm"]
         if 520 not in nodes or response["channels"]!=["R","G","B"] or len(response["response"])!=len(nodes):
             raise ValueError("Require RGB response on a grid including the 520 nm loading reference")
@@ -189,6 +195,7 @@ if __name__=="__main__":
     p.add_argument("--time-s",type=float)
     p.add_argument("--artifact-time-label-s",type=Decimal,
                    help="Positive native output label; default final frame. All frames share the final-frame loading reference.")
+    p.add_argument("--visible-step-nm",type=int,choices=(5,10,20),default=5)
     p.add_argument("--visible-response",type=Path,help="Explicit measured RGB response grid; defaults to historical coarse screen")
     p.add_argument("--imaging-output",type=Path,help="Native Eradiate source-separated image evidence")
     p.add_argument("--imaging-mode",choices=("visible","thermal"))

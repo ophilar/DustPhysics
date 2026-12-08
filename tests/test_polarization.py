@@ -96,7 +96,7 @@ class MuellerTests(unittest.TestCase):
                     print("Mueller grid",wave,diameter,name,"nodes",len(nodes),
                           "build_s",elapsed,"independent_L1",error,flush=True)
                     self.assertLessEqual(error,tolerance)
-                    self.assertLessEqual(abs(normalization-1),tolerance)
+                    self.assertAlmostEqual(normalization,1.,places=12)
                 self.assertTrue(np.any(abs(np.diff(configs["adaptive"][1],n=2))>1e-10))
 
 

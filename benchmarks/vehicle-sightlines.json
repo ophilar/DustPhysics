@@ -174,18 +174,174 @@
       ]
     },
     "profiles": {
-      "cloud_diffuse_physical_grid4_film": {"refines":"cloud_diffuse_dense","seeds":[101,102,103,104],"loading_selection":[null],"grid_refinement":4,"film_refinement":2},
-      "cloud_diffuse_physical_grid4_spp": {"refines":"cloud_diffuse_dense","seeds":[101,102,103,104],"loading_selection":[null],"grid_refinement":4,"spp":16384},
-      "cloud_diffuse_physical": {"refines":"cloud_diffuse_dense","seeds":[101,102,103,104],"loading_selection":[null],"grid_refinement":1},
-      "cloud_diffuse_physical_grid2": {"refines":"cloud_diffuse_dense","seeds":[101,102,103,104],"loading_selection":[null],"grid_refinement":2},
-      "cloud_diffuse_physical_grid4": {"refines":"cloud_diffuse_dense","seeds":[101,102,103,104],"loading_selection":[null],"grid_refinement":4},
-      "cloud_diffuse_grid4": {"refines":"cloud_diffuse_dense","seeds":[101,102,103,104],"loading_selection":[10],"grid_refinement":4},
-      "cloud_mixed_grid": {"refines":"cloud_diffuse_dense","seeds":[101,102,103,104],"loading_selection":[3,10],"grid_refinement":2,"scope":"Illustrative combined uniform sky/ground plus directional external radiation. Beam-normal irradiance is 0.1, 1 or 10 times pi times upper-hemisphere radiance; LWIR directional term is a sensitivity source, not calibrated sunlight.","mixed_illumination":{"direction_name":"transverse_45deg","diffuse_name":"sky_ground","direct_to_sky_irradiance":[0.1,1,10]}},
-      "cloud_diffuse_holdout": {"refines":"cloud_diffuse_dense","seeds":[101,102,103,104],"loading_selection":[10]},
-      "cloud_diffuse_grid": {"refines":"cloud_diffuse_dense","seeds":[101,102,103,104],"loading_selection":[10],"grid_refinement":2},
-      "cloud_diffuse_film": {"refines":"cloud_diffuse_dense","seeds":[101,102,103,104],"loading_selection":[10],"film_refinement":2},
-      "cloud_diffuse_phase": {"refines":"cloud_diffuse_dense","seeds":[101,102,103,104],"loading_selection":[10],"phase_tolerance":0.0005},
-      "cloud_diffuse_spp": {"refines":"cloud_diffuse_dense","seeds":[101,102,103,104],"loading_selection":[10],"spp":16384},
+      "cloud_diffuse_physical_grid4_film": {
+        "refines": "cloud_diffuse_dense",
+        "seeds": [
+          101,
+          102,
+          103,
+          104
+        ],
+        "loading_selection": [
+          null
+        ],
+        "grid_refinement": 4,
+        "film_refinement": 2
+      },
+      "cloud_diffuse_physical_grid4_spp": {
+        "refines": "cloud_diffuse_dense",
+        "seeds": [
+          101,
+          102,
+          103,
+          104
+        ],
+        "loading_selection": [
+          null
+        ],
+        "grid_refinement": 4,
+        "spp": 16384
+      },
+      "cloud_diffuse_physical": {
+        "refines": "cloud_diffuse_dense",
+        "seeds": [
+          101,
+          102,
+          103,
+          104
+        ],
+        "loading_selection": [
+          null
+        ],
+        "grid_refinement": 1
+      },
+      "cloud_diffuse_physical_grid2": {
+        "refines": "cloud_diffuse_dense",
+        "seeds": [
+          101,
+          102,
+          103,
+          104
+        ],
+        "loading_selection": [
+          null
+        ],
+        "grid_refinement": 2
+      },
+      "cloud_diffuse_physical_grid4": {
+        "refines": "cloud_diffuse_dense",
+        "seeds": [
+          101,
+          102,
+          103,
+          104
+        ],
+        "loading_selection": [
+          null
+        ],
+        "grid_refinement": 4
+      },
+      "cloud_diffuse_grid4": {
+        "refines": "cloud_diffuse_dense",
+        "seeds": [
+          101,
+          102,
+          103,
+          104
+        ],
+        "loading_selection": [
+          10
+        ],
+        "grid_refinement": 4
+      },
+      "cloud_mixed_grid": {
+        "refines": "cloud_diffuse_dense",
+        "seeds": [
+          101,
+          102,
+          103,
+          104
+        ],
+        "loading_selection": [
+          3,
+          10
+        ],
+        "grid_refinement": 2,
+        "scope": "Illustrative combined uniform sky/ground plus directional external radiation. Beam-normal irradiance is 0.1, 1 or 10 times pi times upper-hemisphere radiance; LWIR directional term is a sensitivity source, not calibrated sunlight.",
+        "mixed_illumination": {
+          "direction_name": "transverse_45deg",
+          "diffuse_name": "sky_ground",
+          "direct_to_sky_irradiance": [
+            0.1,
+            1,
+            10
+          ]
+        }
+      },
+      "cloud_diffuse_holdout": {
+        "refines": "cloud_diffuse_dense",
+        "seeds": [
+          101,
+          102,
+          103,
+          104
+        ],
+        "loading_selection": [
+          10
+        ]
+      },
+      "cloud_diffuse_grid": {
+        "refines": "cloud_diffuse_dense",
+        "seeds": [
+          101,
+          102,
+          103,
+          104
+        ],
+        "loading_selection": [
+          10
+        ],
+        "grid_refinement": 2
+      },
+      "cloud_diffuse_film": {
+        "refines": "cloud_diffuse_dense",
+        "seeds": [
+          101,
+          102,
+          103,
+          104
+        ],
+        "loading_selection": [
+          10
+        ],
+        "film_refinement": 2
+      },
+      "cloud_diffuse_phase": {
+        "refines": "cloud_diffuse_dense",
+        "seeds": [
+          101,
+          102,
+          103,
+          104
+        ],
+        "loading_selection": [
+          10
+        ],
+        "phase_tolerance": 0.0005
+      },
+      "cloud_diffuse_spp": {
+        "refines": "cloud_diffuse_dense",
+        "seeds": [
+          101,
+          102,
+          103,
+          104
+        ],
+        "loading_selection": [
+          10
+        ],
+        "spp": 16384
+      },
       "screen": {
         "modes": [
           "visible",
@@ -513,6 +669,16 @@
             8
           ],
           "use_rrt": true
+        }
+      },
+      "cloud_broad_dense": {
+        "refines": "cloud_diffuse_dense",
+        "scope": "Broad prescribed population; dense external diffuse scattering only. Native adaptive phase and explicit expanded resource bounds; admission required.",
+        "phase_overrides": {
+          "max_components": 24,
+          "max_weight_bytes": 4710400,
+          "max_table_values": 26000000,
+          "angular_grid": "adaptive"
         }
       }
     },

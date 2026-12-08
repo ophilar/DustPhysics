@@ -148,6 +148,10 @@ def acquisition_profile(config, mode, profile):
     settings["film_width"]*=film
     settings["film_height"]*=film
     # Existing exact-size blend storage scales with the voxel count.
+    overrides=controls.get("phase_overrides",{})
+    if set(overrides)-{"max_components","max_weight_bytes","max_table_values","angular_grid"}:
+        raise ValueError("Unknown phase resource override")
+    settings["phase"].update(overrides)
     settings["phase"]["max_weight_bytes"]*=factor**3
     if "phase_tolerance" in controls:
         settings["phase"]["tolerance"]=controls["phase_tolerance"]

@@ -5,7 +5,7 @@ Mixtures are incoherent, weighted by scattering cross section rather than
 number or mass. This is a scattering operator, not polarized ray transport:
 rotation between scattering planes and propagation bases remains downstream.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import fsum,isfinite,pi
 from .phase import scattering_components
 
@@ -114,7 +114,8 @@ def refined_mueller_config(wavelength_m, weighted, initial_intervals, max_interv
                                          -1,previous[1])
             l1 = float(np.max(2*pi*np.trapezoid(np.abs(values-coarse),mu,axis=-1)))
             if max(abs(integral-1),abs(moment-model.asymmetry),l1)<=tolerance:
-                return model.eradiate_config()
+                values.setflags(write=False)
+                return replace(model,phase_matrix_sr_inv=values).eradiate_config()
         previous = (mu,values)
         intervals *= 2
     raise ValueError("Mueller angular refinement exhausted without satisfying the supplied budget")
@@ -177,6 +178,7 @@ def _adaptive_mueller_model(wavelength_m, weighted, initial_intervals, max_inter
         estimate = float(local.sum()/integral)
         if max(abs(integral-1),abs(moment-reference.asymmetry),estimate) <= tolerance/2:
             nodes.setflags(write=False)
+            values=values/integral
             values.setflags(write=False)
             return MuellerMixture(wavelength_m,nodes,values,
                 reference.total_scattering_cross_section_m2,reference.asymmetry,time_convention)
