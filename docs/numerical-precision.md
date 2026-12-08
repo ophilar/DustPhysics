@@ -267,3 +267,21 @@ the private package. Do not duplicate the private implementation.
 Upstream: https://github.com/norbert-mueller/iRRAM (a4d2409b9591227f1bbba93557989d0a2ba29d26),
 https://android.googlesource.com/platform/external/crcalc/+/6db978c639e9bd5ac63fd88cbf3765d8c0fb3271,
 https://python-flint.readthedocs.io/en/stable/, https://flintlib.org/doc/ca/index.html.
+
+
+### First comparison and corrections
+
+Run 48037157018: iRRAM and Arb qualified across the original six cases.
+Median cold times: iRRAM 2.447 ms (6164 KiB peak RSS), Python Arb
+66.109 ms (34260 KiB). Python binary64 64.960 ms (29104 KiB) did not
+meet the 80-bit target. These are separate runner processes and include
+startup and parsing; they do not establish an intrinsic arithmetic
+throughput ratio. Google CR compilation failed because the old upstream
+revision lacked StringFloatRep. The Python Calcium child failed, and
+the pipeline accidentally masked its nonzero exit. Use direct FLINT
+C Calcium APIs instead of the incomplete experimental Python bindings.
+The revised workflow pins the later upstream Google revision and
+enables shell pipefail. Child stderr is now retained on failure.
+The irrational-radius case is corrected to use sqrt(51), rather than
+sqrt(50) (both are irrational; the change makes the revised corpus
+explicitly versioned). Re-run all candidates against the same corpus.

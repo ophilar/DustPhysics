@@ -28,10 +28,11 @@ jobs:
           python -m pip install --require-hashes --only-binary=:all: -r locks/arb-experiment-3.14.txt
       - name: Build and qualify Google CR
         if: matrix.candidate == 'google-cr'
+        shell: bash
         run: |
           git clone --no-checkout https://android.googlesource.com/platform/external/crcalc "$RUNNER_TEMP/crcalc"
-          git -C "$RUNNER_TEMP/crcalc" checkout --detach 6db978c639e9bd5ac63fd88cbf3765d8c0fb3271
-          test "$(git -C "$RUNNER_TEMP/crcalc" rev-parse HEAD)" = 6db978c639e9bd5ac63fd88cbf3765d8c0fb3271
+          git -C "$RUNNER_TEMP/crcalc" checkout --detach 5ee5a5919298a037f859e0f14bc058eb29710eb3
+          test "$(git -C "$RUNNER_TEMP/crcalc" rev-parse HEAD)" = 5ee5a5919298a037f859e0f14bc058eb29710eb3
           java -version
           python -m benchmarks.precision_comparison emit java "$RUNNER_TEMP/PrecisionCases.java"
           mkdir "$RUNNER_TEMP/classes"
@@ -39,6 +40,7 @@ jobs:
           python -m benchmarks.precision_comparison compare google-cr java -cp "$RUNNER_TEMP/classes" PrecisionCases | tee precision-result.json
       - name: Build and qualify iRRAM
         if: matrix.candidate == 'irram'
+        shell: bash
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends autoconf automake libtool libgmp-dev libmpfr-dev
@@ -51,8 +53,19 @@ jobs:
           python -m benchmarks.precision_comparison emit irram "$RUNNER_TEMP/precision.cpp"
           g++ -O2 -std=c++14 -I"$RUNNER_TEMP/irram-install/include" "$RUNNER_TEMP/precision.cpp" -L"$RUNNER_TEMP/irram-install/lib" -Wl,-rpath,"$RUNNER_TEMP/irram-install/lib" -liRRAM -lmpfr -lgmp -pthread -o "$RUNNER_TEMP/precision"
           python -m benchmarks.precision_comparison compare irram "$RUNNER_TEMP/precision" | tee precision-result.json
+      - name: Build and qualify native Calcium
+        if: matrix.candidate == 'calcium'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libflint-dev
+          dpkg-query -W libflint-dev
+          python -m benchmarks.precision_comparison emit calcium "$RUNNER_TEMP/precision.c"
+          cc -O2 "$RUNNER_TEMP/precision.c" -lflint -o "$RUNNER_TEMP/calcium"
+          python -m benchmarks.precision_comparison compare calcium "$RUNNER_TEMP/calcium" | tee precision-result.json
       - name: Qualify FLINT and binary64
-        if: matrix.candidate == 'arb' || matrix.candidate == 'calcium' || matrix.candidate == 'binary64'
+        if: matrix.candidate == 'arb' || matrix.candidate == 'binary64'
+        shell: bash
         env:
           CANDIDATE: ${{ matrix.candidate }}
         run: |

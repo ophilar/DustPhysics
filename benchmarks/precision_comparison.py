@@ -46,7 +46,7 @@ def corpus():
         "near_equal_settling":f"{settling(d1,'2.500000000000001e-6')}*1e29",
         "thermal_contrast":f"({planck('300.00000000000006')}-{planck('300')})*1e8",
         "orbital_energy": "(1+1+1/1152921504606846976-2/sqrt(1))/2*2305843009213693952",
-        "orbital_irrational": "(4+9+16)/2-50/sqrt(9+16+25)",
+        "orbital_irrational": "(4+9+16)/2-50/sqrt(9+16+26)",
         "exact_zero": "sqrt(2)*sqrt(2)-2",
     }
 
@@ -93,6 +93,26 @@ class NativeSource:
         return f"(({a}){ {'add':'+','sub':'-','mul':'*','div':'/'}[op] }({b}))"
 
 
+class CalciumSource:
+    """Emit direct, supported FLINT C calls with deterministic cleanup."""
+    def __init__(self):
+        self.lines=[]
+        self.names=[]
+    def new(self,operation):
+        name=f"v{len(self.names)}"
+        self.names.append(name)
+        self.lines.extend((f"ca_t {name}; ca_init({name},ctx);",operation.format(name=name)))
+        return name
+    def constant(self,q):
+        return self.new('q({name},"'+str(q.numerator)+'","'+str(q.denominator)+'",ctx);')
+    def pi(self):
+        return self.new("ca_pi({name},ctx);")
+    def unary(self,op,a):
+        return self.new("ca_"+op+"({name},"+a+",ctx);")
+    def binary(self,op,a,b):
+        return self.new("ca_"+op+"({name},"+a+","+b+",ctx);")
+
+
 class Numeric:
     def __init__(self,kind):
         self.kind=kind
@@ -125,6 +145,21 @@ def emit(language,path):
             expr=transform(source,NativeSource(language))
             lines.append(f'System.out.println("{name} "+({expr}).get_appr(-{BITS}));')
         lines += ['}', '}']
+    elif language=="calcium":
+        lines=['#include <stdio.h>', '#include <flint/ca.h>', '#include <flint/acb.h>', '#include <flint/fmpq.h>',
+               'static void q(ca_t x,const char *n,const char *d,ca_ctx_t ctx) {',
+               'fmpq_t r; fmpq_init(r); fmpz_set_str(fmpq_numref(r),n,10); fmpz_set_str(fmpq_denref(r),d,10); fmpq_canonicalise(r); ca_set_fmpq(x,r,ctx); fmpq_clear(r); }',
+               'int main(void) {']
+        for name,source in corpus().items():
+            backend=CalciumSource()
+            result=transform(source,backend)
+            lines.extend(['{ ca_ctx_t ctx; ca_ctx_init(ctx); acb_t out; acb_init(out);',*backend.lines,
+                          f'ca_get_acb(out,{result},{WORKING},ctx);',
+                          'if (!acb_is_finite(out) || !arb_contains_zero(acb_imagref(out))) { fprintf(stderr,"Calcium enclosure failed\\n"); return 1; }',
+                          f'printf("{name} "); arb_printn(acb_realref(out),60,0); puts("");',
+                          *(f'ca_clear({v},ctx);' for v in reversed(backend.names)),
+                          'acb_clear(out); ca_ctx_clear(ctx); }'])
+        lines+=['flint_cleanup(); return 0; }']
     else:
         lines=['#include <iRRAM.h>', 'using namespace iRRAM;',
                'REAL q(const char* n,const char* d) { return REAL(INTEGER(n))/REAL(INTEGER(d)); }',
@@ -138,12 +173,6 @@ def emit(language,path):
 
 def python_candidate(name):
     from flint import arb,ctx
-    if name=="calcium":
-        from flint.types._gr import gr_real_ca_ctx,gr_real_arb_ctx
-        exact=gr_real_ca_ctx.new()
-        out=gr_real_arb_ctx.new(BITS+32)
-        with ctx.workprec(WORKING):
-            return {key:str(out(exact(transform(s,NativeSource("flint"))))) for key,s in corpus().items()}
     if name=="binary64":
         return {key:repr(transform(s,Numeric("float"))) for key,s in corpus().items()}
     # Reevaluate the identical expression until the absolute accuracy gate
@@ -184,7 +213,9 @@ def check(candidate,command):
                 measurement=Path(tmp)/"rss.txt"
                 start=time.perf_counter()
                 result=subprocess.run(["/usr/bin/time","-f","%M","-o",str(measurement),*command],
-                                      check=True,capture_output=True,text=True,timeout=60)
+                                      check=False,capture_output=True,text=True,timeout=60)
+                if result.returncode:
+                    raise RuntimeError(f"Candidate exit {result.returncode}: {result.stderr[-4000:]}")
                 timings.append(time.perf_counter()-start)
                 rss.append(int(measurement.read_text().strip()))
             if candidate in ("google-cr","irram"):
@@ -193,6 +224,8 @@ def check(candidate,command):
                 # as_INTEGER rounds with <1 unit error. Two units are a
                 # conservative enclosure for either result.
                 values={key:arb(fmpq(int(value),2**BITS),arb(2)**(1-BITS)) for key,value in rows.items()}
+            elif candidate=="calcium":
+                values={key:arb(value) for key,value in (line.split(maxsplit=1) for line in result.stdout.splitlines() if line.strip())}
             else:
                 rows=json.loads(result.stdout)
                 if candidate=="binary64":
@@ -217,8 +250,8 @@ def check(candidate,command):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     sub=p.add_subparsers(dest="mode",required=True)
-    e=sub.add_parser("emit");e.add_argument("language",choices=("java","irram"));e.add_argument("path")
-    v=sub.add_parser("evaluate");v.add_argument("candidate",choices=("arb","calcium","binary64"))
+    e=sub.add_parser("emit");e.add_argument("language",choices=("java","irram","calcium"));e.add_argument("path")
+    v=sub.add_parser("evaluate");v.add_argument("candidate",choices=("arb","binary64"))
     c=sub.add_parser("compare");c.add_argument("candidate",choices=("arb","calcium","binary64","google-cr","irram"))
     c.add_argument("command",nargs=argparse.REMAINDER)
     a=p.parse_args()
@@ -227,6 +260,8 @@ def main():
     elif a.mode=="evaluate":
         print(json.dumps(python_candidate(a.candidate)))
     else:
+        if a.candidate in ("calcium","google-cr","irram") and not a.command:
+            p.error("Native candidate requires a compiled executable command")
         command=a.command or [sys.executable,"-m","benchmarks.precision_comparison","evaluate",a.candidate]
         check(a.candidate,command)
 
