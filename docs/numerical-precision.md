@@ -1,0 +1,72 @@
+# Adaptive and validated arithmetic
+
+Status: proposed engineering design; source-reconciled against 2ba987be42f4c26ec894a41f2dbce3b9c43ee9a9.
+No general constructive-real implementation is currently installed.
+
+## Decision
+
+Expand demand-driven precision selectively. Constructive real arithmetic
+(CRA) represents an exact computable real by an evaluator that supplies
+approximations at requested error bounds. It is not merely larger fixed
+floating point precision, exact rational arithmetic, or adaptive Monte Carlo.
+For numerical physics, rigorous real/complex ball arithmetic (FLINT Arb/Acb)
+with precision escalation is often a more practical implementation of the
+same demand-driven principle. For discrete geometric decisions, use an
+adaptive exact predicate with a certified fast path. Use existing upstream
+libraries, not a homegrown general arithmetic engine.
+
+| Scope | Current implementation | Proposed precision layer |
+|---|---|---|
+| Particle mass, slip correction, relaxation, diffusivity, Brownian and settling encounter kernels | particles.py binary64, including pi and exp | Certified ball evaluation on the exact same formulas, with separately declared input uncertainty; compare near neutral buoyancy and equal settling speeds; reference checks first |
+| Coagulation and pivot remapping | population.py Fraction, exact finite-grid Euler reference | Retain exact rational conservation and positivity oracle; allow certified real kernel values in a separate validation experiment, preserving symmetry and moment accounting |
+| Particle-cell assignment and collision/contact predicates | coupling.py floor-based bins; upstream OpenFOAM transport | Certified comparison of coordinate-to-boundary expressions when a proven float error bound overlaps zero; deterministic half-open convention for exact boundary; robust upstream predicates for intersections |
+| Mass inventory, optical sums and loading | math.fsum; binary64 residual and tolerance gates | Evaluate cancellation-sensitive residuals and gates with exact represented inputs or outward-rounded intervals; distinguish solver residual from arithmetic uncertainty |
+| Mie/phase/thermal optics | miepython, binary64, adaptive angular table refinement, stable expm1 | Independent Arb/Acb special-function references for ill-conditioned cases and absorption differences, Planck-law references; bound series truncation as well as rounding; keep native solver ownership |
+| Native CFD, DDA and polarized ray transport | OpenFOAM, ADDA, Mitsuba/Eradiate | Preserve native GPU/CPU arithmetic, validate with precision/convergence studies and selected certified reference cases; no per-ray arbitrary precision without measured justification |
+| Statistical precision | paired seed Student-t/delta-method planning | Separate sampling uncertainty from arithmetic error; increasing bits cannot resolve statistical or physical uncertainty |
+
+## Execution contract
+
+1. Specify the physical quantity, units, input representation and uncertainty,
+   required absolute/relative error, and resource budget before choosing precision.
+   For exact binary inputs use their exact dyadic representation; for exact
+   decimal source tokens preserve their decimal meaning. Do not recover
+   nonexistent measurement accuracy by converting an already rounded float.
+2. Evaluate with the native fast path where its error bound is established.
+   For a threshold, accept the decision only when the enclosure proves it.
+   Otherwise recompute the underlying expression at increased precision using
+   a reviewed upstream library. A comparison at exact equality may be
+   undecidable for general computable reals; use exact algebraic witnesses
+   where available, or return explicit indeterminate/budget-exhausted status.
+3. Keep rounding, discretization, model/input uncertainty and Monte Carlo
+   uncertainty distinct in reports. A rigorous enclosure certifies only the
+   mathematical expression and inputs actually enclosed; it is not a proof
+   of physical accuracy or of an unbounded native solver.
+4. Stage implementation: first particle-kernel and mass-audit reference
+   enclosures; then near-boundary particle classification and sensitive
+   optical/thermal references. Evaluate dependency footprint, reproducibility,
+   actual runtime, memory, escalation frequency and oracle agreement before
+   production admission. No blanket replacement of FP64, exact Fraction,
+   or native GPU kernels. No new dependency authorized by this note alone.
+5. Acceptance: adversarial cancellation, exact boundary, underflow/overflow,
+   equal velocities, positive mass conservation, zero denominators and
+   exhausted precision budgets; compare against independently derived
+   analytic/rational cases. Record precision, enclosure, source values,
+   achieved error and cost. Keep test oracles separate from production.
+
+## Sources
+
+- Hans-J. Boehm, *Small-data computing: Correct calculator arithmetic*:
+  https://research.google/pubs/small-data-computing-correct-calculator-arithmetic/
+- Hans-J. Boehm, *Towards an API for the Real Numbers*:
+  https://research.google/pubs/towards-an-api-for-the-real-numbers/
+- FLINT, *Ball arithmetic*: https://flintlib.org/doc/guide/types/ball-arithmetic.html
+- FLINT, *Evaluating special functions*: https://flintlib.org/doc/algorithms/special-functions/overview.html
+- Jonathan R. Shewchuk, *Adaptive Precision Floating-Point Arithmetic and
+  Fast Robust Geometric Predicates* (1997): https://www.cs.cmu.edu/~quake/robust.html
+
+Reusable AIRA knowledge candidates (proposed, not promoted): constructive
+real arithmetic; rigorous ball arithmetic; adaptive exact geometric
+predicates; separation of numerical and physical uncertainty. Search the
+canonical Tome and Particle Queue before creating any knowledge particle.
+This repository document owns the DustPhysics-specific implementation plan.

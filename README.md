@@ -79,4 +79,4 @@ Copy this into a coding agent with terminal access:
 
 CPU numerical, native polarized imaging and vehicle-wake/replay tests have passed. CUDA is experimental; successful compilation and real-device equivalence are required before promotion. The prescribed dust source, illustrative geometry and independent-particle scattering are research assumptions; real-world calibration remains separate.
 
-[Research program](docs/research-program.md) · [Engine ownership and evidence](docs/engine-ownership.md) · [Reference checks](reference/README.md) · [Security review](docs/security-review.md) · [CI results](https://github.com/ophilar/DustPhysics/actions)
+[Research program](docs/research-program.md) · [Adaptive arithmetic roadmap](docs/numerical-precision.md) · [Engine ownership and evidence](docs/engine-ownership.md) · [Reference checks](reference/README.md) · [Security review](docs/security-review.md) · [CI results](https://github.com/ophilar/DustPhysics/actions)

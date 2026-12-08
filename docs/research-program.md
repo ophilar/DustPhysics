@@ -483,3 +483,8 @@ writes each seed's channels immediately to the private spool. Direct
 sightline fields are released before imaging starts.
 
 Fresh numerical, integration and device evidence remain required.
+
+
+### Adaptive numerical precision (proposed)
+
+See [adaptive and validated arithmetic](numerical-precision.md) for the source-reconciled precision architecture, particle scope, reference experiments and acceptance criteria.
