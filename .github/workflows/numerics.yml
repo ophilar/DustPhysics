@@ -45,7 +45,7 @@ jobs:
           name: cluster-statistics-evidence
           path: cluster-statistics-evidence.json
       - name: Run physical population and spectral convergence diagnostic
-        run: python -m benchmarks.vehicle_population_sensitivity --shortwave reference/data/di-biagio-2019-table4.json --camera reference/data/nikon-d5100-response.json --legacy benchmarks/vehicle-dust-source.json --broad benchmarks/vehicle-dust-source-broad.json --output population-sensitivity.json
+        run: python -m benchmarks.vehicle_population_sensitivity --shortwave reference/data/di-biagio-2019-table4.json --camera reference/data/nikon-d5100-response.json --legacy benchmarks/vehicle-dust-source.json --broad benchmarks/vehicle-dust-source-broad.json --output population-sensitivity.json --ground-solar reference/data/astm-g173-visible.json --ground-albedo 0.2
       - name: Compare with measured desert dust polarization
         run: python -m benchmarks.measured_dust_polarization --material reference/data/di-biagio-2019-table4.json --measured reference/data/desert-dust-polarization-488.json --legacy benchmarks/vehicle-dust-source.json --broad benchmarks/vehicle-dust-source-broad.json --output measured-comparison.json
       - if: always()
