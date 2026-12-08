@@ -73,9 +73,10 @@ jobs:
           printf 'Installed OpenFOAM: %s\n' "$installed"
           [[ "$installed" == "$VERSION" ]]
       - name: Run broad prescribed population on the native DrivAer carrier
-        # Initial native admission: 8x parcel sampling, same total source mass
-        # and carrier controls; no dense-cloud accuracy claim.
-        run: bash scripts/run_vehicle_wake.sh vehicle-wake-evidence run 2 packaged benchmarks/vehicle-dust-source-broad.json 8
+        # Independent sampling refinement: same 64 size classes and source mass,
+        # 32x nominal parcel rate versus the admitted 8x population. Keep
+        # actual exported counts and native carrier identity in the audit.
+        run: bash scripts/run_vehicle_wake.sh vehicle-wake-evidence run 2 packaged benchmarks/vehicle-dust-source-broad.json 32
       - name: Identify broad source for the downstream admission matrix
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
