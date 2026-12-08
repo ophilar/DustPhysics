@@ -186,3 +186,19 @@ bits, brownian, settling = collision_enclosure(
 These are example accuracy budgets, not universal scientific defaults.
 The dedicated workflow checks exact nominal values, near-cancellation,
 symmetry, zero cases and explicit exhaustion.
+
+
+## Thermal precision
+
+The previous certified collision API passed its dedicated tests, security
+audit and numerical references at 90553b4. Thermal contrast now uses the
+analytical ratio (1-exp(-delta))/(1-exp(-x_cold)), with delta computed
+from the temperature gap rather than subtracting two nearly identical
+Planck exponents or two radiances. Both the native binary64 path and
+explicit Arb reference share that stable ratio. The certified API uses
+the exact SI defining constants and the same bounded precision controller
+as the collision API. Native transport and Monte Carlo uncertainty are
+unchanged. The Arb test workflow installs the existing locked base
+profile to exercise the real thermal module. Regressions compare adjacent
+temperature floats across visible, infrared and long-wave examples
+against high-precision independent evaluations.

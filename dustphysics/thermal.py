@@ -9,6 +9,11 @@ from math import exp, expm1, isfinite, log
 from scipy.constants import h, c, k
 
 
+def planck_contrast_factor(x_hot,delta,x_cold,expm1_fn):
+    """(B_hot-B_cold)/B_hot; delta=x_cold-x_hot without subtraction."""
+    return -expm1_fn(-delta)/-expm1_fn(-x_cold)
+
+
 def planck_wavelength(wavelength_m, temperature_k):
     """Blackbody spectral radiance (W m^-3 sr^-1), both polarizations."""
     if not all(isfinite(v) and v>0 for v in (wavelength_m, temperature_k)):
@@ -24,6 +29,25 @@ def planck_wavelength(wavelength_m, temperature_k):
     if not isfinite(value):
         raise ArithmeticError("Spectral radiance outside representable range")
     return value
+
+
+def planck_contrast(wavelength_m,first_k,second_k,*,first_radiance=None,second_radiance=None):
+    """Signed B(first)-B(second), preserving small temperature contrasts."""
+    if not all(isfinite(v) and v>0 for v in (wavelength_m,first_k,second_k)):
+        raise ValueError("Require positive finite wavelength and temperatures")
+    if first_k==second_k:
+        return 0.
+    hot,cold=max(first_k,second_k),min(first_k,second_k)
+    hot_radiance=first_radiance if first_k>second_k else second_radiance
+    if hot_radiance is None:
+        hot_radiance=planck_wavelength(wavelength_m,hot)
+    if hot_radiance==0.:
+        return 0.
+    x_hot=(h*c/k)/wavelength_m/hot
+    x_cold=(h*c/k)/wavelength_m/cold
+    delta=x_hot*((hot-cold)/cold)
+    contrast=hot_radiance*planck_contrast_factor(x_hot,delta,x_cold,expm1)
+    return contrast if first_k>second_k else -contrast
 
 
 def thermal_sources(grid, cells, temperatures_k):
@@ -123,7 +147,7 @@ def isothermal_cloud_acquisition(wavelength_m, *, dust_k, environment_k, unit_bo
     ambient=planck_wavelength(wavelength_m,environment_k)
     dust=planck_wavelength(wavelength_m,dust_k)
     emitted=isothermal_emission_from_boundary_response(wavelength_m,dust_k,boundary)
-    observed=(ambient-dust)*boundary
+    observed=planck_contrast(wavelength_m,environment_k,dust_k,first_radiance=ambient,second_radiance=dust)*boundary
     observed[...,0]+=dust
     clean=np.zeros_like(boundary)
     clean[...,0]=ambient
@@ -148,8 +172,7 @@ def thermal_acquisition(wavelength_m, *, dust_k, environment_k, target_k,
                            for x in (unit_boundary,unit_target,clean_unit_target))
     if boundary.shape!=target.shape or boundary.shape!=clean.shape:
         raise ValueError("Thermal transfer images must share a sensor grid")
-    ambient=planck_wavelength(wavelength_m,environment_k)
-    contrast=planck_wavelength(wavelength_m,target_k)-ambient
+    contrast=planck_contrast(wavelength_m,target_k,environment_k)
     background,clean_background,emitted=isothermal_cloud_acquisition(
         wavelength_m,dust_k=dust_k,environment_k=environment_k,unit_boundary=boundary)
     return background,contrast*target,contrast*clean,clean_background,emitted

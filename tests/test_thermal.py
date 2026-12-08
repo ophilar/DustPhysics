@@ -31,3 +31,23 @@ class ThermalSourceTests(unittest.TestCase):
         for w,t in ((0.,300.),(1e-5,0.),(1e-5,float("nan"))):
             with self.assertRaises(ValueError):
                 planck_wavelength(w,t)
+
+
+    def test_adjacent_temperature_contrast(self):
+        from math import nextafter,inf
+        from decimal import Decimal,localcontext
+        from dustphysics.thermal import planck_contrast
+        hot=nextafter(300.,inf)
+        for wave in (5e-7,10e-6,1e-3):
+            with localcontext() as ctx:
+                ctx.prec=80
+                w=Decimal.from_float(wave)
+                h,c,k=Decimal("6.62607015e-34"),Decimal(299792458),Decimal("1.380649e-23")
+                def reference(t):
+                    return 2*h*c*c/(w**5*((h*c/(k*w*Decimal.from_float(t))).exp()-1))
+                exact=float(reference(hot)-reference(300.))
+            actual=planck_contrast(wave,hot,300.)
+            self.assertGreater(actual,0.)
+            self.assertAlmostEqual(actual/exact,1.,places=11)
+            self.assertEqual(planck_contrast(wave,300.,hot),-actual)
+            self.assertEqual(planck_contrast(wave,300.,300.),0.)

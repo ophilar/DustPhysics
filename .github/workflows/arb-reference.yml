@@ -7,6 +7,10 @@ on:
       - 'benchmarks/arb_collision_reference.py'
       - 'dustphysics/particles.py'
       - 'dustphysics/certified_particles.py'
+      - 'dustphysics/certified_arithmetic.py'
+      - 'dustphysics/certified_thermal.py'
+      - 'dustphysics/thermal.py'
+      - 'locks/base.txt'
       - 'integration/arb/**'
       - 'reference/rational_collision_enclosure.py'
       - 'locks/arb-experiment-3.14.txt'
@@ -31,11 +35,11 @@ jobs:
           "$RUNNER_TEMP/audit-env/bin/python" -m pip_audit --strict --require-hashes --disable-pip -r locks/arb-experiment-3.14.txt
       - name: Install reviewed candidate wheel
         run: |
-          python -m pip install --require-hashes --only-binary=:all: -r locks/arb-experiment-3.14.txt
+          python -m pip install --require-hashes --only-binary=:all: -r locks/arb-experiment-3.14.txt -r locks/base.txt
           python -m pip check
       - name: Check upstream library
         run: python -m flint.test
-      - name: Verify certified particle API
+      - name: Verify certified scalar APIs
         run: python -m unittest discover -s integration/arb -v
       - name: Compare certified collision references
         run: python -m benchmarks.arb_collision_reference | tee arb-reference.json
