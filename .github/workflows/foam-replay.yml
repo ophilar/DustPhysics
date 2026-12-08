@@ -6,6 +6,10 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      broad_spectral:
+        description: Complete broad-population bands after native monochromatic admission
+        type: boolean
+        default: false
       full_regression:
         description: Full archived camera, grid and broadband regression suite
         type: boolean
@@ -123,7 +127,7 @@ jobs:
 
 
   vehicle-plan:
-    if: github.event_name == 'push' || (github.event_name == 'workflow_run' && github.event.workflow_run.name == 'Native vehicle wake simulation' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (inputs.vehicle_run_id != '' || inputs.parcel_convergence || inputs.full_regression))
+    if: github.event_name == 'push' || (github.event_name == 'workflow_run' && github.event.workflow_run.name == 'Native vehicle wake simulation' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (inputs.vehicle_run_id != '' || inputs.parcel_convergence || inputs.full_regression || inputs.broad_spectral))
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
@@ -134,9 +138,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           WAKE_RUN_ID: ${{ github.event.workflow_run.id }}
+          MANUAL_WAKE_RUN_ID: ${{ inputs.vehicle_run_id }}
+          BROAD_SPECTRAL: ${{ inputs.broad_spectral }}
           KIND: ${{ github.event_name == 'push' && 'push' || inputs.full_regression && 'full' || inputs.parcel_convergence && 'parcel' || github.event_name == 'workflow_run' && 'wake' || 'manual' }}
         run: |
           set -euo pipefail
+          if [[ "$BROAD_SPECTRAL" == true ]]; then
+            [[ "$KIND" == manual && "$MANUAL_WAKE_RUN_ID" =~ ^[0-9]+$ ]]
+            conclusion=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$MANUAL_WAKE_RUN_ID" --jq .conclusion)
+            [[ "$conclusion" == success ]]
+            names=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$MANUAL_WAKE_RUN_ID/artifacts" --jq '.artifacts[].name')
+            grep -Fxq vehicle-wake-broad-population <<< "$names"
+            KIND=broad_spectral
+          fi
           if [[ "$KIND" == wake ]]; then
             [[ "$WAKE_RUN_ID" =~ ^[0-9]+$ ]]
             names=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$WAKE_RUN_ID/artifacts" --jq '.artifacts[].name')
@@ -217,9 +231,6 @@ jobs:
             time_args+=(--artifact-time-label-s "$SNAPSHOT_LABEL")
           fi
           physical_args=()
-          if [[ "$PROFILE" == cloud_broad_* && "$MODE" == visible ]]; then
-            physical_args+=(--visible-response reference/data/nikon-d5100-response.json --visible-step-nm 10)
-          fi
           if [[ "$PROFILE" == cloud_broad_ground_solar ]]; then
             physical_args+=(--ground-solar-reference reference/data/astm-g173-visible.json --ground-albedo 0.2)
           fi

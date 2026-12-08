@@ -820,6 +820,10 @@
           ]
         }
       }
+    },
+    "broad_visible_response": {
+      "path": "reference/data/nikon-d5100-response.json",
+      "step_nm": 10
     }
   }
 }

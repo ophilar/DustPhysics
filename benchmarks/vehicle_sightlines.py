@@ -114,9 +114,13 @@ def run(args):
     # The final reference was already read and audited in the same pass.
     config=json.loads(read_bounded_file(args.config,max_bytes=16*1024**2))
     response_path=getattr(args,"visible_response",None)
+    step=getattr(args,"visible_step_nm",5)
+    if (args.imaging_output is not None and args.imaging_mode=="visible"
+            and args.imaging_profile.startswith("cloud_broad_") and response_path is None):
+        from benchmarks.foam_replay_plan import broad_visible_response
+        response_path,step,_=broad_visible_response(config)
     if response_path is not None:
         response=json.loads(read_bounded_file(response_path,max_bytes=1024**2))
-        step=getattr(args,"visible_step_nm",5)
         if step not in (5,10,20):
             raise ValueError("Require 5, 10 or 20 nm visible spacing")
         selected=[i for i,w in enumerate(response["wavelengths_nm"]) if (w-400)%step==0]

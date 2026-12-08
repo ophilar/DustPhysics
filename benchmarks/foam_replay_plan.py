@@ -7,6 +7,17 @@ import re
 import sys
 
 
+def broad_visible_response(scene):
+    """The configured broad-run camera grid, shared by planning and replay."""
+    spec=scene["imaging"]["broad_visible_response"]
+    source=Path(spec["path"])
+    response=json.loads(source.read_text())
+    step=spec["step_nm"]
+    if step not in (5,10,20) or response["wavelengths_nm"]!=list(range(400,701,5)):
+        raise ValueError("Invalid broad visible reference grid")
+    return source,step,[w for w in response["wavelengths_nm"] if (w-400)%step==0]
+
+
 def vehicle_matrix(replay, scene, kind):
     plan=replay["vehicle_replay"]
     nodes=plan["diagnostic_nodes"]
@@ -31,6 +42,10 @@ def vehicle_matrix(replay, scene, kind):
     elif kind=="broad":
         result=rows(["cloud_broad_dense"])
         result.append({"mode":"visible","wavelength_nm":nodes["visible"],"profile":"cloud_broad_ground_solar"})
+    elif kind=="broad_spectral":
+        result=[{"mode":mode,"wavelength_nm":"all","profile":profile}
+                for profile in ("cloud_broad_dense","cloud_broad_ground_solar")
+                for mode in (("visible","thermal") if profile=="cloud_broad_dense" else ("visible",))]
     elif kind=="wake":
         result=rows(plan["physical_profiles"]+plan["dense_profiles"])
     elif kind=="manual":
@@ -53,6 +68,10 @@ def spectral_matrix(names, scene, replay):
     """Group by band, profile, time and source; report incomplete diagnostics."""
     groups=defaultdict(set)
     profiles=scene["imaging"]["profiles"]
+    def expected_nodes(mode,profile):
+        if mode=="visible" and profile.startswith("cloud_broad_"):
+            return set(broad_visible_response(scene)[2])
+        return set(scene["imaging"]["cloud"]["spectral_responses"][mode]["wavelengths_nm"])
     for name in names:
         match=ARTIFACT.fullmatch(name.strip())
         if match is None:
@@ -63,8 +82,7 @@ def spectral_matrix(names, scene, replay):
         if profile not in profiles:
             raise ValueError(f"Unknown cloud profile {profile}")
         key=(mode,profile,suffix)
-        nodes=(set(scene["imaging"]["cloud"]["spectral_responses"][mode]["wavelengths_nm"])
-               if wave=="all" else {int(wave)})
+        nodes=expected_nodes(mode,profile) if wave=="all" else {int(wave)}
         if nodes & groups[key]:
             raise ValueError(f"Duplicate spectral node: {name}")
         groups[key].update(nodes)
@@ -74,7 +92,7 @@ def spectral_matrix(names, scene, replay):
     plan=replay["vehicle_replay"]
     partial=set(plan["physical_profiles"]+plan["dense_profiles"]+plan["camera_profiles"]+[plan["time_profile"],"cloud_broad_dense","cloud_broad_ground_solar"])
     for (mode,profile,suffix),actual in sorted(groups.items()):
-        expected=set(responses[mode]["wavelengths_nm"])
+        expected=expected_nodes(mode,profile)
         if not actual<=expected:
             raise ValueError(f"Unexpected spectral nodes in {(mode,profile,suffix)}")
         identity={"mode":mode,"profile":profile,"suffix":suffix}
@@ -89,7 +107,7 @@ def spectral_matrix(names, scene, replay):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("kind",choices=("push","full","parcel","wake","broad","manual","spectral"))
+    p.add_argument("kind",choices=("push","full","parcel","wake","broad","broad_spectral","manual","spectral"))
     p.add_argument("--replay",type=Path,default=Path("benchmarks/foam_replay_config.json"))
     p.add_argument("--scene",type=Path,default=Path("benchmarks/vehicle-sightlines.json"))
     a=p.parse_args()

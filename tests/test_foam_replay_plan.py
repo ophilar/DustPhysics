@@ -58,3 +58,19 @@ class ReplayPlanTests(unittest.TestCase):
         matrix,diagnostics=spectral_matrix(names,SCENE,REPLAY)
         self.assertFalse(matrix["include"])
         self.assertEqual(len(diagnostics),3)
+
+    def test_broad_spectral_matrix_uses_dense_grid(self):
+        rows=vehicle_matrix(REPLAY,SCENE,"broad_spectral")["include"]
+        self.assertEqual(len(rows),3)
+        self.assertTrue(all(r["wavelength_nm"]=="all" for r in rows))
+        profile="cloud_broad_ground_solar"
+        names=[f"vehicle-optical-replay-evidence-visible-{w}-{profile}" for w in range(400,701,10)]
+        matrix,diagnostics=spectral_matrix(names,SCENE,REPLAY)
+        self.assertEqual(len(matrix["include"]),1)
+        self.assertFalse(diagnostics)
+        matrix,diagnostics=spectral_matrix(names[:-1],SCENE,REPLAY)
+        self.assertFalse(matrix["include"])
+        self.assertEqual(diagnostics[0]["missing"],[700])
+        matrix,diagnostics=spectral_matrix([f"vehicle-optical-replay-evidence-visible-all-{profile}"],SCENE,REPLAY)
+        self.assertEqual(len(matrix["include"]),1)
+        self.assertFalse(diagnostics)
