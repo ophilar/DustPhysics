@@ -1,5 +1,5 @@
 {
-  "scope": "Literature-constrained illustrative volume-equivalent sphere mass distribution, not measured local entrainment. 2017 study reported about 60% above 10 µm and 20% above 20 µm; measured diameters are not assumed to be calibrated volume-equivalent diameters. Equal mass per logarithmic diameter within each coarse band is an explicit modeling assumption.",
+  "scope": "Literature-constrained illustrative source, using Zhao et al. (2017) approximate 5/35/40/20% mass in <2.5/2.5–10/10–20/>20 µm; assumed 0.5–50 µm support, equivalent-volume diameters and log-uniform mass inside each band. Not a measured local entrainment distribution.",
   "end_time_s": 6,
   "delta_t_s": 0.01,
   "write_interval_s": 0.5,
@@ -40,14 +40,19 @@
     }
   ],
   "size_distribution": {
-    "scope": "Literature-constrained illustrative volume-equivalent sphere mass distribution, not measured local entrainment. 2017 study reported about 60% above 10 µm and 20% above 20 µm; measured diameters are not assumed to be calibrated volume-equivalent diameters. Equal mass per logarithmic diameter within each coarse band is an explicit modeling assumption.",
+    "scope": "Literature-constrained illustrative source, using Zhao et al. (2017) approximate 5/35/40/20% mass in <2.5/2.5–10/10–20/>20 µm; assumed 0.5–50 µm support, equivalent-volume diameters and log-uniform mass inside each band. Not a measured local entrainment distribution.",
     "doi": "10.1080/02786826.2017.1347251",
     "diameter_coordinate": "assumed volume-equivalent diameter in metres",
     "bands": [
       {
         "lower_m": 5e-7,
+        "upper_m": 0.0000025,
+        "mass_fraction": 0.05
+      },
+      {
+        "lower_m": 0.0000025,
         "upper_m": 0.00001,
-        "mass_fraction": 0.4
+        "mass_fraction": 0.35
       },
       {
         "lower_m": 0.00001,
@@ -59,6 +64,7 @@
         "upper_m": 0.00005,
         "mass_fraction": 0.2
       }
-    ]
+    ],
+    "bins_per_band": 6
   }
 }

@@ -77,8 +77,9 @@ class VehicleDustSourceTests(unittest.TestCase):
         for bins in (4,8,16):
             expanded=expand_size_distribution(config,bins_per_band=bins)
             rows=expanded["sources"]
-            self.assertEqual(len(rows),2*3*bins)
+            self.assertEqual(len(rows),2*4*bins)
             total=fsum(row["mass_flux_kg_s"] for row in rows)
+            self.assertAlmostEqual(fsum(row["mass_flux_kg_s"] for row in rows if row["diameter_m"]<2.5e-6)/total,0.05)
             self.assertAlmostEqual(total,0.002)
             self.assertAlmostEqual(fsum(row["mass_flux_kg_s"] for row in rows if row["diameter_m"]>10e-6)/total,0.6)
             self.assertAlmostEqual(fsum(row["mass_flux_kg_s"] for row in rows if row["diameter_m"]>20e-6)/total,0.2)

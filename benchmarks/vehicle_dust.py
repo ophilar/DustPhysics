@@ -30,7 +30,7 @@ def foam_vector(v):
     return "("+" ".join(format(x,".17g") for x in v)+")"
 
 
-def expand_size_distribution(config, *, bins_per_band=8):
+def expand_size_distribution(config, *, bins_per_band=None):
     """Discretize explicit mass fractions in log diameter, conserving source mass.
 
     Each native injector remains fixed-size. Parcel rate is apportioned equally
@@ -38,12 +38,14 @@ def expand_size_distribution(config, *, bins_per_band=8):
     """
     from copy import deepcopy
     from math import fsum, exp, log, isclose
-    if type(bins_per_band) is not int or not 1 <= bins_per_band <= 128:
-        raise ValueError("Require 1–128 bins per mass band")
     result=deepcopy(config)
     distribution=result.pop("size_distribution",None)
     if distribution is None:
         return result
+    if bins_per_band is None:
+        bins_per_band=distribution.get("bins_per_band",8)
+    if type(bins_per_band) is not int or not 1 <= bins_per_band <= 128:
+        raise ValueError("Require 1–128 bins per mass band")
     bands=distribution["bands"]
     fractions=[positive(b["mass_fraction"]) for b in bands]
     if not isclose(fsum(fractions),1.,rel_tol=0.,abs_tol=1e-12):
