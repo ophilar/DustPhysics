@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        candidate: [binary64, arb, calcium, google-cr, irram]
+        candidate: [binary64, arb, native-arb, calcium, google-cr, irram]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -53,16 +53,18 @@ jobs:
           python -m benchmarks.precision_comparison emit irram "$RUNNER_TEMP/precision.cpp"
           g++ -O2 -std=c++14 -I"$RUNNER_TEMP/irram-install/include" "$RUNNER_TEMP/precision.cpp" -L"$RUNNER_TEMP/irram-install/lib" -Wl,-rpath,"$RUNNER_TEMP/irram-install/lib" -liRRAM -lmpfr -lgmp -pthread -o "$RUNNER_TEMP/precision"
           python -m benchmarks.precision_comparison compare irram "$RUNNER_TEMP/precision" | tee precision-result.json
-      - name: Build and qualify native Calcium
-        if: matrix.candidate == 'calcium'
+      - name: Build and qualify native FLINT
+        if: matrix.candidate == 'calcium' || matrix.candidate == 'native-arb'
         shell: bash
+        env:
+          CANDIDATE: ${{ matrix.candidate }}
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libflint-dev
           dpkg-query -W libflint-dev
-          python -m benchmarks.precision_comparison emit calcium "$RUNNER_TEMP/precision.c"
-          cc -O2 "$RUNNER_TEMP/precision.c" -lflint -o "$RUNNER_TEMP/calcium"
-          python -m benchmarks.precision_comparison compare calcium "$RUNNER_TEMP/calcium" | tee precision-result.json
+          python -m benchmarks.precision_comparison emit "$CANDIDATE" "$RUNNER_TEMP/precision.c"
+          cc -O2 "$RUNNER_TEMP/precision.c" -lflint -o "$RUNNER_TEMP/precision"
+          python -m benchmarks.precision_comparison compare "$CANDIDATE" "$RUNNER_TEMP/precision" | tee precision-result.json
       - name: Qualify FLINT and binary64
         if: matrix.candidate == 'arb' || matrix.candidate == 'binary64'
         shell: bash

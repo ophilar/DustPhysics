@@ -3,7 +3,7 @@
 A single exact-input expression corpus feeds FLINT Arb, Calcium, Google CR
 and iRRAM. Native engines use upstream arithmetic, not local implementations.
 Scale each observable to a fixed dimensionless magnitude; compare absolute
-error <= 2^-80. Timings measure cold complete subprocesses including startup.
+error <= 2^-80. Compare cold execution and amortized 100-corpus batches.
 """
 import argparse
 import ast
@@ -22,6 +22,7 @@ BITS = 96
 TARGET = 80
 WORKING = 512
 REPETITIONS = 3
+BATCHES = 100
 
 
 def corpus():
@@ -75,13 +76,9 @@ class NativeSource:
     def __init__(self,language):
         self.language=language
     def constant(self,q):
-        if self.language=="java":
-            return f'q("{q.numerator}","{q.denominator}")'
-        if self.language=="irram":
-            return f'q("{q.numerator}","{q.denominator}")'
-        return f"({q.numerator}/{q.denominator})"
+        return f'q("{q.numerator}","{q.denominator}")'
     def pi(self):
-        return {"java":"CR.PI","irram":"pi()","flint":"pi"}[self.language]
+        return {"java":"CR.PI","irram":"pi()"}[self.language]
     def unary(self,op,a):
         if self.language=="java":
             return f"({a}).{ {'neg':'negate'}.get(op,op) }()"
@@ -93,24 +90,33 @@ class NativeSource:
         return f"(({a}){ {'add':'+','sub':'-','mul':'*','div':'/'}[op] }({b}))"
 
 
-class CalciumSource:
-    """Emit direct, supported FLINT C calls with deterministic cleanup."""
-    def __init__(self):
+class FlintSource:
+    """Generate native calls for the same expression tree in either FLINT domain."""
+    def __init__(self,domain):
+        self.domain=domain
         self.lines=[]
         self.names=[]
     def new(self,operation):
         name=f"v{len(self.names)}"
         self.names.append(name)
-        self.lines.extend((f"ca_t {name}; ca_init({name},ctx);",operation.format(name=name)))
+        context=",ctx" if self.domain=="ca" else ""
+        self.lines.extend((f"{self.domain}_t {name}; {self.domain}_init({name}{context});",operation.format(name=name)))
         return name
     def constant(self,q):
-        return self.new('q({name},"'+str(q.numerator)+'","'+str(q.denominator)+'",ctx);')
+        tail="ctx" if self.domain=="ca" else "prec"
+        return self.new('q({name},"'+str(q.numerator)+'","'+str(q.denominator)+'",'+tail+');')
     def pi(self):
-        return self.new("ca_pi({name},ctx);")
+        return self.new("ca_pi({name},ctx);" if self.domain=="ca" else "arb_const_pi({name},prec);")
+    def operation(self,op,args):
+        tail=",ctx" if self.domain=="ca" else ("" if op=="neg" else ",prec")
+        return self.new(self.domain+"_"+op+"({name},"+",".join(args)+tail+");")
     def unary(self,op,a):
-        return self.new("ca_"+op+"({name},"+a+",ctx);")
+        return self.operation(op,[a])
     def binary(self,op,a,b):
-        return self.new("ca_"+op+"({name},"+a+","+b+",ctx);")
+        return self.operation(op,[a,b])
+    def cleanup(self):
+        context=",ctx" if self.domain=="ca" else ""
+        return [f"{self.domain}_clear({v}{context});" for v in reversed(self.names)]
 
 
 class Numeric:
@@ -140,34 +146,50 @@ def emit(language,path):
         lines=['import com.hp.creals.CR;', 'import java.math.BigInteger;',
                'public class PrecisionCases {',
                'static CR q(String n,String d) { return CR.valueOf(new BigInteger(n)).divide(CR.valueOf(new BigInteger(d))); }',
-               'public static void main(String[] args) {']
+               'public static void main(String[] args) {',
+               'for (int i=0; i<Integer.parseInt(args[0]); ++i) {']
         for name,source in corpus().items():
             expr=transform(source,NativeSource(language))
             lines.append(f'System.out.println("{name} "+({expr}).get_appr(-{BITS}));')
-        lines += ['}', '}']
-    elif language=="calcium":
-        lines=['#include <stdio.h>', '#include <flint/ca.h>', '#include <flint/acb.h>', '#include <flint/fmpq.h>',
-               'static void q(ca_t x,const char *n,const char *d,ca_ctx_t ctx) {',
-               'fmpq_t r; fmpq_init(r); fmpz_set_str(fmpq_numref(r),n,10); fmpz_set_str(fmpq_denref(r),d,10); fmpq_canonicalise(r); ca_set_fmpq(x,r,ctx); fmpq_clear(r); }',
-               'int main(void) {']
+        lines += ['}', '}', '}']
+    elif language in ("calcium","native-arb"):
+        calcium=language=="calcium"
+        domain="ca" if calcium else "arb"
+        context="ca_ctx_t ctx" if calcium else "slong prec"
+        setter="ca_set_fmpq(x,r,ctx)" if calcium else "arb_set_fmpq(x,r,prec)"
+        lines=['#include <stdio.h>', '#include <stdlib.h>', '#include <flint/ca.h>', '#include <flint/acb.h>', '#include <flint/fmpq.h>',
+               f'static void q({domain}_t x,const char *n,const char *d,{context}) {{',
+               'fmpq_t r; fmpq_init(r); fmpz_set_str(fmpq_numref(r),n,10); fmpz_set_str(fmpq_denref(r),d,10); fmpq_canonicalise(r); '+setter+'; fmpq_clear(r); }',
+               'int main(int argc,char **argv) {',
+               'if(argc!=2) return 2; for(int i=0;i<atoi(argv[1]);++i) {']
         for name,source in corpus().items():
-            backend=CalciumSource()
+            backend=FlintSource(domain)
             result=transform(source,backend)
-            lines.extend(['{ ca_ctx_t ctx; ca_ctx_init(ctx); acb_t out; acb_init(out);',*backend.lines,
-                          f'ca_get_acb(out,{result},{WORKING},ctx);',
-                          'if (!acb_is_finite(out) || !arb_contains_zero(acb_imagref(out))) { fprintf(stderr,"Calcium enclosure failed\\n"); return 1; }',
-                          f'printf("{name} "); arb_printn(acb_realref(out),60,0); puts("");',
-                          *(f'ca_clear({v},ctx);' for v in reversed(backend.names)),
-                          'acb_clear(out); ca_ctx_clear(ctx); }'])
-        lines+=['flint_cleanup(); return 0; }']
+            if calcium:
+                lines.extend(['{ ca_ctx_t ctx; ca_ctx_init(ctx); acb_t out; acb_init(out);',*backend.lines,
+                              'int ok=0;',
+                              f'for(slong prec=128;prec<={WORKING};prec*=2) {{ ca_get_acb(out,{result},prec,ctx);',
+                              f'if(acb_is_finite(out) && arb_contains_zero(acb_imagref(out)) && mag_cmp_2exp_si(arb_radref(acb_realref(out)),-{BITS})<=0) {{ ok=1; break; }} }}',
+                              'if(!ok) { fprintf(stderr,"Calcium enclosure failed\\n"); return 1; }',
+                              f'printf("{name} "); arb_printn(acb_realref(out),60,0); puts("");',
+                              *backend.cleanup(),'acb_clear(out); ca_ctx_clear(ctx); }'])
+            else:
+                lines.extend([f'for(slong prec=128;prec<={WORKING};prec*=2) {{',*backend.lines,
+                              f'int ok=arb_is_finite({result}) && mag_cmp_2exp_si(arb_radref({result}),-{BITS})<=0;',
+                              f'if(ok) {{ printf("{name} "); arb_printn({result},60,0); puts(""); }}',
+                              *backend.cleanup(),'if(ok) break;',
+                              f'if(prec=={WORKING}) {{ fprintf(stderr,"Arb precision exhausted\\n"); return 1; }} }}'])
+        lines+=['}', 'flint_cleanup(); return 0; }']
     else:
-        lines=['#include <iRRAM.h>', 'using namespace iRRAM;',
+        lines=['#include <iRRAM/lib.h>', '#include <cstdlib>', 'using namespace iRRAM;',
                'REAL q(const char* n,const char* d) { return REAL(INTEGER(n))/REAL(INTEGER(d)); }',
-               'void compute() {']
+               'int evaluate(const int &dummy) {']
         for name,source in corpus().items():
             expr=transform(source,NativeSource(language))
             lines.append(f'cout << "{name} " << swrite(scale({expr},{BITS}).as_INTEGER()) << "\\n";')
-        lines += ['}']
+        lines += ['return 0; }', 'int main(int argc,char **argv) {',
+                  'if(argc!=2) return 2; int batches=std::atoi(argv[1]);',
+                  'iRRAM_initialize(1,argv); for(int i=0;i<batches;++i) if(iRRAM_exec(evaluate,0)) return 1; return 0; }']
     Path(path).write_text("\n".join(lines)+"\n",encoding="utf-8")
 
 
@@ -207,41 +229,54 @@ def check(candidate,command):
         tolerance=arb(2)**(-TARGET)
         if any(not v.is_finite() or v.rad()>tolerance/1024 for v in reference.values()):
             raise ArithmeticError("Reference accuracy insufficient")
-        timings=[]; rss=[]; runs=[]
-        for _ in range(REPETITIONS):
-            with tempfile.TemporaryDirectory() as tmp:
-                measurement=Path(tmp)/"rss.txt"
-                start=time.perf_counter()
-                result=subprocess.run(["/usr/bin/time","-f","%M","-o",str(measurement),*command],
-                                      check=False,capture_output=True,text=True,timeout=60)
-                if result.returncode:
-                    raise RuntimeError(f"Candidate exit {result.returncode}: {result.stderr[-4000:]}")
-                timings.append(time.perf_counter()-start)
-                rss.append(int(measurement.read_text().strip()))
-            if candidate in ("google-cr","irram"):
-                rows=dict(line.split() for line in result.stdout.splitlines() if line.strip())
-                # Google CR get_appr(-p) guarantees <1 unit; iRRAM scaled
-                # as_INTEGER rounds with <1 unit error. Two units are a
-                # conservative enclosure for either result.
-                values={key:arb(fmpq(int(value),2**BITS),arb(2)**(1-BITS)) for key,value in rows.items()}
-            elif candidate=="calcium":
-                values={key:arb(value) for key,value in (line.split(maxsplit=1) for line in result.stdout.splitlines() if line.strip())}
-            else:
-                rows=json.loads(result.stdout)
-                if candidate=="binary64":
-                    values={key:Numeric("arb").constant(Fraction(float(value))) for key,value in rows.items()}
+        measurements={}
+        qualified=True
+        for batches in (1,BATCHES):
+            timings=[]; rss=[]; worst={key:arb(0) for key in reference}
+            for _ in range(REPETITIONS):
+                with tempfile.TemporaryDirectory() as tmp:
+                    measurement=Path(tmp)/"rss.txt"
+                    start=time.perf_counter()
+                    result=subprocess.run(["/usr/bin/time","-f","%M","-o",str(measurement),*command,str(batches)],
+                                          check=False,capture_output=True,text=True,timeout=60)
+                    if result.returncode:
+                        raise RuntimeError(f"Candidate exit {result.returncode}: {result.stderr[-4000:]}")
+                    timings.append(time.perf_counter()-start)
+                    rss.append(int(measurement.read_text().strip()))
+                if candidate in ("google-cr","irram","calcium","native-arb"):
+                    rows=[line.split(maxsplit=1) for line in result.stdout.splitlines() if line.strip()]
+                    expected=list(reference)*batches
+                    if [key for key,_ in rows]!=expected:
+                        raise ValueError("Missing, duplicated or reordered native observables")
+                    records=[dict(rows[i:i+len(reference)]) for i in range(0,len(rows),len(reference))]
                 else:
-                    values={key:arb(value) for key,value in rows.items()}
-            if values.keys()!=reference.keys():
-                raise ValueError("Missing or extra benchmark observables")
-            errors={key:abs(values[key]-ref).upper() for key,ref in reference.items()}
-            runs.append({key:{"value":str(values[key]),"absolute_error_bound":str(err),
-                              "qualified":bool(err<=tolerance)} for key,err in errors.items()})
-        qualified=all(row["qualified"] for run in runs for row in run.values())
+                    records=json.loads(result.stdout)
+                if len(records)!=batches:
+                    raise ValueError("Incorrect number of benchmark batches")
+                for rows in records:
+                    if rows.keys()!=reference.keys():
+                        raise ValueError("Missing or extra benchmark observables")
+                    for key,value in rows.items():
+                        if candidate in ("google-cr","irram"):
+                            actual=arb(fmpq(int(value),2**BITS),arb(2)**(1-BITS))
+                        elif candidate=="binary64":
+                            actual=Numeric("arb").constant(Fraction(float(value)))
+                        else:
+                            actual=arb(value)
+                        error=abs(actual-reference[key]).upper()
+                        if not error.is_finite():
+                            raise ArithmeticError(f"Non-finite error for {key}")
+                        if error>worst[key]:
+                            worst[key]=error
+            passed=all(err<=tolerance for err in worst.values())
+            qualified &= passed
+            measurements[str(batches)]={"median_seconds":statistics.median(timings),
+                                       "amortized_seconds_per_corpus":statistics.median(timings)/batches,
+                                       "peak_rss_kib":max(rss),"qualified":passed,
+                                       "worst_absolute_error_bounds":{key:str(err) for key,err in worst.items()}}
         report={"candidate":candidate,"target_absolute_bits":TARGET,"platform":platform.platform(),
-                "median_cold_seconds":statistics.median(timings),"peak_rss_kib":max(rss),
-                "qualified":qualified,"runs":runs,
-                "scope":"Fixed normalized scalar expressions; cold process comparison, not CFD/GPU throughput"}
+                "qualified":qualified,"measurements":measurements,
+                "scope":"Repeated fresh expressions and verified output; includes process startup, parsing and serialization. Not isolated kernel timing or GPU throughput."}
         print(json.dumps(report,indent=2))
         if candidate!="binary64" and not qualified:
             raise SystemExit("Candidate did not meet the matched-accuracy gate")
@@ -250,17 +285,17 @@ def check(candidate,command):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     sub=p.add_subparsers(dest="mode",required=True)
-    e=sub.add_parser("emit");e.add_argument("language",choices=("java","irram","calcium"));e.add_argument("path")
-    v=sub.add_parser("evaluate");v.add_argument("candidate",choices=("arb","binary64"))
-    c=sub.add_parser("compare");c.add_argument("candidate",choices=("arb","calcium","binary64","google-cr","irram"))
+    e=sub.add_parser("emit");e.add_argument("language",choices=("java","irram","calcium","native-arb"));e.add_argument("path")
+    v=sub.add_parser("evaluate");v.add_argument("candidate",choices=("arb","binary64"));v.add_argument("batches",type=int)
+    c=sub.add_parser("compare");c.add_argument("candidate",choices=("arb","native-arb","calcium","binary64","google-cr","irram"))
     c.add_argument("command",nargs=argparse.REMAINDER)
     a=p.parse_args()
     if a.mode=="emit":
         emit(a.language,a.path)
     elif a.mode=="evaluate":
-        print(json.dumps(python_candidate(a.candidate)))
+        print(json.dumps([python_candidate(a.candidate) for _ in range(a.batches)]))
     else:
-        if a.candidate in ("calcium","google-cr","irram") and not a.command:
+        if a.candidate in ("calcium","native-arb","google-cr","irram") and not a.command:
             p.error("Native candidate requires a compiled executable command")
         command=a.command or [sys.executable,"-m","benchmarks.precision_comparison","evaluate",a.candidate]
         check(a.candidate,command)

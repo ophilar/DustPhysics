@@ -285,3 +285,23 @@ enables shell pipefail. Child stderr is now retained on failure.
 The irrational-radius case is corrected to use sqrt(51), rather than
 sqrt(50) (both are irrational; the change makes the revised corpus
 explicitly versioned). Re-run all candidates against the same corpus.
+
+
+### Qualified cold results and repeated-workload comparison
+
+Run 48038044643 qualified all four advanced arithmetic candidates on the
+revised corpus. iRRAM: 2.572 ms / 6132 KiB; native Calcium: 2.738 ms /
+8656 KiB; Google CR: 58.109 ms / 44400 KiB; Python Arb: 79.379 ms /
+34276 KiB. Python binary64: 66.083 ms / 29212 KiB, below the 80-bit gate.
+All six values passed for each advanced candidate. These measurements
+include language startup on separate hosted runners.
+
+The next comparison adds native Arb via the same generated FLINT C
+expression tree as Calcium. Both native FLINT modes target the same
+absolute output-radius budget, with a bounded 128/256/512-bit schedule.
+Each candidate emits one corpus and then 100 fresh corpus evaluations
+per process, three repetitions each. Validate every result; report the
+worst absolute error, median amortized time and peak RSS. This reduces
+startup bias but includes parsing, formatting and transport; it is
+not an isolated arithmetic-kernel benchmark. No production backend
+selection or new runtime dependencies are made in this experiment.
