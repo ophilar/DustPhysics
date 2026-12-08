@@ -11,8 +11,12 @@ from pathlib import Path
 import re
 
 from .scattering import SphereCase, mie_cross_sections
+from scripts.source_acquisition import read_bounded_file
 
 SCHEMA = "dustphysics.aerosol-optics.v1"
+MAX_POPULATION_BINS=4096
+MAX_SPECTRAL_NODES=4096
+MAX_OPTICS_INPUT_BYTES=16*1024**2
 
 
 @dataclass(frozen=True)
@@ -35,7 +39,7 @@ def mass_optics(counts, density_kg_m3, spectrum):
     """Size-bin number weights; normalize by total particle mass, not air mass."""
     if not isfinite(density_kg_m3) or density_kg_m3 <= 0:
         raise ValueError("Require positive material density")
-    if not counts or any(not isfinite(d) or d <= 0 or not isfinite(n) or n < 0
+    if not counts or len(counts)>MAX_POPULATION_BINS or any(not isfinite(d) or d <= 0 or not isfinite(n) or n < 0
                          for d, n in counts.items()):
         raise ValueError("Require valid diameter population")
     total = fsum(counts.values())
@@ -47,8 +51,9 @@ def mass_optics(counts, density_kg_m3, spectrum):
     mass = density_kg_m3 * mean_volume
     if not isfinite(mass) or mass <= 0:
         raise ValueError("Nonrepresentable particle mass")
-    samples = tuple(spectrum)
-    if len(samples) < 2 or any(a.wavelength_m >= b.wavelength_m for a, b in zip(samples, samples[1:])):
+    from itertools import islice
+    samples=tuple(islice(spectrum,MAX_SPECTRAL_NODES+1))
+    if not 1<=len(samples)<=MAX_SPECTRAL_NODES or any(a.wavelength_m >= b.wavelength_m for a, b in zip(samples, samples[1:])):
         raise ValueError("Require increasing distinct spectral samples")
     rows = []
     for sample in samples:
@@ -68,7 +73,10 @@ def mass_optics(counts, density_kg_m3, spectrum):
 def export_optics(path, *, counts, density_kg_m3, spectrum, material_sha256, material_reference):
     if not re.fullmatch(r"[a-f0-9]{64}", material_sha256) or not material_reference.strip():
         raise ValueError("Require explicit material source fingerprint and reference")
-    samples = tuple(spectrum)
+    from itertools import islice
+    samples=tuple(islice(spectrum,MAX_SPECTRAL_NODES+1))
+    if not 2<=len(samples)<=MAX_SPECTRAL_NODES:
+        raise ValueError("Require bounded spectral export with at least two nodes")
     rows, volume, radius = mass_optics(counts, density_kg_m3, samples)
     report = {"schema": SCHEMA, "closure": "independent-homogeneous-spheres-unit-index-host",
               "solver": {"miepython": version("miepython")},
@@ -95,11 +103,16 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     material = TabulatedMaterial.from_yaml(args.material)
-    population = json.loads(args.population.read_text(encoding="utf-8"))
+    population=json.loads(read_bounded_file(args.population,max_bytes=MAX_OPTICS_INPUT_BYTES))
+    if not isinstance(population,list) or not 1<=len(population)<=MAX_POPULATION_BINS:
+        raise ValueError("Population bin budget exceeded")
     counts = {row["diameter_m"]: row["number_weight"] for row in population}
     if len(counts) != len(population):
         raise ValueError("Duplicate diameter bins")
-    samples = tuple(material.sample(w) for w in json.loads(args.wavelengths.read_text(encoding="utf-8")))
+    wavelengths=json.loads(read_bounded_file(args.wavelengths,max_bytes=MAX_OPTICS_INPUT_BYTES))
+    if not isinstance(wavelengths,list) or not 2<=len(wavelengths)<=MAX_SPECTRAL_NODES:
+        raise ValueError("Spectral node budget exceeded")
+    samples=tuple(material.sample(w) for w in wavelengths)
     export_optics(args.output, counts=counts, density_kg_m3=args.density, spectrum=samples,
                   material_sha256=material.source_sha256, material_reference=material.reference)
 

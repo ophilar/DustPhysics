@@ -4,21 +4,25 @@ from copy import deepcopy
 import json
 from pathlib import Path
 from random import Random
-from benchmarks.vehicle_imaging import acquisition_profile,cloud_condition_inventory
+from benchmarks.vehicle_imaging import acquisition_profile,cloud_condition_inventory,confirmation_batch_limit,confirmation_resource_usage
 from benchmarks.compare_native_renderers import expected_groups
-from dustphysics.cloud_acquisition import independent_confirmation_batches
+from dustphysics.cloud_acquisition import independent_confirmation_batches,integrated_batch_metrics
 from scripts.source_acquisition import read_bounded_file,sha256_file
 
 
 def plan(config,reports,*,mode,profile,rejection_halfwidth_pp,
-         radiance_relative_halfwidth_percent,min_batches,max_batches,seed):
+         radiance_relative_halfwidth_percent,min_batches,max_batches,seed,
+         max_primary_samples,max_raw_array_bytes):
     if type(seed) is not int or not 0<=seed<2**32:
         raise ValueError("Require explicit unsigned 32-bit confirmation seed")
+    if any(type(n) is not int for n in (min_batches,max_batches)) or not 2<=min_batches<=max_batches:
+        raise ValueError("Require explicit valid confirmation batch bounds")
     resolved,controls=acquisition_profile(config,mode,profile)
     if controls.get("objective")!="cloud":
         raise ValueError("Adaptive confirmation is for cloud acquisition only")
     groups=[]
     waves=set()
+    inventories={}
     pilot_seeds=set(resolved["imaging"][mode]["seeds"])
     first=None
     for report in reports:
@@ -29,17 +33,40 @@ def plan(config,reports,*,mode,profile,rejection_halfwidth_pp,
         expected_groups(report)
         if first is None:
             first=report
-        elif any(report[k]!=first[k] for k in ("snapshot","grid","native_variant","native_wheel","packages","loading_model")):
+        elif any(report[k]!=first[k] for k in ("snapshot","grid","native_variant","native_wheel","packages","loading_model",
+                                             "reference_loading_rays","radiance_units","radiation_component")):
             raise ValueError("Unmatched pilot provenance")
         wavelength=report["wavelength_nm"]
         if wavelength in waves:
             raise ValueError("Duplicate pilot wavelength")
         waves.add(wavelength)
-        groups.extend(case["replicates"] for _,case in cloud_condition_inventory(report).values())
+        inventories[wavelength]=cloud_condition_inventory(report)
+        groups.extend(case["replicates"] for _,case in inventories[wavelength].values())
+    if first is None:
+        raise ValueError("Require pilot condition evidence")
+    spectral=len(waves)>1
+    if spectral:
+        response=resolved["imaging"]["cloud"]["spectral_responses"][mode]
+        nodes=response["wavelengths_nm"]
+        if set(nodes)!=waves:
+            raise ValueError("Spectral confirmation requires all planned response nodes")
+        for key in inventories[nodes[0]]:
+            groups.extend(integrated_batch_metrics([w*1e-9 for w in nodes],
+                          [inventories[w][key][1]["replicates"] for w in nodes],
+                          response["response"]))
+    resource_limit=confirmation_batch_limit(resolved,mode,profile,first["reference_loading_rays"],len(waves),
+                                            max_primary_samples=max_primary_samples,max_raw_array_bytes=max_raw_array_bytes)
+    effective_max=min(max_batches,resource_limit)
+    if effective_max<min_batches:
+        raise ValueError("Aggregate budget cannot accommodate minimum confirmation batches")
     decision=independent_confirmation_batches(groups,
         rejection_halfwidth_pp=rejection_halfwidth_pp,
         radiance_relative_halfwidth_percent=radiance_relative_halfwidth_percent,
-        min_batches=min_batches,max_batches=max_batches)
+        min_batches=min_batches,max_batches=effective_max)
+    decision.update(resource_usage=confirmation_resource_usage(resolved,mode,profile,first["reference_loading_rays"],
+                                                                len(waves),decision["confirmation_batches"]),
+                    requested_max_batches=max_batches,effective_max_batches=effective_max,
+                    spectral_precision_planned=spectral)
     if decision["confirmation_batches"]>2**32-len(pilot_seeds):
         raise ValueError("Confirmation seed space exhausted")
     rng=Random(seed)
@@ -61,7 +88,10 @@ def plan(config,reports,*,mode,profile,rejection_halfwidth_pp,
                                     "wavelengths_nm":sorted(waves),
                                     "native_variant":first["native_variant"],"native_wheel":first["native_wheel"],
                                     "rejection_halfwidth_pp":rejection_halfwidth_pp,
-                                    "radiance_relative_halfwidth_percent":radiance_relative_halfwidth_percent}}
+                                    "radiance_relative_halfwidth_percent":radiance_relative_halfwidth_percent,
+                                    "spectral_precision_planned":spectral,
+                                    "max_primary_samples":max_primary_samples,
+                                    "max_raw_array_bytes":max_raw_array_bytes}}
     decision.update(profile=name,mode=mode,pilot_wavelengths_nm=sorted(waves),
                     pilot_seeds=sorted(pilot_seeds),confirmation_seeds=seeds,
                     pilot_snapshot=first["snapshot"])
@@ -80,13 +110,16 @@ def main():
     p.add_argument("--min-batches",type=int,required=True)
     p.add_argument("--max-batches",type=int,required=True)
     p.add_argument("--seed",type=int,required=True)
+    p.add_argument("--max-primary-samples",type=int,required=True)
+    p.add_argument("--max-raw-array-bytes",type=int,required=True)
     a=p.parse_args()
     def read(path):
         return json.loads(read_bounded_file(path,max_bytes=16*1024**2))
     result,decision=plan(read(a.config),[read(path) for path in a.pilot],
         mode=a.mode,profile=a.profile,rejection_halfwidth_pp=a.rejection_halfwidth_pp,
         radiance_relative_halfwidth_percent=a.radiance_relative_halfwidth_percent,
-        min_batches=a.min_batches,max_batches=a.max_batches,seed=a.seed)
+        min_batches=a.min_batches,max_batches=a.max_batches,seed=a.seed,
+        max_primary_samples=a.max_primary_samples,max_raw_array_bytes=a.max_raw_array_bytes)
     decision["pilot_report_sha256"]=[sha256_file(path) for path in a.pilot]
     with a.output.open("x") as stream:
         json.dump(result,stream,indent=2,allow_nan=False)

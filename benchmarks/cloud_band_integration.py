@@ -12,7 +12,7 @@ from benchmarks.vehicle_imaging import cloud_condition_inventory
 
 REPORT_BYTES=16*1024**2
 ARCHIVE_BYTES=256*1024**2
-from dustphysics.cloud_acquisition import cloud_maps, integrate_stokes, rejection_precision
+from dustphysics.cloud_acquisition import cloud_maps, integrate_stokes, rejection_precision,confirmation_precision_met
 
 
 def read_shards(root, *, max_archive_bytes=ARCHIVE_BYTES):
@@ -108,7 +108,16 @@ def run(root,output,mode,profile, *, solar_reference=None,max_archive_bytes=ARCH
                                                    max_frame_bytes=max_archive_bytes,shape=shape)
                                  for source,case in zip(sources,aligned,strict=True))
             images={name:load_integrated("_"+name) for name in ("observed","clean","dust_source")}
-            replicates=[load_integrated(f"_seed{seed}_observed") for seed in reference["seeds"]]
+            channel_replicates=[[] for _ in response["channels"]]
+            for seed in reference["seeds"]:
+                replicate=load_integrated(f"_seed{seed}_observed")
+                for ci,channel in enumerate(response["channels"]):
+                    prefix=f"condition{index}_{channel}"
+                    arrays[f"{prefix}_seed{seed}_observed"]=replicate[ci]
+                    _,m=cloud_maps(replicate[ci],images["clean"][ci],
+                                   first["configuration"]["imaging"]["analyzer_angles_deg"])
+                    channel_replicates[ci].append({"seed":seed,**m})
+                del replicate
         result={"view":reference["view"],"illumination":reference["illumination"],
                 "scenario":reference["scenario"],"reference_tau":key[1],
                 "loading_factor":reference["loading_factor"],"spectral_loading_factors":[case["loading_factor"] for case in aligned],"spectral_tau":[case["tau"] for case in aligned],
@@ -119,16 +128,17 @@ def run(root,output,mode,profile, *, solar_reference=None,max_archive_bytes=ARCH
             maps,metrics=cloud_maps(obs,bg,first["configuration"]["imaging"]["analyzer_angles_deg"])
             arrays.update({f"{prefix}_{name}":image[ci] for name,image in images.items()})
             arrays.update({f"{prefix}_{name}":image for name,image in maps.items()})
-            per_seed=[]
-            for seed,replicate in zip(reference["seeds"],replicates):
-                arrays[f"{prefix}_seed{seed}_observed"]=replicate[ci]
-                _,m=cloud_maps(replicate[ci],bg,first["configuration"]["imaging"]["analyzer_angles_deg"])
-                per_seed.append({"seed":seed,**m})
+            per_seed=channel_replicates[ci]
+            controls=first["configuration"]["imaging"]["profiles"][profile]
+            confirmation=controls.get("confirmation")
+            precision=rejection_precision(per_seed,target_halfwidth_pp=confirmation["rejection_halfwidth_pp"] if confirmation else .1)
             result["channels"].append({"channel":channel,"array_prefix":prefix,**metrics,
                 "dust_source_nonphysical_pixels":int(np.count_nonzero(
                     (source[...,0]<0)|(np.linalg.norm(source[...,1:],axis=-1)>source[...,0]))),
                 "replicates":per_seed,
-                "pilot_precision":rejection_precision(per_seed,target_halfwidth_pp=.1)})
+                "pilot_precision":precision})
+            if confirmation and confirmation["spectral_precision_planned"] and solar_reference is None:
+                result["channels"][-1]["confirmation_precision_met"]=confirmation_precision_met(precision,confirmation)
         report["conditions"].append(result)
         print(json.dumps({"mode":mode,"profile":profile,"radiation_component":report["radiation_component"],"illumination_spectrum":illumination_spectrum["kind"],
               "view":reference["view"]["name"],"reference_tau":key[1],"illumination":key[2],"scenario":key[3],

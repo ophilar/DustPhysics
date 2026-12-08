@@ -60,13 +60,8 @@ def cloud_maps(observed, clean, angles_deg):
     return maps,metrics
 
 
-def integrate_stokes(wavelengths_m, images, response):
-    """Trapezoidal spectral energy response, before nonlinear polarization maps.
-
-    Relative response samples are per incident spectral radiance, not QE.
-    Returns unnormalized integrated channel Stokes (C,H,W,4).
-    No extrapolation beyond the supplied optical nodes.
-    """
+def spectral_coefficients(wavelengths_m,response):
+    """Node coefficients for the shared trapezoidal energy quadrature."""
     wave=np.asarray(wavelengths_m,dtype=float)
     weight=np.asarray(response,dtype=float)
     if wave.ndim!=1 or len(wave)<2 or not np.all(np.isfinite(wave)) or np.any(np.diff(wave)<=0):
@@ -80,7 +75,12 @@ def integrate_stokes(wavelengths_m, images, response):
     widths=np.zeros_like(wave)
     widths[:-1]+=spacing/2
     widths[1:]+=spacing/2
-    coefficients=weight*widths[:,None]
+    return weight*widths[:,None]
+
+
+def integrate_stokes(wavelengths_m, images, response):
+    """Integrate signed Stokes into unnormalized energy channels (C,H,W,4)."""
+    coefficients=spectral_coefficients(wavelengths_m,response)
     result=None
     frames=iter(images)
     for coefficient in coefficients:
@@ -88,7 +88,7 @@ def integrate_stokes(wavelengths_m, images, response):
         if frame.ndim!=3 or frame.shape[-1]!=4 or not np.all(np.isfinite(frame)):
             raise ValueError("Require wavelength-aligned Stokes images")
         if result is None:
-            result=np.zeros((weight.shape[1],*frame.shape),dtype=float)
+            result=np.zeros((coefficients.shape[1],*frame.shape),dtype=float)
         elif frame.shape!=result.shape[1:]:
             raise ValueError("Require wavelength-aligned Stokes images")
         for channel,factor in zip(result,coefficient,strict=True):
@@ -220,3 +220,42 @@ def independent_confirmation_batches(pilot_groups, *, rejection_halfwidth_pp,
             "rejection_halfwidth_pp":rejection_halfwidth_pp,
             "radiance_relative_halfwidth_percent":radiance_relative_halfwidth_percent,
             "method":"independent fixed-size confirmation from pilot delta-method variance"}
+
+
+
+def integrated_batch_metrics(wavelengths_m,groups,response):
+    """Integrate paired per-seed linear radiance sums, retaining spectral covariance.
+
+    These are exactly the sufficient statistics for the fixed-angle
+    rejection ratio and total radiance, up to floating point summation
+    and passive analyzer roundoff. Do not integrate nonlinear ratios.
+    """
+    coefficients=spectral_coefficients(wavelengths_m,response)
+    groups=list(groups)
+    if len(groups)!=len(coefficients) or not groups[0]:
+        raise ValueError("Require complete paired spectral pilot")
+    seeds=[r["seed"] for r in groups[0]]
+    angles=[a["angle_deg"] for a in groups[0][0]["analyzers"]]
+    if len(set(seeds))!=len(seeds):
+        raise ValueError("Duplicate pilot seeds")
+    for rows in groups:
+        if ([r["seed"] for r in rows]!=seeds
+                or any([a["angle_deg"] for a in r["analyzers"]]!=angles for r in rows)):
+            raise ValueError("Unmatched spectral pilot seeds or analyzers")
+        rejection_precision(rows)
+    from math import fsum
+    return [[{"seed":seed,
+              "unfiltered_radiance_sum":fsum(float(w)*rows[j]["unfiltered_radiance_sum"]
+                                              for w,rows in zip(weights,groups,strict=True)),
+              "analyzers":[{"angle_deg":angle,
+                  "filtered_radiance_sum":fsum(float(w)*rows[j]["analyzers"][i]["filtered_radiance_sum"]
+                                               for w,rows in zip(weights,groups,strict=True))}
+                  for i,angle in enumerate(angles)]}
+             for j,seed in enumerate(seeds)] for weights in coefficients.T]
+
+
+def confirmation_precision_met(precision,targets):
+    widths=[a["nominal_95_halfwidth_pp"] for a in precision["analyzers"]]
+    radiance=precision["unfiltered_radiance_sum_precision"]["relative_nominal_95_halfwidth_percent"]
+    return (bool(widths) and all(h is not None and h<=targets["rejection_halfwidth_pp"] for h in widths)
+            and radiance is not None and radiance<=targets["radiance_relative_halfwidth_percent"])

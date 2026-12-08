@@ -36,3 +36,14 @@ class AerosolTests(unittest.TestCase):
             self.assertEqual(len(result["spectral"]), 2)
             with self.assertRaises(FileExistsError):
                 export_optics(path, **args)
+
+
+    def test_population_and_spectral_budget(self):
+        from dustphysics.aerosol import MAX_POPULATION_BINS,MAX_SPECTRAL_NODES
+        sample=MaterialSample(550e-9,1.5,0.)
+        with self.assertRaises(ValueError):
+            mass_optics({float(i+1):1 for i in range(MAX_POPULATION_BINS+1)},2500,[sample])
+        with self.assertRaises(ValueError):
+            mass_optics({1e-6:1},2500,(sample for _ in range(MAX_SPECTRAL_NODES+1)))
+        rows,_,_=mass_optics({1e-6:1},2500,[sample])
+        self.assertEqual(len(rows),1)

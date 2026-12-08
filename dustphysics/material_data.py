@@ -5,7 +5,7 @@ host-medium conversion. Source records describe absolute indices in vacuum;
 the sampled values are appropriate to the unit-index lossless host only.
 """
 from dataclasses import dataclass
-from pathlib import Path
+from scripts.source_acquisition import read_bounded_file
 from math import isfinite
 import hashlib
 
@@ -17,9 +17,9 @@ class TabulatedMaterial:
     rows: tuple
 
     @classmethod
-    def from_yaml(cls,path):
+    def from_yaml(cls,path,*,max_bytes=16*1024**2):
         import yaml
-        raw=Path(path).read_bytes()
+        raw=read_bounded_file(path,max_bytes=max_bytes)
         record=yaml.safe_load(raw)
         blocks=record["DATA"]
         if len(blocks)!=1 or blocks[0]["type"]!="tabulated nk":

@@ -223,6 +223,40 @@ def cloud_condition_inventory(report):
     return actual
 
 
+def confirmation_resource_usage(config,mode,profile,reference_rays,wavelength_count,batches):
+    """Exact primary-ray and raw array payload accounting for cloud acquisition."""
+    cloud,thermal,loads,lights,_=acquisition_conditions(config,mode,profile,reference_rays)
+    if not cloud:
+        raise ValueError("Confirmation budget is for cloud acquisition")
+    settings=config["imaging"]
+    band=settings[mode]
+    dimensions=(settings["film_width"],settings["film_height"],band["spp"],wavelength_count,batches)
+    if any(type(n) is not int or n<1 for n in dimensions):
+        raise ValueError("Require positive integer confirmation dimensions")
+    pixels=dimensions[0]*dimensions[1]
+    conditions=len(config["views"])*len(loads)*len(lights)*wavelength_count
+    scenarios=len(settings["cloud"]["temperature_cases"]) if thermal else 1
+    # Raw seed Stokes frames, derived scenario seed Stokes frames, three
+    # mean Stokes frames and six scalar maps plus three maps per analyzer.
+    derived=32*(batches+3)+8*(6+3*len(settings["analyzer_angles_deg"]))
+    raw=conditions*pixels*(32*batches+scenarios*derived)
+    if wavelength_count>1:
+        channels=len(settings["cloud"]["spectral_responses"][mode]["channels"])
+        raw+=(conditions//wavelength_count)*pixels*scenarios*channels*derived
+    return {"primary_samples":conditions*pixels*band["spp"]*batches,
+            "raw_array_bytes":raw}
+
+
+def confirmation_batch_limit(config,mode,profile,reference_rays,wavelength_count,*,max_primary_samples,max_raw_array_bytes):
+    if any(type(n) is not int or n<1 for n in (max_primary_samples,max_raw_array_bytes)):
+        raise ValueError("Require explicit positive aggregate confirmation budgets")
+    one=confirmation_resource_usage(config,mode,profile,reference_rays,wavelength_count,1)
+    two=confirmation_resource_usage(config,mode,profile,reference_rays,wavelength_count,2)
+    marginal=two["raw_array_bytes"]-one["raw_array_bytes"]
+    fixed=one["raw_array_bytes"]-marginal
+    return min(max_primary_samples//one["primary_samples"],(max_raw_array_bytes-fixed)//marginal)
+
+
 def validate_confirmation_identity(controls, *, snapshot, mode, wavelength_nm, variant, wheel):
     confirmation=controls.get("confirmation")
     if confirmation is not None:
@@ -264,6 +298,12 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
     if "wavelength_nm" in controls and wavelength_nm!=controls["wavelength_nm"]:
         raise ValueError("Wavelength does not match acquisition profile")
     cloud,thermal,cases,illuminations,seeds=acquisition_conditions(config,mode,profile,reference_rays)
+    if "confirmation" in controls:
+        budget=controls["confirmation"]
+        usage=confirmation_resource_usage(config,mode,profile,reference_rays,len(budget["wavelengths_nm"]),len(seeds))
+        if (usage["primary_samples"]>budget["max_primary_samples"]
+                or usage["raw_array_bytes"]>budget["max_raw_array_bytes"]):
+            raise ValueError("Aggregate confirmation budget exceeded")
     if thermal:
         scenarios=settings["cloud"]["temperature_cases"] if cloud else band["temperature_cases"]
         if not scenarios or len({item["name"] for item in scenarios})!=len(scenarios):
@@ -458,12 +498,8 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                                      "replicates":per_seed,
                                      "pilot_precision":rejection_precision(per_seed,target_halfwidth_pp=controls.get("confirmation",{}).get("rejection_halfwidth_pp",.1))}
                             if "confirmation" in controls:
-                                precision=summary["pilot_precision"]
-                                target=controls["confirmation"]
-                                halfwidths=[a["nominal_95_halfwidth_pp"] for a in precision["analyzers"]]
-                                radiance=precision["unfiltered_radiance_sum_precision"]["relative_nominal_95_halfwidth_percent"]
-                                summary["confirmation_precision_met"]=(all(h is not None and h<=target["rejection_halfwidth_pp"] for h in halfwidths)
-                                    and radiance is not None and radiance<=target["radiance_relative_halfwidth_percent"])
+                                from dustphysics.cloud_acquisition import confirmation_precision_met
+                                summary["confirmation_precision_met"]=confirmation_precision_met(summary["pilot_precision"],controls["confirmation"])
                             condition["cloud_cases"].append(summary)
                             print(json.dumps({"objective":"cloud","radiation_component":report["radiation_component"],"view":view["name"],"wavelength_m":wavelength,
                                 "loading":case,"illumination":kind,**{k:v for k,v in summary.items() if k!="replicates"}},

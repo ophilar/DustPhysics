@@ -420,7 +420,7 @@ count from both radiance and analyzer uncertainty, subject to explicit
 batch bounds. It produces a distinct confirmation profile, never modifies
 the reference. Example:
 
-python -m benchmarks.adaptive_cloud_plan --config benchmarks/vehicle-sightlines.json --pilot <pilot-report.json> --mode visible --profile cloud_diffuse_dense --rejection-halfwidth-pp 0.1 --radiance-relative-halfwidth-percent 2 --min-batches 4 --max-batches 32 --seed 20261208 --output confirmation.json --decision decision.json
+python -m benchmarks.adaptive_cloud_plan --config benchmarks/vehicle-sightlines.json --pilot <pilot-report.json> --mode visible --profile cloud_diffuse_dense --rejection-halfwidth-pp 0.1 --radiance-relative-halfwidth-percent 2 --min-batches 4 --max-batches 32 --seed 20261208 --max-primary-samples <budget> --max-raw-array-bytes <budget> --output confirmation.json --decision decision.json
 
 Run vehicle_sightlines using confirmation.json and the reported confirmation
 profile, on the same audited source, and check achieved precision. Pilot
@@ -455,3 +455,31 @@ remain required.
 
 Confirmation reports also record whether each condition meets both requested
 precision targets; an exhausted budget is not reported as convergence.
+
+
+### 2026-12-08 — closure consistency and aggregate budgets
+
+For particle-bearing planetary scenes, recompute the supplied mass-specific
+absorption, scattering and asymmetry from the same exact Mie population,
+density and material sample. Reject discrepancies beyond 64 binary64
+relative ulps rather than silently rendering inconsistent coefficients.
+Reuse the aerosol model for one-node validation; exported spectra still
+require at least two nodes. Aerosol input JSON and material YAML are bounded
+before parsing; population and spectrum limits reuse the planetary limits
+of 4096 bins and nodes.
+
+Require explicit primary-sample and raw-array budgets for adaptive
+confirmation, covering all planned wavelength, view, loading, illumination
+and temperature conditions and the integrated spectral arrays. These bound
+primary-ray effort and uncompressed array payload, not native renderer
+working memory, stochastic path length, JSON/HTML or archive overhead.
+Choose the largest permitted batch count only when predicted precision
+cannot be met within the budget. For complete spectral pilots, also plan
+from paired integrated linear radiance sums using the same trapezoidal
+response as the band integrator; preserve cross-wavelength seed covariance.
+Confirmation checks actual spectral precision for that response, excluding
+alternative solar weighting from the declared target. Broadband integration
+writes each seed's channels immediately to the private spool. Direct
+sightline fields are released before imaging starts.
+
+Fresh numerical, integration and device evidence remain required.

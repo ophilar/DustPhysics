@@ -5,11 +5,11 @@ Explicit spectral gas absorption and Rayleigh scattering, particle mass
 density, surface reflectance and stellar irradiance. No synthetic defaults,
 no atmospheric equilibrium solver, no custom ray marcher.
 """
-from math import isfinite
+from math import isfinite, isclose, ulp
 from pathlib import Path
 import json
 
-from .aerosol import SCHEMA
+from .aerosol import SCHEMA, MAX_POPULATION_BINS, MAX_SPECTRAL_NODES, MAX_OPTICS_INPUT_BYTES, mass_optics, SpectralOptics
 from .coupling import MaterialSample, Parcel
 from .imaging import native_polarized_scene, render_stokes, admit_polarized_renderer, CPU_VARIANT, CUDA_VARIANT
 from .phase import scattering_components
@@ -56,6 +56,21 @@ def _spectral_row(snapshot, optics, index):
             or not all(np.isfinite(v).all() and np.all(v>=0) for v in (rho,gas_a,gas_s))):
         raise ValueError("Require finite nonnegative aligned radial fields")
     a,s = props["absorption_m2_kg"],props["scattering_m2_kg"]
+    if np.any(rho>0):
+        # Extinction and angular weights must describe the very same size
+        # distribution and material, not unrelated externally supplied rows.
+        population=optics["population"]
+        if not 1<=len(population)<=MAX_POPULATION_BINS:
+            raise ValueError("Require bounded explicit particle population")
+        counts={item["diameter_m"]:item["number_weight"] for item in population}
+        if len(counts)!=len(population):
+            raise ValueError("Duplicate planetary particle diameters")
+        declared=SpectralOptics(**props)
+        (expected,),_,_=mass_optics(counts,optics["material"]["density_kg_m3"],[sample])
+        for name in ("absorption_m2_kg","scattering_m2_kg","asymmetry"):
+            actual,value=getattr(declared,name),getattr(expected,name)
+            if not isclose(actual,value,rel_tol=64*ulp(1.),abs_tol=0.):
+                raise ValueError(f"Particle optics disagrees with Mie population: {name}")
     albedo,irradiance = row["surface_reflectance"],row["stellar_irradiance_w_m2_m"]
     if not all(isfinite(v) for v in (a,s,albedo,irradiance)) or min(a,s,irradiance)<0 or not 0<=albedo<=1:
         raise ValueError("Nonphysical spectral coefficients or boundary conditions")
@@ -78,7 +93,7 @@ def spherical_scene(snapshot, optics, index):
     phase = {"type":"rayleigh_polarized"}
     if np.any(weight>0):
         population = optics["population"]
-        if not population or len(population)>4096:
+        if not population or len(population)>MAX_POPULATION_BINS:
             raise ValueError("Require bounded explicit particle population")
         parcels = [Parcel((0.,0.,0.),(0.,0.,0.),b["diameter_m"],b["number_weight"]) for b in population]
         settings = snapshot["angular"]
@@ -150,14 +165,14 @@ def render_snapshot(scene_path,optics_path,output,*,variant,seed,wheel=None,whee
         raise ValueError("Require explicit unsigned 32-bit seed")
     native_wheel=admit_polarized_renderer(variant,wheel=wheel,wheel_sha256=wheel_sha256)
     scene_raw=read_bounded_file(scene_path,max_bytes=64*1024**2)
-    optics_raw=read_bounded_file(optics_path,max_bytes=16*1024**2)
+    optics_raw=read_bounded_file(optics_path,max_bytes=MAX_OPTICS_INPUT_BYTES)
     scene_digest,optics_digest=(sha256(raw).hexdigest() for raw in (scene_raw,optics_raw))
     snapshot,optics=json.loads(scene_raw),json.loads(optics_raw)
     del scene_raw,optics_raw
     if snapshot.get("optics_sha256") is not None and snapshot["optics_sha256"] != optics_digest:
         raise ValueError("Particle optics differs from the scene fingerprint")
     waves = [r["wavelength_m"] for r in snapshot["spectral"]]
-    if (len(waves)<2 or len(waves)>4096 or len(waves)!=len(optics["spectral"])
+    if (len(waves)<2 or len(waves)>MAX_SPECTRAL_NODES or len(waves)!=len(optics["spectral"])
             or not all(isfinite(w) and w>0 for w in waves)
             or any(a>=b for a,b in zip(waves,waves[1:]))):
         raise ValueError("Require matched increasing spectral grids")

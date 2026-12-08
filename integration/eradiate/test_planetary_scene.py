@@ -48,9 +48,13 @@ class SphericalSceneTests(unittest.TestCase):
             (MaterialSample(wave,1.5,.01),MaterialSample(600e-9,1.5,.01)))
         optics["spectral"][0]=asdict(rows[0])
         optics["population"]=[{"diameter_m":1e-7,"number_weight":1.}]
+        optics["material"]={"density_kg_m3":2500}
         optics["refractive_index_samples"][0]["k"]=.01
         snapshot["particle_density_kg_m3"]=[1e-4,5e-5]
         snapshot["angular"]={"initial_intervals":16,"max_intervals":2048,"tolerance":.001}
         mixed=render_stokes(spherical_scene(snapshot,optics,0),seed=9,spp=4096)
         self.assertTrue(np.isfinite(mixed).all())
         self.assertGreater(mixed[...,0].mean(),0.)
+        optics["spectral"][0]["scattering_m2_kg"]*=2
+        with self.assertRaisesRegex(ValueError,"disagrees with Mie population"):
+            spherical_scene(snapshot,optics,0)

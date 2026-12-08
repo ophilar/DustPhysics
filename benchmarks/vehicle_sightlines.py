@@ -118,10 +118,10 @@ def run(args):
             rays.append({**view,**ray})
         if not rays:
             raise ValueError("Require explicit camera/target coordinates")
-        return cells,rays
+        return len(cells),rays
     reference_grid=UniformGrid(**config["grid"])
     reference_bins=ParcelBins(reference_moving,reference_grid)
-    cells,reference_rays=sightlines(reference_bins,reference_grid,config["views"])
+    occupied_cells,reference_rays=sightlines(reference_bins,reference_grid,config["views"])
     if args.imaging_output is not None:
         from benchmarks.vehicle_imaging import acquisition_profile
         config,controls=acquisition_profile(config,args.imaging_mode,args.imaging_profile)
@@ -131,8 +131,8 @@ def run(args):
         bins=reference_bins
     else:
         bins=ParcelBins(moving,grid)
-        cells,rays=sightlines(bins,grid,config["views"])
-    del reference_bins,reference_moving
+        occupied_cells,rays=sightlines(bins,grid,config["views"])
+    del reference_bins,reference_moving,moving
     report={"scope":"uncollided scene transmission only; no scattered radiance, thermal emission or polarization claim",
             "snapshot_sha256":selected["snapshot_sha256"],"snapshot_label_s":args.snapshot_label_s,
             "snapshot_inventory_series":series,"loading_reference_inventory":reference,
@@ -142,7 +142,7 @@ def run(args):
             "airborne_mass_kg":selected["inventory"]["airborne"]["export_kg"],
             "deposited_mass_kg":selected["inventory"]["deposited"]["export_kg"],"time_s":args.time_s,
             "mass_audit_sha256":sha256_file(args.mass_audit),
-            "occupied_cells":len(cells),"views":rays}
+            "occupied_cells":occupied_cells,"views":rays}
     with args.output.open("x") as stream:
         json.dump(report,stream,indent=2,allow_nan=False)
     print(json.dumps(rays,indent=2,allow_nan=False))

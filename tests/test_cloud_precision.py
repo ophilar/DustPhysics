@@ -92,3 +92,14 @@ class CloudPrecisionTests(unittest.TestCase):
         sd_percent=100*sqrt(4/3)/10
         self.assertLessEqual(t.ppf(.975,n-1)*sd_percent/sqrt(n),5.)
         self.assertGreater(t.ppf(.975,n-2)*sd_percent/sqrt(n-1),5.)
+
+
+    def test_spectral_pilot_preserves_paired_covariance(self):
+        from dustphysics.cloud_acquisition import integrated_batch_metrics
+        a=[dict(batch(i,i/2),seed=j) for j,i in enumerate((2.,8.,2.,8.))]
+        b=[dict(batch(i,i/2),seed=j) for j,i in enumerate((8.,2.,8.,2.))]
+        rows,=integrated_batch_metrics([1.,2.],[a,b],[[1.],[1.]])
+        self.assertEqual([r["unfiltered_radiance_sum"] for r in rows],[5.]*4)
+        self.assertEqual(rejection_precision(rows)["unfiltered_radiance_sum_precision"]["standard_error"],0.)
+        with self.assertRaises(ValueError):
+            integrated_batch_metrics([1.,2.],[a,b[::-1]],[[1.],[1.]])

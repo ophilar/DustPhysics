@@ -23,3 +23,11 @@ class MaterialDataTests(unittest.TestCase):
                 path.write_text("REFERENCES: test\nCOMMENTS: test\nDATA:\n"+content)
                 with self.assertRaises(ValueError):
                     TabulatedMaterial.from_yaml(path)
+
+
+    def test_material_input_byte_limit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"nk.yml"
+            path.write_text("X"*64)
+            with self.assertRaisesRegex(ValueError,"budget"):
+                TabulatedMaterial.from_yaml(path,max_bytes=32)
