@@ -10,6 +10,7 @@ import ast
 from fractions import Fraction
 import json
 import math
+import os
 from pathlib import Path
 import platform
 import statistics
@@ -18,9 +19,14 @@ import sys
 import tempfile
 import time
 
-BITS = 96
-TARGET = 80
+TARGET = int(os.environ.get("PRECISION_TARGET_BITS","80"))
+if TARGET not in (80,160,320):
+    raise ValueError("Supported experiment targets: 80, 160, 320 bits")
+BITS = TARGET + 16
+START = 1 << (BITS-1).bit_length()
 WORKING = 512
+REFERENCE_BITS = 1024
+PRINT_DIGITS = math.ceil((BITS+16)*math.log10(2))+8
 REPETITIONS = 3
 BATCHES = 100
 
@@ -168,15 +174,15 @@ def emit(language,path):
             if calcium:
                 lines.extend(['{ ca_ctx_t ctx; ca_ctx_init(ctx); acb_t out; acb_init(out);',*backend.lines,
                               'int ok=0;',
-                              f'for(slong prec=128;prec<={WORKING};prec*=2) {{ ca_get_acb(out,{result},prec,ctx);',
+                              f'for(slong prec={START};prec<={WORKING};prec*=2) {{ ca_get_acb(out,{result},prec,ctx);',
                               f'if(acb_is_finite(out) && arb_contains_zero(acb_imagref(out)) && mag_cmp_2exp_si(arb_radref(acb_realref(out)),-{BITS})<=0) {{ ok=1; break; }} }}',
                               'if(!ok) { fprintf(stderr,"Calcium enclosure failed\\n"); return 1; }',
-                              f'printf("{name} "); arb_printn(acb_realref(out),60,0); puts("");',
+                              f'printf("{name} "); arb_printn(acb_realref(out),{PRINT_DIGITS},0); puts("");',
                               *backend.cleanup(),'acb_clear(out); ca_ctx_clear(ctx); }'])
             else:
-                lines.extend([f'for(slong prec=128;prec<={WORKING};prec*=2) {{',*backend.lines,
+                lines.extend([f'for(slong prec={START};prec<={WORKING};prec*=2) {{',*backend.lines,
                               f'int ok=arb_is_finite({result}) && mag_cmp_2exp_si(arb_radref({result}),-{BITS})<=0;',
-                              f'if(ok) {{ printf("{name} "); arb_printn({result},60,0); puts(""); }}',
+                              f'if(ok) {{ printf("{name} "); arb_printn({result},{PRINT_DIGITS},0); puts(""); }}',
                               *backend.cleanup(),'if(ok) break;',
                               f'if(prec=={WORKING}) {{ fprintf(stderr,"Arb precision exhausted\\n"); return 1; }} }}'])
         lines+=['}', 'flint_cleanup(); return 0; }']
@@ -203,7 +209,7 @@ def python_candidate(name):
         tolerance=arb(2)**(-BITS)
         answer={}
         for key,s in corpus().items():
-            for bits in (128,256,512):
+            for bits in (bits for bits in (128,256,512) if bits>=START):
                 with ctx.workprec(bits):
                     value=transform(s,Numeric("arb"))
                 if value.is_finite() and value.rad()<=tolerance:
@@ -216,9 +222,9 @@ def python_candidate(name):
 
 def check(candidate,command):
     from flint import arb,ctx,fmpq
-    # The reference uses 512-bit Arb evaluation of independent expressions.
+    # The reference uses 1024-bit Arb evaluation of independent expressions.
     # The nominal collision case also agrees with the retained rational witness.
-    with ctx.workprec(WORKING):
+    with ctx.workprec(REFERENCE_BITS):
         reference={key:transform(s,Numeric("arb")) for key,s in corpus().items()}
         import runpy
         witness=runpy.run_path(str(Path(__file__).resolve().parents[1]/"reference/rational_collision_enclosure.py"))
@@ -276,6 +282,8 @@ def check(candidate,command):
                                        "worst_absolute_error_bounds":{key:str(err) for key,err in worst.items()}}
         report={"candidate":candidate,"target_absolute_bits":TARGET,"platform":platform.platform(),
                 "qualified":qualified,"measurements":measurements,
+                "requested_output_bits":BITS,"working_precision_limit":WORKING,
+                "reference_bits":REFERENCE_BITS,
                 "scope":"Repeated fresh expressions and verified output; includes process startup, parsing and serialization. Not isolated kernel timing or GPU throughput."}
         print(json.dumps(report,indent=2))
         if candidate!="binary64" and not qualified:

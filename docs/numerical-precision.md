@@ -305,3 +305,36 @@ worst absolute error, median amortized time and peak RSS. This reduces
 startup bias but includes parsing, formatting and transport; it is
 not an isolated arithmetic-kernel benchmark. No production backend
 selection or new runtime dependencies are made in this experiment.
+
+
+### Same-runner precision scaling
+
+Run 48039606320 qualified all five advanced implementations in both
+single-corpus and 100-corpus modes. The 100-corpus median amortized
+times and conservative maximum absolute error bounds were:
+
+| Backend | microseconds/corpus | peak KiB | maximum absolute error (rounded upward) |
+|---|---:|---:|---:|
+| native Arb | 55.581 | 5996 | 4.1e-37 |
+| iRRAM | 283.202 | 6104 | 3.2e-29 |
+| native Calcium | 356.854 | 8744 | 7.6e-44 |
+| Google CR | 2519.417 | 143692 | 3.2e-29 |
+| Python Arb | 4390.577 | 34808 | 4.1e-37 |
+| binary64 control | 3428.571 | 29528 | 1 |
+
+These are matched acceptance thresholds, not identical achieved
+precision: the CRA adapters return a conservative dyadic enclosure
+at 96 requested bits, while FLINT can overshoot the requested radius.
+The direct C results use Ubuntu FLINT 3.0.1-3.1build1; Python-FLINT
+0.9.0 is the separate reviewed wheel. These are empirical end-to-end
+results, not intrinsic kernel throughput.
+
+The next bounded iteration runs all candidates sequentially on the
+same runner, at 80, 160 and 320 absolute target bits, with a 16-bit
+output guard and 512-bit maximum FLINT working precision. A 1024-bit
+referee checks all results at every target. Generate the same corpus
+for each backend from its single expression source; compilation is
+outside the timed process. Retain explicit failed qualification as
+evidence and do not select a production backend until the comparison
+is complete. Native FLINT Arb currently leads runtime, while iRRAM
+is the faster genuine CRA candidate in the prior experiment.
