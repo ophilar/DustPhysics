@@ -133,11 +133,16 @@ def isothermal_emission_from_boundary_response(wavelength_m, temperature_k,
     """
     import numpy as np
     boundary=np.asarray(unit_boundary_stokes,dtype=np.float64)
+    return isothermal_boundary_emission(boundary,planck_wavelength(wavelength_m,temperature_k))
+
+
+def isothermal_boundary_emission(boundary,radiance):
+    import numpy as np
     if boundary.ndim<1 or boundary.shape[-1]!=4 or not np.all(np.isfinite(boundary)):
         raise ValueError("Require finite unit-boundary Stokes response (...,4)")
-    residual=-boundary.copy()
+    residual=-boundary
     residual[...,0]+=1.
-    return planck_wavelength(wavelength_m,temperature_k)*residual
+    return radiance*residual
 
 
 def isothermal_cloud_acquisition(wavelength_m, *, dust_k, environment_k, unit_boundary):
@@ -146,7 +151,7 @@ def isothermal_cloud_acquisition(wavelength_m, *, dust_k, environment_k, unit_bo
     boundary=np.asarray(unit_boundary,dtype=np.float64)
     ambient=planck_wavelength(wavelength_m,environment_k)
     dust=planck_wavelength(wavelength_m,dust_k)
-    emitted=isothermal_emission_from_boundary_response(wavelength_m,dust_k,boundary)
+    emitted=isothermal_boundary_emission(boundary,dust)
     observed=planck_contrast(wavelength_m,environment_k,dust_k,first_radiance=ambient,second_radiance=dust)*boundary
     observed[...,0]+=dust
     clean=np.zeros_like(boundary)

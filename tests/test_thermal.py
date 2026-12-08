@@ -51,3 +51,18 @@ class ThermalSourceTests(unittest.TestCase):
             self.assertAlmostEqual(actual/exact,1.,places=11)
             self.assertEqual(planck_contrast(wave,300.,hot),-actual)
             self.assertEqual(planck_contrast(wave,300.,300.),0.)
+
+
+    def test_isothermal_reuses_radiance_without_mutating_boundary(self):
+        import numpy as np
+        from dustphysics.thermal import isothermal_cloud_acquisition,isothermal_emission_from_boundary_response
+        w=1e-5
+        boundary=np.array([[.5,.01,-.02,.03],[1.,0.,0.,0.]])
+        original=boundary.copy()
+        observed,clean,emitted=isothermal_cloud_acquisition(w,dust_k=300.,environment_k=350.,unit_boundary=boundary)
+        np.testing.assert_array_equal(boundary,original)
+        np.testing.assert_array_equal(emitted,isothermal_emission_from_boundary_response(w,300.,boundary))
+        np.testing.assert_allclose(observed,emitted+planck_wavelength(w,350.)*boundary,rtol=1e-13,atol=0)
+        np.testing.assert_allclose(clean[:,0],planck_wavelength(w,350.))
+        with self.assertRaises(ValueError):
+            isothermal_cloud_acquisition(w,dust_k=300.,environment_k=350.,unit_boundary=[1.,2.])
