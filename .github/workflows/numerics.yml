@@ -24,6 +24,7 @@ jobs:
         with:
           python-version: '3.14'
       - run: python -m pip install --require-hashes --only-binary=':all:' -r locks/base.txt
+      - run: python -m compileall -q dustphysics benchmarks scripts tests
       - run: python -m unittest discover -s tests
       - run: python replay_reference.py
       - run: python -m benchmarks.natural_dust --source reference/data/di-biagio-2019-table4.json --output natural-dust-evidence.json --radii-m 1e-7 5e-7 2e-6 5e-6

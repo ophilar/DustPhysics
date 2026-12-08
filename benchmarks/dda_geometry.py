@@ -148,7 +148,7 @@ def averaged_mineral_morphology(executable, output, material, measured, orientat
                               ("prolate",AxisymmetricGeometry("ellipsoid",1.5))):
             eff,theta,matrix=native_geometry(case,geometry,grid,executable,
                 output/f"{name}-{grid}-{level}",intervals=180,
-                residual_exponent=8,timeout_seconds=1800,orientation_parameters=parameters
+                residual_exponent=8,timeout_seconds=1800,orientation_parameters=parameters)
             mu,intensity=normalized_intensity(theta,matrix)
             values=matrix[::-1]
             integral=2*pi*np.trapezoid(values[:,0,0],mu)
