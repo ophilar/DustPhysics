@@ -104,7 +104,17 @@ def run(args):
                   and item["time_s"]==args.time_s)
     # The final reference was already read and audited in the same pass.
     config=json.loads(read_bounded_file(args.config,max_bytes=16*1024**2))
-    samples,provenance=spectrum(args.shortwave,args.longwave)
+    response_path=getattr(args,"visible_response",None)
+    if response_path is not None:
+        response=json.loads(read_bounded_file(response_path,max_bytes=1024**2))
+        nodes=response["wavelengths_nm"]
+        if 520 not in nodes or response["channels"]!=["R","G","B"] or len(response["response"])!=len(nodes):
+            raise ValueError("Require RGB response on a grid including the 520 nm loading reference")
+        config["imaging"]["visible"]["wavelengths_nm"]=nodes
+        config["imaging"]["cloud"]["spectral_responses"]["visible"]={**response,"sha256":sha256_file(response_path)}
+        samples,provenance=spectrum(args.shortwave,args.longwave,visible_nm=nodes)
+    else:
+        samples,provenance=spectrum(args.shortwave,args.longwave)
     from dustphysics.scattering import MiePreparation
     preparation=MiePreparation()
     def sightlines(parcels, grid, views):
@@ -179,6 +189,7 @@ if __name__=="__main__":
     p.add_argument("--time-s",type=float)
     p.add_argument("--artifact-time-label-s",type=Decimal,
                    help="Positive native output label; default final frame. All frames share the final-frame loading reference.")
+    p.add_argument("--visible-response",type=Path,help="Explicit measured RGB response grid; defaults to historical coarse screen")
     p.add_argument("--imaging-output",type=Path,help="Native Eradiate source-separated image evidence")
     p.add_argument("--imaging-mode",choices=("visible","thermal"))
     wavelengths=p.add_mutually_exclusive_group()

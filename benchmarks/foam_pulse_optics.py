@@ -55,7 +55,27 @@ def snapshot_paths(base, expected_times):
     return dict(sorted(snapshots.items()))
 
 
-def spectrum(shortwave, longwave):
+def shortwave_samples(short, wavelengths_nm):
+    """Interpolate k only inside measured support; n is the published mean."""
+    import numpy as np
+    matches=[s for s in short["samples"] if s["name"]==SOURCE]
+    if len(matches)!=1:
+        raise ValueError("Require unique shortwave source")
+    row=matches[0]
+    waves=np.asarray(short["wavelengths_nm"],dtype=float)
+    requested=np.asarray(wavelengths_nm,dtype=float)
+    if (waves.ndim!=1 or len(waves)<2 or not np.all(np.isfinite(waves))
+            or np.any(np.diff(waves)<=0) or requested.ndim!=1 or not requested.size
+            or not np.all(np.isfinite(requested)) or np.any(np.diff(requested)<=0)
+            or requested[0]<waves[0] or requested[-1]>waves[-1]
+            or len(row["k"])!=len(waves)
+            or not np.all(np.isfinite(row["k"])) or np.any(np.asarray(row["k"])<0)):
+        raise ValueError("Invalid or unsupported shortwave grid")
+    return [MaterialSample(float(w)*1e-9,row["n_sw"],float(k))
+            for w,k in zip(requested,np.interp(requested,waves,row["k"]))]
+
+
+def spectrum(shortwave, longwave, *, visible_nm=VISIBLE_NM):
     short_raw=read_bounded_file(shortwave,max_bytes=1024**2)
     short=json.loads(short_raw)
     matches=[s for s in short["samples"] if s["name"]==SOURCE]
@@ -67,7 +87,7 @@ def spectrum(shortwave, longwave):
         raise ValueError("Invalid shortwave source grid")
     if len(row["sigma_k"]) != len(waves) or not all(isfinite(v) and v >= 0 for v in [row["sigma_n_sw"],*row["sigma_k"]]):
         raise ValueError("Invalid reported shortwave uncertainties")
-    visible=[MaterialSample(w*1e-9,row["n_sw"],row["k"][waves.index(w)]) for w in VISIBLE_NM]
+    visible=shortwave_samples(short,visible_nm)
     provenance, tables=read_original_tables(longwave,max_uncompressed_bytes=100000000)
     longrows=[tables[SOURCE][GRID.index(Decimal(w))] for w in LWIR_UM]
     if [row.material.wavelength_m for row in longrows] != [float(Decimal(w)*Decimal('0.000001')) for w in LWIR_UM]:
@@ -76,7 +96,8 @@ def spectrum(shortwave, longwave):
         "source_name":SOURCE,"shortwave":{"doi":short["doi"],"sha256":hashlib.sha256(short_raw).hexdigest(),
             "status":"publisher Table 4 reconciled; spectral mean n",
             "publisher_table_sha256":short["publisher_table_sha256"],"sigma_n_sw":row["sigma_n_sw"],
-            "selected_sigma_k":[{"wavelength_m":s.wavelength_m,"sigma_k":row["sigma_k"][waves.index(w)]} for s,w in zip(visible,VISIBLE_NM)],
+            "selected_sigma_k":[{"wavelength_m":s.wavelength_m,"sigma_k":row["sigma_k"][waves.index(w)] if w in waves else None} for s,w in zip(visible,visible_nm)],
+            "k_interpolation":"piecewise linear within measured wavelength support; interpolated uncertainty not inferred",
             "uncertainty_scope":"reported marginal standard deviations; nominal simulation, no covariance inference"},
         "longwave":{"doi":"10.5194/acp-17-1901-2017","provenance":provenance,
                     "selected_rows":[asdict(r) for r in longrows]},

@@ -1,0 +1,64 @@
+{
+  "scope": "Literature-constrained illustrative volume-equivalent sphere mass distribution, not measured local entrainment. 2017 study reported about 60% above 10 µm and 20% above 20 µm; measured diameters are not assumed to be calibrated volume-equivalent diameters. Equal mass per logarithmic diameter within each coarse band is an explicit modeling assumption.",
+  "end_time_s": 6,
+  "delta_t_s": 0.01,
+  "write_interval_s": 0.5,
+  "air_density_kg_m3": 1.2,
+  "particle_density_kg_m3": 2650,
+  "sources": [
+    {
+      "position_m": [
+        4.5,
+        -0.8,
+        0.15
+      ],
+      "velocity_m_s": [
+        3,
+        0,
+        4
+      ],
+      "start_s": 0,
+      "duration_s": 6,
+      "mass_flux_kg_s": 0.001,
+      "parcels_per_second": 2000
+    },
+    {
+      "position_m": [
+        4.5,
+        0.8,
+        0.15
+      ],
+      "velocity_m_s": [
+        3,
+        0,
+        4
+      ],
+      "start_s": 0,
+      "duration_s": 6,
+      "mass_flux_kg_s": 0.001,
+      "parcels_per_second": 2000
+    }
+  ],
+  "size_distribution": {
+    "scope": "Literature-constrained illustrative volume-equivalent sphere mass distribution, not measured local entrainment. 2017 study reported about 60% above 10 µm and 20% above 20 µm; measured diameters are not assumed to be calibrated volume-equivalent diameters. Equal mass per logarithmic diameter within each coarse band is an explicit modeling assumption.",
+    "doi": "10.1080/02786826.2017.1347251",
+    "diameter_coordinate": "assumed volume-equivalent diameter in metres",
+    "bands": [
+      {
+        "lower_m": 5e-7,
+        "upper_m": 0.00001,
+        "mass_fraction": 0.4
+      },
+      {
+        "lower_m": 0.00001,
+        "upper_m": 0.00002,
+        "mass_fraction": 0.4
+      },
+      {
+        "lower_m": 0.00002,
+        "upper_m": 0.00005,
+        "mass_fraction": 0.2
+      }
+    ]
+  }
+}

@@ -2,7 +2,7 @@ import unittest
 import tempfile
 from pathlib import Path
 
-from benchmarks.vehicle_dust import injections, foam_dictionary_path, refine_parcel_rate
+from benchmarks.vehicle_dust import injections, foam_dictionary_path, refine_parcel_rate, expand_size_distribution
 
 
 class VehicleDustSourceTests(unittest.TestCase):
@@ -68,3 +68,19 @@ class VehicleDustSourceTests(unittest.TestCase):
             binary.symlink_to(outside)
             with self.assertRaisesRegex(ValueError,"Untrusted"):
                 foam_dictionary_path(upstream,appbin)
+
+    def test_literature_mass_distribution(self):
+        import json
+        from math import fsum
+        source=Path(__file__).resolve().parents[1]/"benchmarks/vehicle-dust-source-broad.json"
+        config=json.loads(source.read_text())
+        for bins in (4,8,16):
+            expanded=expand_size_distribution(config,bins_per_band=bins)
+            rows=expanded["sources"]
+            self.assertEqual(len(rows),2*3*bins)
+            total=fsum(row["mass_flux_kg_s"] for row in rows)
+            self.assertAlmostEqual(total,0.002)
+            self.assertAlmostEqual(fsum(row["mass_flux_kg_s"] for row in rows if row["diameter_m"]>10e-6)/total,0.6)
+            self.assertAlmostEqual(fsum(row["mass_flux_kg_s"] for row in rows if row["diameter_m"]>20e-6)/total,0.2)
+            self.assertAlmostEqual(injections(expanded)[1],0.012)
+            self.assertAlmostEqual(fsum(row["parcels_per_second"] for row in rows),4000)

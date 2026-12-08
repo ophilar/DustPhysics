@@ -30,6 +30,49 @@ def foam_vector(v):
     return "("+" ".join(format(x,".17g") for x in v)+")"
 
 
+def expand_size_distribution(config, *, bins_per_band=8):
+    """Discretize explicit mass fractions in log diameter, conserving source mass.
+
+    Each native injector remains fixed-size. Parcel rate is apportioned equally
+    by component, independently of the physical number and mass fractions.
+    """
+    from copy import deepcopy
+    from math import fsum, exp, log, isclose
+    if type(bins_per_band) is not int or not 1 <= bins_per_band <= 128:
+        raise ValueError("Require 1–128 bins per mass band")
+    result=deepcopy(config)
+    distribution=result.pop("size_distribution",None)
+    if distribution is None:
+        return result
+    bands=distribution["bands"]
+    fractions=[positive(b["mass_fraction"]) for b in bands]
+    if not isclose(fsum(fractions),1.,rel_tol=0.,abs_tol=1e-12):
+        raise ValueError("Mass fractions must sum to one")
+    components=[]
+    previous=None
+    for band,fraction in zip(bands,fractions):
+        low,high=positive(band["lower_m"]),positive(band["upper_m"])
+        if low>=high or (previous is not None and low!=previous):
+            raise ValueError("Require contiguous increasing diameter bands")
+        previous=high
+        for i in range(bins_per_band):
+            diameter=exp(log(low)+(log(high)-log(low))*(i+.5)/bins_per_band)
+            components.append((diameter,fraction/bins_per_band))
+    sources=[]
+    for item in result["sources"]:
+        if "diameter_m" in item:
+            raise ValueError("Distribution sources cannot also specify diameter")
+        flux=positive(item["mass_flux_kg_s"])
+        rate=positive(item["parcels_per_second"])
+        for diameter,fraction in components:
+            sources.append({**item,"diameter_m":diameter,
+                            "mass_flux_kg_s":flux*fraction,
+                            "parcels_per_second":rate/len(components)})
+    result["sources"]=sources
+    result["size_distribution_provenance"]={**distribution,"bins_per_band":bins_per_band}
+    return result
+
+
 def refine_parcel_rate(config, factor):
     """Increase computational sampling, without changing any physical source.
 
@@ -115,9 +158,10 @@ def foam_dictionary_path(upstream, appbin):
 def configure(case, source, carrier_time, upstream, *, parcel_rate_factor=1):
     from hashlib import sha256
     raw=read_bounded_file(source,max_bytes=1024**2)
-    config=refine_parcel_rate(json.loads(raw),parcel_rate_factor)
+    original=json.loads(raw)
+    config=refine_parcel_rate(expand_size_distribution(original),parcel_rate_factor)
     canonical_digest=sha256(raw).hexdigest()
-    if parcel_rate_factor!=1:
+    if parcel_rate_factor!=1 or "size_distribution" in original:
         raw=json.dumps(config,indent=2,allow_nan=False).encode()+b"\n"
     foam_dictionary=foam_dictionary_path(upstream,os.environ["FOAM_APPBIN"])
     models,expected=injections(config)
