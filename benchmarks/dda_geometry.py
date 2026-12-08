@@ -12,6 +12,7 @@ from dustphysics.pair_reference import pair_reference
 from dustphysics.dda_geometry import AxisymmetricGeometry,native_geometry,normalized_intensity
 from benchmarks.foam_pulse_optics import shortwave_samples
 from dustphysics.polarization import mueller_from_weights
+from benchmarks.measured_dust_polarization import linear_depolarization
 from dustphysics.scattering import mie_cross_sections
 from scripts.source_acquisition import read_bounded_file,sha256_file
 
@@ -140,10 +141,16 @@ def averaged_mineral_morphology(executable, output, material, measured, orientat
                                 "symmetry_l1":.001,"sphere_mie_l1":.01,
                                 "efficiency_relative":.02}}
     previous={}
-    for grid,level,parameters in ((24,"fine",orientation_fine),
-                                  (32,"fine",orientation_fine),
-                                  (40,"coarse",orientation_coarse),
-                                  (40,"fine",orientation_fine)):
+    grids=(24,32,40) if diameter_um<=.5 else (32,40,48)
+    report["lattice_grids"]=list(grids)
+    report["admission_budget"]["backscatter_ratio"]=.01
+    # Only compare laboratory measurements at the simulated wavelength.
+    references=[r for r in observation.get("backscatter_linear_depolarization",[])
+                if r["wavelength_nm"]==observation["wavelength_nm"]]
+    for grid,level,parameters in ((grids[0],"fine",orientation_fine),
+                                  (grids[1],"fine",orientation_fine),
+                                  (grids[-1],"coarse",orientation_coarse),
+                                  (grids[-1],"fine",orientation_fine)):
         for name,geometry in (("sphere",None),("oblate",AxisymmetricGeometry("ellipsoid",2/3)),
                               ("prolate",AxisymmetricGeometry("ellipsoid",1.5))):
             eff,theta,matrix=native_geometry(case,geometry,grid,executable,
@@ -177,17 +184,37 @@ def averaged_mineral_morphology(executable, output, material, measured, orientat
                  "sphere_m12_signed_l1":float(2*pi*np.trapezoid(abs(normalized[:,0,1]-expected[:,0,1]),mu)) if geometry is None else None,
                  "sphere_m34_same_sign_l1":float(2*pi*np.trapezoid(abs(normalized[:,2,3]-expected[:,2,3]),mu)) if geometry is None else None,
                  "sphere_m34_opposite_sign_l1":float(2*pi*np.trapezoid(abs(normalized[:,2,3]+expected[:,2,3]),mu)) if geometry is None else None}
+            ratios={}
+            for reference in references:
+                angle=reference["angle_deg"]
+                index,=np.flatnonzero(theta==angle)
+                try:
+                    ratio=linear_depolarization(matrix[index])
+                    ratios[str(angle)]={"predicted":ratio,
+                        "difference":None if ratio is None else ratio-reference["ratio"],
+                        "reference":reference}
+                except ValueError as exc:
+                    # Retain evidence when a coarse quadrature violates the
+                    # reciprocal-matrix assumptions of the laboratory metric.
+                    ratios[str(angle)]={"predicted":None,"difference":None,
+                        "reference":reference,"invalid_reason":str(exc)}
+            row["backscatter_linear_depolarization"]=ratios
             def compare(prior,axis):
-                old_matrix,old_side,old_eff=prior
+                old_matrix,old_side,old_eff,old_ratios=prior
+                changes=[abs(value["predicted"]-old_ratios[key]["predicted"])
+                         if value["predicted"] is not None and old_ratios[key]["predicted"] is not None else None
+                         for key,value in ratios.items()]
+                row[f"{axis}_backscatter_ratio_max_difference"]=(max(changes)
+                    if changes and all(v is not None for v in changes) else None)
                 row[f"{axis}_matrix_max_l1"]=float(np.max(2*pi*np.trapezoid(abs(normalized-old_matrix),mu,axis=0)))
                 row[f"{axis}_side_polarization_difference"]=side-old_side
                 row[f"{axis}_efficiency_max_relative"]=max(abs(getattr(eff,k)-getattr(old_eff,k))/getattr(old_eff,k)
                     for k in ("extinction","absorption","scattering"))
             if level=="fine" and (name,"fine") in previous:
                 compare(previous[(name,"fine")],"lattice")
-            if grid==40 and level=="fine":
+            if grid==grids[-1] and level=="fine":
                 compare(previous[(name,"coarse")],"orientation")
-            previous[(name,level)]=(normalized,side,eff)
+            previous[(name,level)]=(normalized,side,eff,ratios)
             report["attempts"].append(row)
             (output/"comparison.json").write_text(json.dumps(report,indent=2,allow_nan=False))
             print(json.dumps(row,allow_nan=False),flush=True)
@@ -199,6 +226,9 @@ def averaged_mineral_morphology(executable, output, material, measured, orientat
             checks.update({f"{axis}_matrix":row[f"{axis}_matrix_max_l1"]<=budget["matrix_l1"],
                 f"{axis}_side":abs(row[f"{axis}_side_polarization_difference"])<=budget["side_polarization"],
                 f"{axis}_efficiency":row[f"{axis}_efficiency_max_relative"]<=budget["efficiency_relative"]})
+            if references:
+                difference=row[f"{axis}_backscatter_ratio_max_difference"]
+                checks[f"{axis}_backscatter"]=difference is not None and difference<=budget["backscatter_ratio"]
         checks.update({"mirror_symmetry":row["forbidden_matrix_entry_integrated_l1"]<=budget["symmetry_l1"],
                        "reciprocity":row["reciprocity_s12_s21_integrated_l1"]<=budget["symmetry_l1"]})
         if row["geometry"]=="sphere":

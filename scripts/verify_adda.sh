@@ -20,7 +20,7 @@ python -m benchmarks.dda_geometry --adda "$PWD/vendor/adda/src/seq/adda" --outpu
 python -m benchmarks.dda_geometry --adda "$PWD/vendor/adda/src/seq/adda" --output "$output/mineral-morphology" \
     --mineral-material reference/data/di-biagio-2019-table4.json --measured-dust reference/data/desert-dust-polarization-488.json
 
-python -m benchmarks.dda_geometry --adda "$PWD/vendor/adda/src/seq/adda" --output "$output/averaged-mineral-morphology" \
+python -m benchmarks.dda_geometry --adda "$PWD/vendor/adda/src/seq/adda" --output "$output/averaged-mineral-morphology" --diameter-um 1.0 \
     --mineral-material reference/data/di-biagio-2019-table4.json --measured-dust reference/data/desert-dust-polarization-488.json \
     --orientation-coarse benchmarks/adda-orientation-coarse.dat --orientation-fine benchmarks/adda-orientation-fine.dat
 
