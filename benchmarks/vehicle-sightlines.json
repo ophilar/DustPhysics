@@ -174,6 +174,9 @@
       ]
     },
     "profiles": {
+      "cloud_diffuse_physical": {"refines":"cloud_diffuse_dense","seeds":[101,102,103,104],"loading_selection":[null],"grid_refinement":1},
+      "cloud_diffuse_physical_grid2": {"refines":"cloud_diffuse_dense","seeds":[101,102,103,104],"loading_selection":[null],"grid_refinement":2},
+      "cloud_diffuse_physical_grid4": {"refines":"cloud_diffuse_dense","seeds":[101,102,103,104],"loading_selection":[null],"grid_refinement":4},
       "cloud_diffuse_grid4": {"refines":"cloud_diffuse_dense","seeds":[101,102,103,104],"loading_selection":[10],"grid_refinement":4},
       "cloud_mixed_grid": {"refines":"cloud_diffuse_dense","seeds":[101,102,103,104],"loading_selection":[3,10],"grid_refinement":2,"scope":"Illustrative combined uniform sky/ground plus directional external radiation. Beam-normal irradiance is 0.1, 1 or 10 times pi times upper-hemisphere radiance; LWIR directional term is a sensitivity source, not calibrated sunlight.","mixed_illumination":{"direction_name":"transverse_45deg","diffuse_name":"sky_ground","direct_to_sky_irradiance":[0.1,1,10]}},
       "cloud_diffuse_holdout": {"refines":"cloud_diffuse_dense","seeds":[101,102,103,104],"loading_selection":[10]},

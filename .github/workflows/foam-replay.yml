@@ -6,6 +6,10 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      parcel_convergence:
+        description: Compare archived baseline and eightfold parcel populations at physical loading
+        type: boolean
+        default: false
       vehicle_run_id:
         description: Native vehicle dust workflow run ID (optional)
         required: false
@@ -46,7 +50,7 @@ permissions:
   actions: read
 jobs:
   replay:
-    if: github.event_name != 'workflow_run' && !inputs.pulse_run_id && !inputs.vehicle_run_id
+    if: github.event_name != 'workflow_run' && !inputs.pulse_run_id && !inputs.vehicle_run_id && !inputs.parcel_convergence
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -112,22 +116,10 @@ jobs:
 
 
   vehicle-optics:
-    if: github.event_name == 'push' || (github.event_name == 'workflow_run' && github.event.workflow_run.name == 'Native vehicle wake simulation' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.vehicle_run_id != '')
+    if: github.event_name == 'push' || (github.event_name == 'workflow_run' && github.event.workflow_run.name == 'Native vehicle wake simulation' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (inputs.vehicle_run_id != '' || inputs.parcel_convergence))
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - {mode: visible, wavelength_nm: 470, profile: cloud_diffuse_dense}
-          - {mode: visible, wavelength_nm: 520, profile: cloud_diffuse_dense}
-          - {mode: visible, wavelength_nm: 660, profile: cloud_diffuse_dense}
-          - {mode: thermal, wavelength_nm: 8000, profile: cloud_diffuse_dense}
-          - {mode: thermal, wavelength_nm: 10000, profile: cloud_diffuse_dense}
-          - {mode: thermal, wavelength_nm: 12000, profile: cloud_diffuse_dense}
-          - {mode: thermal, wavelength_nm: 14000, profile: cloud_diffuse_dense}
-          - {mode: visible, wavelength_nm: 520, profile: cloud_diffuse_grid, snapshot_label_s: 1}
-          - {mode: thermal, wavelength_nm: 10000, profile: cloud_diffuse_grid, snapshot_label_s: 1}
-          - {mode: visible, wavelength_nm: 520, profile: cloud_diffuse_grid, snapshot_label_s: 3}
-          - {mode: thermal, wavelength_nm: 10000, profile: cloud_diffuse_grid, snapshot_label_s: 3}
+      matrix: ${{ fromJSON((github.event_name == 'push' || inputs.parcel_convergence) && '{"include":[{"mode":"visible","wavelength_nm":520,"profile":"cloud_diffuse_physical","source_run_id":46843580396},{"mode":"visible","wavelength_nm":520,"profile":"cloud_diffuse_physical_grid2","source_run_id":46843580396},{"mode":"visible","wavelength_nm":520,"profile":"cloud_diffuse_physical_grid4","source_run_id":46843580396},{"mode":"thermal","wavelength_nm":10000,"profile":"cloud_diffuse_physical","source_run_id":46843580396},{"mode":"thermal","wavelength_nm":10000,"profile":"cloud_diffuse_physical_grid2","source_run_id":46843580396},{"mode":"thermal","wavelength_nm":10000,"profile":"cloud_diffuse_physical_grid4","source_run_id":46843580396},{"mode":"visible","wavelength_nm":520,"profile":"cloud_diffuse_physical","source_run_id":47870439698},{"mode":"visible","wavelength_nm":520,"profile":"cloud_diffuse_physical_grid2","source_run_id":47870439698},{"mode":"visible","wavelength_nm":520,"profile":"cloud_diffuse_physical_grid4","source_run_id":47870439698},{"mode":"thermal","wavelength_nm":10000,"profile":"cloud_diffuse_physical","source_run_id":47870439698},{"mode":"thermal","wavelength_nm":10000,"profile":"cloud_diffuse_physical_grid2","source_run_id":47870439698},{"mode":"thermal","wavelength_nm":10000,"profile":"cloud_diffuse_physical_grid4","source_run_id":47870439698}]}' || '{"include":[{"mode":"visible","wavelength_nm":470,"profile":"cloud_diffuse_dense"},{"mode":"visible","wavelength_nm":520,"profile":"cloud_diffuse_dense"},{"mode":"visible","wavelength_nm":660,"profile":"cloud_diffuse_dense"},{"mode":"thermal","wavelength_nm":8000,"profile":"cloud_diffuse_dense"},{"mode":"thermal","wavelength_nm":10000,"profile":"cloud_diffuse_dense"},{"mode":"thermal","wavelength_nm":12000,"profile":"cloud_diffuse_dense"},{"mode":"thermal","wavelength_nm":14000,"profile":"cloud_diffuse_dense"},{"mode":"visible","wavelength_nm":520,"profile":"cloud_diffuse_grid","snapshot_label_s":1},{"mode":"thermal","wavelength_nm":10000,"profile":"cloud_diffuse_grid","snapshot_label_s":1},{"mode":"visible","wavelength_nm":520,"profile":"cloud_diffuse_grid","snapshot_label_s":3},{"mode":"thermal","wavelength_nm":10000,"profile":"cloud_diffuse_grid","snapshot_label_s":3}]}') }}
     runs-on: ubuntu-latest
     timeout-minutes: 95
     steps:
@@ -138,7 +130,7 @@ jobs:
       - name: Resolve native vehicle evidence
         id: source
         env:
-          RUN_ID: ${{ github.event.workflow_run.id || inputs.vehicle_run_id }}
+          RUN_ID: ${{ matrix.source_run_id || github.event.workflow_run.id || inputs.vehicle_run_id }}
         run: |
           run_id="${RUN_ID:-$(python -c 'import json; print(json.load(open("benchmarks/foam_replay_config.json"))["vehicle_baseline_run_id"])')}"
           [[ "$run_id" =~ ^[0-9]+$ ]]
@@ -149,6 +141,14 @@ jobs:
           run-id: ${{ steps.source.outputs.run_id }}
           github-token: ${{ github.token }}
           path: vehicle-artifact
+      - name: Record archived carrier field and mesh digests for convergence
+        if: matrix.source_run_id
+        working-directory: vehicle-artifact/vehicle-wake-evidence
+        run: |
+          set -euo pipefail
+          { find constant/polyMesh -type f -print0; printf '%s\0' constant/physicalProperties constant/momentumTransport; find . -regextype posix-extended -type f -regex '\./[0-9][^/]*/(U|p|k|omega|nut)(\.gz)?' -print0; } | LC_ALL=C sort -z | xargs -0 sha256sum > "$GITHUB_WORKSPACE/carrier-fields.sha256"
+          test -s "$GITHUB_WORKSPACE/carrier-fields.sha256"
+          sha256sum "$GITHUB_WORKSPACE/carrier-fields.sha256"
       - name: Identify available particle replay
         id: replay
         run: |
@@ -184,8 +184,9 @@ jobs:
       - if: always() && steps.replay.outputs.dust == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: vehicle-optical-replay-evidence-${{ matrix.mode }}-${{ matrix.wavelength_nm }}-${{ matrix.profile }}${{ matrix.snapshot_label_s && format('-t{0}', matrix.snapshot_label_s) || '' }}
+          name: vehicle-optical-replay-evidence-${{ matrix.mode }}-${{ matrix.wavelength_nm }}-${{ matrix.profile }}${{ matrix.snapshot_label_s && format('-t{0}', matrix.snapshot_label_s) || '' }}${{ matrix.source_run_id && format('-run{0}', matrix.source_run_id) || '' }}
           path: |
             vehicle-mass-audit.json
+            carrier-fields.sha256
             vehicle-sightlines.json
             vehicle-imaging-evidence/
