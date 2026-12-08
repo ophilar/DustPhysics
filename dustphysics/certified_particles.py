@@ -9,7 +9,7 @@ python-flint's precision context is global.
 from math import isfinite
 
 from flint import arb
-from .certified_arithmetic import ball,adaptive_enclosure
+from fluxcommon_certified_arithmetic import ball,adaptive_enclosure
 
 from .particles import (BOLTZMANN_DECIMAL, slip_correction, diffusion_value,
                         settling_value, brownian_value, differential_settling_value)

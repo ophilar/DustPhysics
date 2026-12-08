@@ -7,7 +7,6 @@ on:
       - 'benchmarks/arb_collision_reference.py'
       - 'dustphysics/particles.py'
       - 'dustphysics/certified_particles.py'
-      - 'dustphysics/certified_arithmetic.py'
       - 'dustphysics/certified_thermal.py'
       - 'dustphysics/thermal.py'
       - 'locks/base.txt'
@@ -21,6 +20,8 @@ jobs:
   compare:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    env:
+      PYTHONPATH: ${{ github.workspace }}/.fluxcommon-ci/packages/certified-arithmetic/src
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -28,6 +29,12 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.14'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: ophilar/Fluxcommon
+          ref: 58161f2cdade855d3801ec10ab437714587e6f1f
+          path: .fluxcommon-ci
+          persist-credentials: false
       - name: Audit candidate wheel profile
         run: |
           python -m venv "$RUNNER_TEMP/audit-env"

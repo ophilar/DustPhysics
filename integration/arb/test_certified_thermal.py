@@ -3,7 +3,7 @@ from math import nextafter,inf
 from flint import arb,ctx
 from dustphysics.certified_thermal import planck_enclosure
 from dustphysics.thermal import planck_contrast,planck_wavelength
-from dustphysics.certified_arithmetic import ball
+from fluxcommon_certified_arithmetic import ball
 
 
 class CertifiedThermalTests(unittest.TestCase):

@@ -202,3 +202,17 @@ unchanged. The Arb test workflow installs the existing locked base
 profile to exercise the real thermal module. Regressions compare adjacent
 temperature floats across visible, infrared and long-wave examples
 against high-precision independent evaluations.
+
+
+## Shared precision ownership
+
+Fluxcommon now owns the precision controller and exact input conversion.
+DustPhysics imports `fluxcommon_certified_arithmetic`; its previous local
+controller is removed. The Arb workflow pins the reviewed Fluxcommon
+revision in its checkout step. For local operation use the same reviewed
+revision in the existing shared Fluxcommon checkout, then install its
+`packages/certified-arithmetic` into the explicitly selected scientific
+environment following the package README. The existing Arb wheel lock
+remains authoritative for this CPython 3.14 profile. No production
+renderer dependencies, registry publishing or distribution license
+changes are required.

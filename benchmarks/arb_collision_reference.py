@@ -11,7 +11,7 @@ from statistics import median
 from time import perf_counter
 
 from flint import ctx
-from dustphysics.certified_arithmetic import ball
+from fluxcommon_certified_arithmetic import ball
 from dustphysics.certified_particles import collision_enclosure
 from dustphysics.particles import Gas,Sphere
 

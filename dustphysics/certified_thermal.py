@@ -1,7 +1,7 @@
 """Certified thermal scalar calculations; native Stokes transport stays binary64."""
 from math import isfinite
 from flint import arb
-from .certified_arithmetic import ball,adaptive_enclosure
+from fluxcommon_certified_arithmetic import ball,adaptive_enclosure
 from .thermal import planck_contrast_factor
 
 
