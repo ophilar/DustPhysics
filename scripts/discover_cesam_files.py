@@ -12,15 +12,14 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import UUID
 
-import httpx
-
-
 PROD_API = "https://prod-actris-md.nilu.no"
 PID_FIELD = "identification.identifier.pid.keyword"
 
 
 def catalog_search(pid):
     """Yield DVAS metadata documents without the vulnerable dvas client."""
+    import httpx
+
     search_after = None
     while True:
         query = {
