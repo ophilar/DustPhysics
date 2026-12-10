@@ -28,6 +28,9 @@ jobs:
       - run: python -m unittest discover -s tests
       - run: python replay_reference.py
       - run: python -m benchmarks.natural_dust --source reference/data/di-biagio-2019-table4.json --output natural-dust-evidence.json --radii-m 1e-7 5e-7 2e-6 5e-6
+      - name: Sanitize artifact text
+        if: always()
+        run: node .github/scripts/sanitize-artifact-text.mjs
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -36,6 +39,9 @@ jobs:
           name: natural-dust-evidence
           path: natural-dust-evidence.json
       - run: python -m benchmarks.cloud_scale --output cloud-scale-evidence.json
+      - name: Sanitize artifact text
+        if: always()
+        run: node .github/scripts/sanitize-artifact-text.mjs
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -44,6 +50,9 @@ jobs:
           name: cloud-scale-evidence
           path: cloud-scale-evidence.json
       - run: python -m benchmarks.cluster_statistics --output cluster-statistics-evidence.json
+      - name: Sanitize artifact text
+        if: always()
+        run: node .github/scripts/sanitize-artifact-text.mjs
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -55,6 +64,9 @@ jobs:
         run: python -m benchmarks.vehicle_population_sensitivity --shortwave reference/data/di-biagio-2019-table4.json --camera reference/data/nikon-d5100-response.json --legacy benchmarks/vehicle-dust-source.json --broad benchmarks/vehicle-dust-source-broad.json --output population-sensitivity.json --ground-solar reference/data/astm-g173-visible.json --ground-albedo 0.2
       - name: Compare with measured desert dust polarization
         run: python -m benchmarks.measured_dust_polarization --material reference/data/di-biagio-2019-table4.json --measured reference/data/desert-dust-polarization-488.json --legacy benchmarks/vehicle-dust-source.json --broad benchmarks/vehicle-dust-source-broad.json --output measured-comparison.json
+      - name: Sanitize artifact text
+        if: always()
+        run: node .github/scripts/sanitize-artifact-text.mjs
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

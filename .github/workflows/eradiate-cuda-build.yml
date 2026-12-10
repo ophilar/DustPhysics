@@ -34,6 +34,9 @@ jobs:
           git -C "$src" -c protocol.allow=never -c protocol.https.allow=always submodule update --init --recursive --checkout --jobs 2
       - name: Compile the pinned native CUDA and scalar variants
         run: bash scripts/build_eradiate_cuda.sh "$RUNNER_TEMP/eradiate-source" "$GITHUB_WORKSPACE/cuda-build-evidence" 2
+      - name: Sanitize artifact text
+        if: always()
+        run: node .github/scripts/sanitize-artifact-text.mjs
       - name: Preserve build evidence (compile only, no GPU admission)
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

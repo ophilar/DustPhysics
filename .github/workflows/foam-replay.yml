@@ -86,6 +86,9 @@ jobs:
       - run: python -m pip install --require-hashes --only-binary=':all:' -r locks/transport.txt
       - run: python -m benchmarks.foam_mass_history --source foam-artifact/openfoam-evidence/log.foamRun --output foam-mass-history.json --absolute-kg 5e-7 --relative 0
       - run: python -m benchmarks.foam_replay --artifact foam-artifact --config benchmarks/foam_replay_config.json --output foam-replay.json
+      - name: Sanitize artifact text
+        if: always()
+        run: node .github/scripts/sanitize-artifact-text.mjs
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -121,6 +124,9 @@ jobs:
       - run: python -m pip install --require-hashes --only-binary=':all:' -r locks/transport.txt
       - run: python -m scripts.fetch_lwir_data --output longwave-evidence --max-download-bytes 20000000 --max-uncompressed-bytes 100000000
       - run: python -m benchmarks.foam_pulse_optics --artifact foam-artifact --config benchmarks/foam_replay_config.json --shortwave reference/data/di-biagio-2019-table4.json --longwave longwave-evidence/source.zip --output pulse-optics.json
+      - name: Sanitize artifact text
+        if: always()
+        run: node .github/scripts/sanitize-artifact-text.mjs
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -251,6 +257,9 @@ jobs:
               python -m benchmarks.view_cloud --evidence "$evidence" --output "$evidence/viewer.html" --max-archive-bytes 268435456
             done
           fi
+      - name: Sanitize artifact text
+        if: always()
+        run: node .github/scripts/sanitize-artifact-text.mjs
       - if: always() && steps.replay.outputs.dust == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

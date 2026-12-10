@@ -37,6 +37,9 @@ jobs:
       - run: python -m unittest discover -s tests -p test_cesam_discovery.py
       - run: python -m pip install --require-hashes --only-binary=':all:' --report dvas-install.json -r locks/catalog.txt
       - run: python -m scripts.discover_cesam_files --inventory reference/data/cesam-2023-datasets.json --metadata cesam-metadata --sample Niger --output cesam-discovery.json
+      - name: Sanitize artifact text
+        if: always()
+        run: node .github/scripts/sanitize-artifact-text.mjs
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -62,6 +65,9 @@ jobs:
           path: cesam-discovery
       - run: python -m unittest discover -s tests -p test_cesam_acquisition.py
       - run: python -m scripts.acquire_cesam_measurements --discovery cesam-discovery/cesam-discovery.json --output cesam-measurements --doi 10.25326/FAJB-0944
+      - name: Sanitize artifact text
+        if: always()
+        run: node .github/scripts/sanitize-artifact-text.mjs
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

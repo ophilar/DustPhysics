@@ -65,6 +65,9 @@ jobs:
         run: |
           python -m scripts.fetch_solar_spectrum --output solar-reference
           python -m benchmarks.cloud_band_integration --root spectra --output solar-band-evidence --mode "${{ matrix.mode }}" --profile "${{ matrix.profile }}" --solar-reference solar-reference
+      - name: Sanitize artifact text
+        if: always()
+        run: node .github/scripts/sanitize-artifact-text.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           retention-days: 1

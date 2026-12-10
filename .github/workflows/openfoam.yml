@@ -30,6 +30,9 @@ jobs:
         run: scripts/run_openfoam_case.sh mineral-pulse-evidence mineral-pulse
       - name: Audit mineral pulse mass history
         run: python3 -m benchmarks.foam_mass_history --source mineral-pulse-evidence/log.foamRun --output mineral-pulse-mass.json --absolute-kg 5e-12 --relative 1e-5 --allow-inlet-escape
+      - name: Sanitize artifact text
+        if: always()
+        run: node .github/scripts/sanitize-artifact-text.mjs
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
