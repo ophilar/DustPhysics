@@ -4,3 +4,13 @@ __pycache__/
 lean-toolchain
 lake-manifest.json
 .venv/
+
+# Local credentials and machine metadata
+.env
+.env.*
+!.env.example
+!.env.template
+!.env.sample
+.DS_Store
+Thumbs.db
+Desktop.ini
