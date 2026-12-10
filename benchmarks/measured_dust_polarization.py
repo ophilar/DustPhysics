@@ -33,6 +33,53 @@ def linear_depolarization(matrix):
     return max(0.,numerator)/denominator if denominator>0 else None
 
 
+def independent_sphere_residual_floor(measurement, *, absolute_tolerances=None):
+    """Necessary feasibility conditions for incoherent independent spheres.
+
+    For positive F11, F22=F11 for every sphere and their positive-weight
+    mixtures in the local scattering plane. The linear depolarization ratio
+    is zero wherever its co-polarized denominator is positive; undefined
+    ratios cannot fit a finite observed value. This is a model-class screen,
+    not a tolerance inferred from published sample spans or a fit result.
+    """
+    def finite_number(value):
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value):
+            raise ValueError("Require finite measured observable")
+        return float(value)
+
+    f22 = finite_number(measurement["f22_over_f11"])
+    if not -1 <= f22 <= 1:
+        raise ValueError("Require physical normalized F22")
+    rows = [{"observable": "f22_over_f11", "wavelength_nm": measurement["wavelength_nm"],
+             "angle_deg": measurement["angle_deg"], "observed": f22,
+             "model_invariant": 1., "minimum_absolute_residual": abs(1-f22)}]
+    for observed in measurement["backscatter_linear_depolarization"]:
+        ratio = finite_number(observed["ratio"])
+        if ratio < 0:
+            raise ValueError("Require nonnegative measured depolarization ratio")
+        rows.append({"observable": "linear_depolarization",
+                     "wavelength_nm": observed["wavelength_nm"], "angle_deg": observed["angle_deg"],
+                     "observed": ratio, "model_invariant": 0.,
+                     "minimum_absolute_residual": ratio})
+    if absolute_tolerances is not None:
+        if set(absolute_tolerances) != {row["observable"] for row in rows}:
+            raise ValueError("Require explicit tolerance for each structural observable")
+        tolerances = {key: finite_number(value) for key, value in absolute_tolerances.items()}
+        if any(value < 0 for value in tolerances.values()):
+            raise ValueError("Require nonnegative absolute tolerances")
+        for row in rows:
+            row["absolute_tolerance"] = tolerances[row["observable"]]
+            row["excludes_model_class"] = row["minimum_absolute_residual"] > row["absolute_tolerance"]
+        status = ("structurally_infeasible" if any(row["excludes_model_class"] for row in rows)
+                  else "not_excluded_by_invariants")
+    else:
+        status = "tolerances_not_specified"
+    return {"model_class": "incoherent_independent_spheres_local_scattering_plane",
+            "status": status, "residual_floors": rows,
+            "scope": "Necessary conditions only; undefined ratios cannot satisfy finite targets. "
+                     "Published spans are not fitting tolerances. Passing is not scientific validation."}
+
+
 def run(material, measured, legacy, broad, output):
     def read(p):
         return json.loads(read_bounded_file(p,max_bytes=1024**2))
@@ -46,6 +93,7 @@ def run(material, measured, legacy, broad, output):
     ref=measurement["minus_f12_over_f11"]
     report={"scope":"Side- and backscattering laboratory comparison; material and size distributions are unmatched, not a morphology-only attribution.",
             "measurement":measurement,"measured_ideal_max_rejection_percent":50*(1+abs(ref)),
+            "independent_sphere_residual_floor":independent_sphere_residual_floor(measurement),
             "sources":{str(p):sha256_file(p) for p in (material,measured,legacy,broad)},"models":{}}
     for name,config in models.items():
         counts=source_counts(config)

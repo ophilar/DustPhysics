@@ -148,3 +148,38 @@ class MuellerTests(unittest.TestCase):
         self.assertEqual(prep.properties.cache_info().hits,840)
         self.assertEqual(MiePreparation.for_spectrum(1000,100).properties.cache_info().maxsize,4096)
         self.assertEqual(MiePreparation.for_spectrum(0,35).properties.cache_info().maxsize,1)
+
+
+    def test_independent_sphere_structural_fit_screen(self):
+        import json
+        from pathlib import Path
+        from benchmarks.measured_dust_polarization import independent_sphere_residual_floor
+        measurement = json.loads((Path(__file__).resolve().parents[1] /
+            "reference/data/desert-dust-polarization-488.json").read_text())
+        screen = independent_sphere_residual_floor(measurement)
+        self.assertEqual(screen["status"], "tolerances_not_specified")
+        rows = screen["residual_floors"]
+        self.assertEqual(len(rows), 5)
+        self.assertAlmostEqual(rows[0]["minimum_absolute_residual"], .6425)
+        self.assertEqual([r["minimum_absolute_residual"] for r in rows[1:]], [.43,.41,.46,.41])
+        excluded = independent_sphere_residual_floor(measurement,
+            absolute_tolerances={"f22_over_f11": .1, "linear_depolarization": .1})
+        self.assertEqual(excluded["status"], "structurally_infeasible")
+        self.assertTrue(all(r["excludes_model_class"] for r in excluded["residual_floors"]))
+        possible = independent_sphere_residual_floor(measurement,
+            absolute_tolerances={"f22_over_f11": .7, "linear_depolarization": .5})
+        self.assertEqual(possible["status"], "not_excluded_by_invariants")
+        with self.assertRaises(ValueError):
+            independent_sphere_residual_floor(measurement, absolute_tolerances={"f22_over_f11": .1})
+        with self.assertRaises(ValueError):
+            independent_sphere_residual_floor(measurement | {"f22_over_f11": float("nan")})
+
+    def test_native_sphere_mixture_preserves_structural_invariant(self):
+        from benchmarks.measured_dust_polarization import linear_depolarization
+        model = mueller_mixture(self.parcels,self.sample,[-1.,-.95,0.,.75,1.],time_convention="+")
+        m = model.phase_matrix_sr_inv
+        np.testing.assert_allclose(m[1,1],m[0,0],rtol=1e-12,atol=0.)
+        for i in range(m.shape[-1]):
+            value = linear_depolarization(m[:,:,i])
+            if value is not None:
+                self.assertAlmostEqual(value,0.,places=12)
