@@ -89,6 +89,8 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
+\          retention-days: 1
+\          include-hidden-files: false
           name: optical-replay-evidence
           path: |
             foam-replay.json
@@ -122,6 +124,8 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
+\          retention-days: 1
+\          include-hidden-files: false
           name: pulse-optics-evidence
           path: pulse-optics.json
 
@@ -250,6 +254,8 @@ jobs:
       - if: always() && steps.replay.outputs.dust == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
+\          retention-days: 1
+\          include-hidden-files: false
           name: vehicle-optical-replay-evidence-${{ matrix.mode }}-${{ matrix.wavelength_nm }}-${{ matrix.profile }}${{ matrix.snapshot_label_s && format('-t{0}', matrix.snapshot_label_s) || '' }}${{ matrix.source_run_id && format('-run{0}', matrix.source_run_id) || '' }}
           path: |
             vehicle-mass-audit.json
