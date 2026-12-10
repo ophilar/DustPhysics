@@ -359,3 +359,19 @@ The measured values are +0.109, 0.3575, 0.43 and 0.41 respectively. These are un
 The existing measured comparison now optionally accepts `--native-pilot PATH_TO_EXISTING_COMPARISON_JSON`. It checks the source fingerprints and embedded measurement, requires the complete final fine-orientation check panel, verifies consistency of the explicit native admission verdict and retains failed checks and original observables. It never upgrades a numerical pilot to a scientific fit. This is a report audit, not a new simulation or a second optimizer. The numerical and security workflows for the preceding structural-floor commit b6f032b passed ([48496365454](https://github.com/ophilar/DustPhysics/actions/runs/48496365454), [48496365725](https://github.com/ophilar/DustPhysics/actions/runs/48496365725)). Tests for this additive diagnostic are pending.
 
 Next run the existing ADDA benchmark with independently specified finer lattice/orientation budgets and independently verify the sphere Mie control first; retain the existing pilot and all raw outputs. Do not spend native inverse-search calls until the numerical gate passes and matched laboratory data and the candidate parameter catalogue are established. No expensive new native workflow is triggered by this report-only audit.
+
+
+### Bounded sphere-control refinement
+
+The numerical and security workflows for 2f62c05 passed ([48497254055](https://github.com/ophilar/DustPhysics/actions/runs/48497254055), [48497253823](https://github.com/ophilar/DustPhysics/actions/runs/48497253823)). In the earlier actual 1 µm ADDA run 48119870145, the fine-orientation spherical control's integrated Mie discrepancies (M11, signed M12, opposite-sign M34) were (0.016092, 0.023192, 0.041307) at grid 32, (0.014126, 0.019450, 0.033393) at 40, and (0.011449, 0.016151, 0.026660) at 48. All three still exceed the existing 0.01 limit at grid 48. Therefore qualify the sphere control independently before spending on a full morphology catalogue. The existing averaged benchmark now supports explicit increasing even lattice grids, per-native-call timeout, and sphere-only scope; its ordinary default stages and admission limits are unchanged. A sphere-only report can admit its control, never the full morphology panel. All native files and comparisons are retained. Proposed research-only restart (not executed or adopted as a production setting):
+
+```sh
+python -m benchmarks.dda_geometry --adda "$ADDA" --output "$NEW_CONTROL_DIRECTORY" \
+  --mineral-material reference/data/di-biagio-2019-table4.json \
+  --measured-dust reference/data/desert-dust-polarization-488.json --diameter-um 1.0 \
+  --orientation-coarse benchmarks/adda-orientation-fine.dat \
+  --orientation-fine benchmarks/adda-orientation-refined.dat \
+  --orientation-grids 64 80 96 --orientation-timeout-seconds 3600 --sphere-control-only
+```
+
+This illustrative plan has four native calls rather than twelve for the same three-grid morphology panel. The additional orientation file explicitly refines alpha/beta/gamma quadrature; its settings and the suggested lattice sequence are exploratory, not qualified tolerances or evidence of convergence. Check the actual native integration receipt before admitting further work. If the sphere control passes, qualify oblate/prolate with the same explicit settings and independent laboratory-condition matching. Native runtime execution remains pending; CI for this source change is separate from the proposed higher-resolution experiment.

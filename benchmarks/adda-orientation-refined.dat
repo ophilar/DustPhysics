@@ -1,0 +1,26 @@
+# Experimental finer native quadrature; same symmetry sectors as existing files.
+# Preserve the earlier coarse/fine settings; this is an explicit opt-in comparison.
+alpha:
+min=0
+max=360
+Jmin=2
+Jmax=7
+eps=0
+equiv=true
+periodic=true
+beta:
+min=0
+max=180
+Jmin=2
+Jmax=5
+eps=1e-4
+equiv=false
+periodic=false
+gamma:
+min=0
+max=45
+Jmin=2
+Jmax=3
+eps=1e-4
+equiv=false
+periodic=false

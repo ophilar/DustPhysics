@@ -24,3 +24,21 @@ class GeometryTests(unittest.TestCase):
             path.write_text(header+"\n"+"\n".join(rows[:-1]))
             with self.assertRaises(ValueError):
                 read_mueller(path)
+
+
+    def test_explicit_orientation_refinement_plan(self):
+        from benchmarks.dda_geometry import orientation_pilot_plan
+        original=orientation_pilot_plan(1.0)
+        self.assertEqual(original["grids"],(32,40,48))
+        self.assertEqual(original["stages"],[(32,"fine"),(40,"fine"),(48,"coarse"),(48,"fine")])
+        self.assertEqual(original["planned_native_calls"],12)
+        control=orientation_pilot_plan(1.0,[64,80,96,112],3600,sphere_control_only=True)
+        self.assertEqual(control["geometries"],("sphere",))
+        self.assertEqual(control["stages"],[(64,"fine"),(80,"fine"),(96,"fine"),(112,"coarse"),(112,"fine")])
+        self.assertEqual(control["planned_native_calls"],5)
+        self.assertEqual(control["timeout_seconds"],3600)
+        for grids in ([64,80],[64,80,80],[64,65,80],[64,80,70]):
+            with self.assertRaises(ValueError):
+                orientation_pilot_plan(1.0,grids)
+        with self.assertRaises(ValueError):
+            orientation_pilot_plan(1.0,timeout_seconds=0)
