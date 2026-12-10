@@ -80,7 +80,47 @@ def independent_sphere_residual_floor(measurement, *, absolute_tolerances=None):
                      "Published spans are not fitting tolerances. Passing is not scientific validation."}
 
 
-def run(material, measured, legacy, broad, output):
+def native_morphology_admission(report):
+    """Inventory the existing ADDA pilot verdict, never infer it from CI.
+
+    Retain all final rows and failed checks. Even an admitted numerical pilot
+    does not establish matched laboratory conditions or physical fit validity.
+    """
+    required = {"sphere", "oblate", "prolate"}
+    final = [row for row in report["attempts"] if "pilot_admission_checks" in row]
+    if len(final) != len(required) or {row["geometry"] for row in final} != required:
+        raise ValueError("Require the complete final native morphology admission panel")
+    if any(row["orientation_level"] != "fine" for row in final):
+        raise ValueError("Require final fine-orientation rows")
+    rows = []
+    common = {"orientation_matrix", "orientation_side", "orientation_efficiency",
+              "lattice_matrix", "lattice_side", "lattice_efficiency",
+              "mirror_symmetry", "reciprocity"}
+    if any(r["wavelength_nm"] == report["measurement"]["wavelength_nm"]
+           for r in report["measurement"].get("backscatter_linear_depolarization", [])):
+        common |= {"orientation_backscatter", "lattice_backscatter"}
+    for row in final:
+        checks = row["pilot_admission_checks"]
+        needed = common | ({"mie_m11", "mie_m12", "mie_m34_opposite_sign"}
+                           if row["geometry"] == "sphere" else set())
+        if set(checks) != needed or any(type(v) is not bool for v in checks.values()):
+            raise ValueError("Incomplete or malformed numerical admission checks")
+        rows.append({"geometry": row["geometry"], "grid": row["grid"],
+                     "numerically_admitted": all(checks.values()),
+                     "failed_checks": sorted(k for k,v in checks.items() if not v),
+                     "side_polarization": row["minus_s21_over_s11"],
+                     "f22_over_f11": row["s22_over_s11"],
+                     "backscatter_linear_depolarization": row.get("backscatter_linear_depolarization", {})})
+    passed = all(row["numerically_admitted"] for row in rows)
+    if type(report["pilot_admitted"]) is not bool or report["pilot_admitted"] != passed:
+        raise ValueError("Native pilot verdict disagrees with its per-geometry checks")
+    return {"status": "numerically_admitted_pilot" if passed else "numerical_admission_failed",
+            "rows": rows, "scientific_fit_authorized": False,
+            "scope": "Numerical pilot only; material, size and orientation matching and independent "
+                     "scientific validation remain separate requirements."}
+
+
+def run(material, measured, legacy, broad, output, *, native_pilot=None):
     def read(p):
         return json.loads(read_bounded_file(p,max_bytes=1024**2))
     measurement=read(measured)
@@ -95,6 +135,14 @@ def run(material, measured, legacy, broad, output):
             "measurement":measurement,"measured_ideal_max_rejection_percent":50*(1+abs(ref)),
             "independent_sphere_residual_floor":independent_sphere_residual_floor(measurement),
             "sources":{str(p):sha256_file(p) for p in (material,measured,legacy,broad)},"models":{}}
+    if native_pilot is not None:
+        pilot = json.loads(read_bounded_file(native_pilot,max_bytes=8*1024**2))
+        hashes = set(pilot["source_sha256"].values())
+        if (sha256_file(material) not in hashes or sha256_file(measured) not in hashes
+                or pilot["measurement"] != measurement):
+            raise ValueError("Native pilot inputs differ from the measured comparison")
+        report["native_morphology_admission"] = native_morphology_admission(pilot)
+        report["sources"][str(native_pilot)] = sha256_file(native_pilot)
     for name,config in models.items():
         counts=source_counts(config)
         matrices={}
@@ -127,5 +175,6 @@ if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for flag in ("material","measured","legacy","broad","output"):
         p.add_argument("--"+flag,type=Path,required=True)
+    p.add_argument("--native-pilot",type=Path,help="Existing orientation-averaged ADDA comparison.json")
     args=p.parse_args()
-    run(args.material,args.measured,args.legacy,args.broad,args.output)
+    run(args.material,args.measured,args.legacy,args.broad,args.output,native_pilot=args.native_pilot)

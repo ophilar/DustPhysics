@@ -183,3 +183,37 @@ class MuellerTests(unittest.TestCase):
             value = linear_depolarization(m[:,:,i])
             if value is not None:
                 self.assertAlmostEqual(value,0.,places=12)
+
+
+    def test_native_morphology_inventory_fails_closed(self):
+        from benchmarks.measured_dust_polarization import native_morphology_admission
+        common = dict.fromkeys(("orientation_matrix", "orientation_side",
+            "orientation_efficiency", "lattice_matrix", "lattice_side",
+            "lattice_efficiency", "mirror_symmetry", "reciprocity",
+            "orientation_backscatter", "lattice_backscatter"), True)
+        rows = []
+        for name in ("sphere", "oblate", "prolate"):
+            checks = dict(common)
+            if name == "sphere":
+                checks.update(dict.fromkeys(("mie_m11", "mie_m12", "mie_m34_opposite_sign"), False))
+            elif name == "oblate":
+                checks["orientation_backscatter"] = False
+            else:
+                checks["orientation_side"] = False
+            rows.append({"geometry":name,"grid":48,"orientation_level":"fine",
+                "pilot_admission_checks":checks,"minus_s21_over_s11":0.1,"s22_over_s11":0.8})
+        report = {"attempts":rows,"pilot_admitted":False,"measurement":{
+            "wavelength_nm":488,"backscatter_linear_depolarization":[{"wavelength_nm":488}]}}
+        result = native_morphology_admission(report)
+        self.assertEqual(result["status"],"numerical_admission_failed")
+        self.assertFalse(result["scientific_fit_authorized"])
+        self.assertEqual(result["rows"][1]["failed_checks"],["orientation_backscatter"])
+        with self.assertRaises(ValueError):
+            native_morphology_admission(report | {"pilot_admitted":True})
+        with self.assertRaises(ValueError):
+            native_morphology_admission(report | {"attempts":rows[:2]})
+        for row in rows:
+            row["pilot_admission_checks"] = dict.fromkeys(row["pilot_admission_checks"],True)
+        passed = native_morphology_admission(report | {"pilot_admitted":True})
+        self.assertEqual(passed["status"],"numerically_admitted_pilot")
+        self.assertFalse(passed["scientific_fit_authorized"])
