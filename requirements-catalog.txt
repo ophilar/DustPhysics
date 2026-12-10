@@ -1,1 +1,1 @@
-dvas-api-client==0.7.3
+httpx==0.29.0

@@ -12,6 +12,37 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import UUID
 
+import httpx
+
+
+PROD_API = "https://prod-actris-md.nilu.no"
+PID_FIELD = "identification.identifier.pid.keyword"
+
+
+def catalog_search(pid):
+    """Yield DVAS metadata documents without the vulnerable dvas client."""
+    search_after = None
+    while True:
+        query = {
+            "query": {"bool": {"must": [{"term": {PID_FIELD: pid}}]}},
+            "size": 10,
+            "sort": [{PID_FIELD: {"order": "asc"}}],
+        }
+        if search_after is not None:
+            query["search_after"] = search_after
+        with httpx.Client(timeout=30.0) as client:
+            response = client.post(f"{PROD_API}/api/metadata/search",
+                                   json={"search": query})
+        response.raise_for_status()
+        result = response.json()
+        hits = result.get("response", {}).get("hits", {}).get("hits", [])
+        for hit in hits:
+            yield hit["_source"]
+        total = result.get("response", {}).get("hits", {}).get("total", {}).get("value", 0)
+        if total <= len(hits) or not hits:
+            return
+        search_after = hits[-1]["sort"]
+
 
 def verified_identity(inventory, metadata, sample):
     source=json.loads(Path(inventory).read_text())
@@ -86,7 +117,6 @@ def discover(identity, query, *, max_per_identifier=3):
 
 
 def main():
-    from dvas.client import BoolQuery, QueryField, SortType, PROD_API, search
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--inventory",type=Path,required=True)
     p.add_argument("--metadata",type=Path,required=True)
@@ -94,13 +124,9 @@ def main():
     p.add_argument("--output",type=Path,required=True)
     args=p.parse_args()
     identity=verified_identity(args.inventory,args.metadata,args.sample)
-    def query(pid):
-        return search(PROD_API, BoolQuery()
-                      .must(QueryField.IDENTIFICATION_PID,pid)
-                      .sort([(QueryField.IDENTIFICATION_PID,SortType.ASC)]))
-    report=discover(identity,query)
+    report=discover(identity,catalog_search)
     report.update(scope="exact-identity discovery; raw measurement retrieval pending",
-                  package_version=version("dvas-api-client"),
+                  package_version=version("httpx"),
                   metadata_license="CC-BY-4.0; source ACTRIS DVAS")
     with args.output.open("x") as f:
         json.dump(report,f,indent=2,ensure_ascii=False,allow_nan=False)
