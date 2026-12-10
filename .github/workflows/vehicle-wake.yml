@@ -80,16 +80,16 @@ jobs:
       - name: Identify broad source for the downstream admission matrix
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-\          retention-days: 1
-\          include-hidden-files: false
+          retention-days: 1
+          include-hidden-files: false
           name: vehicle-wake-broad-population
           path: vehicle-wake-evidence-dust/dust-source.json
           if-no-files-found: error
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-\          retention-days: 1
-\          include-hidden-files: false
+          retention-days: 1
+          include-hidden-files: false
           name: vehicle-wake-evidence
           path: |
             vehicle-wake-evidence/*.txt

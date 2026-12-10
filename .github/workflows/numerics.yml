@@ -31,24 +31,24 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-\          retention-days: 1
-\          include-hidden-files: false
+          retention-days: 1
+          include-hidden-files: false
           name: natural-dust-evidence
           path: natural-dust-evidence.json
       - run: python -m benchmarks.cloud_scale --output cloud-scale-evidence.json
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-\          retention-days: 1
-\          include-hidden-files: false
+          retention-days: 1
+          include-hidden-files: false
           name: cloud-scale-evidence
           path: cloud-scale-evidence.json
       - run: python -m benchmarks.cluster_statistics --output cluster-statistics-evidence.json
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-\          retention-days: 1
-\          include-hidden-files: false
+          retention-days: 1
+          include-hidden-files: false
           name: cluster-statistics-evidence
           path: cluster-statistics-evidence.json
       - name: Run physical population and spectral convergence diagnostic
@@ -58,8 +58,8 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-\          retention-days: 1
-\          include-hidden-files: false
+          retention-days: 1
+          include-hidden-files: false
           name: physical-input-sensitivity-evidence
           path: |
             population-sensitivity.json
