@@ -375,3 +375,18 @@ python -m benchmarks.dda_geometry --adda "$ADDA" --output "$NEW_CONTROL_DIRECTOR
 ```
 
 This illustrative plan has four native calls rather than twelve for the same three-grid morphology panel. The additional orientation file explicitly refines alpha/beta/gamma quadrature; its settings and the suggested lattice sequence are exploratory, not qualified tolerances or evidence of convergence. Check the actual native integration receipt before admitting further work. If the sphere control passes, qualify oblate/prolate with the same explicit settings and independent laboratory-condition matching. Native runtime execution remains pending; CI for this source change is separate from the proposed higher-resolution experiment.
+
+
+### Raw native artifact reconciliation
+
+Downloaded the existing ADDA artifact 16205516733 from [run 48119870145](https://github.com/ophilar/DustPhysics/actions/runs/48119870145); verified ZIP SHA-256 `869fcd29361467c28e983f89176e92311aa92aee071fbec6c70c9a7ac4198e1f`. Its native revision is `8f550a7786bd4cff5abf3cb2f2180690a08e1157`; all twelve orientation-pilot invocation receipts record executable SHA-256 `c7139a2b020941c0e8083eb23f8e9bb242dd882a9fcad9d69d6ed763b2d98869`. Independently read the twelve archived native Mueller tables and recomputed signed side polarization, F22/F11 at 90°, and parallel-input depolarization at 173° and 180°. All 46 defined report values agree within 1e-12; two coarse-orientation 173° ratios remain unadmitted because the existing reciprocity check rejects them. Raw algebraic values are not substituted for these rejected ratios.
+
+| Geometry | Absolute side F22/F11 change: 40 to 48 fine | Absolute side F22/F11 change: coarse to fine at 48 |
+|---|---:|---:|
+| Sphere | .001009844 | 0 |
+| Oblate | .000347154 | .000815035 |
+| Prolate | .000076228 | .002326536 |
+
+These pointwise differences complement, rather than replace, the integrated matrix convergence checks. In particular, the oblate 180° depolarization changes by .010088539 between the last two fine lattices and .041530068 between orientations. Prolate side polarization changes by .023023661 and 180° depolarization by .052794971 between orientations. These are above the existing .01 budgets. The 173° coarse ratios for both spheroids remain invalid; no convergence or fit inference is made from their raw algebraic values. The priority remains the sphere Mie control, followed by orientation convergence and matched laboratory inputs.
+
+Numerical references [48499443666](https://github.com/ophilar/DustPhysics/actions/runs/48499443666) and security [48499443605](https://github.com/ophilar/DustPhysics/actions/runs/48499443605) passed for 7ceb56e. Native integration [48499443669](https://github.com/ophilar/DustPhysics/actions/runs/48499443669) was in progress at review, executing the unchanged standard script, not the proposed 64/80/96 grid experiment. The current execution container lacks ADDA and the reviewed miepython runtime; no new higher-resolution native call was made. Retain the previous explicit sphere-only command for execution on the admitted native host. No duplicate CI run or production tolerance change is introduced by this documentation-only reconciliation.
