@@ -34,7 +34,7 @@ python -m unittest discover -s integration/eradiate -v
 
 Use separate environments for the two Python versions and for stock Mitsuba versus Eradiate. For other platforms, review and regenerate platform-specific wheel hashes.
 
-**Fastest route to a real result:** download a successful vehicle-wake artifact from [GitHub Actions](https://github.com/ophilar/DustPhysics/actions), then follow the optical replay commands in [foam-replay.yml](.github/workflows/foam-replay.yml). To regenerate the flow locally, follow the pinned OpenFOAM package installation and case command in [vehicle-wake.yml](.github/workflows/vehicle-wake.yml). See [engine ownership](docs/engine-ownership.md) for CUDA build and verification.
+To replay an existing simulation, download a successful vehicle-wake artifact from [GitHub Actions](https://github.com/ophilar/DustPhysics/actions), then follow the optical replay commands in [foam-replay.yml](.github/workflows/foam-replay.yml). To regenerate the flow locally, follow the pinned OpenFOAM package installation and case command in [vehicle-wake.yml](.github/workflows/vehicle-wake.yml). See [engine ownership](docs/engine-ownership.md) for CUDA build and verification.
 
 For certified particle collision calculations, use the separately hash-locked Arb profile and the [numerical precision operator example](docs/numerical-precision.md#certified-particle-api).
 
@@ -71,11 +71,11 @@ with np.load("stokes.npz", allow_pickle=False) as data:
 
 The example uses a cloud acquisition archive. Use ParaView separately for native 3D flow and particle evolution.
 
-## LLM prompt — getting started on a new PC
+## Setup with a coding agent
 
 Copy this into a coding agent with terminal access:
 
-> Set up https://github.com/ophilar/DustPhysics on this PC. Read README.md, docs/research-program.md, docs/engine-ownership.md and the relevant GitHub workflows. Inspect OS, CPU, RAM, GPU, drivers, disk space and existing installations first. Use one repository checkout on main, pinned native sources and hash-locked dependencies; keep required Python environments isolated. Prefer the GPU where its native physics has been verified; otherwise use the explicit CPU reference. Follow AIRA if available. Run numerical and native tests, replay the latest successful vehicle-wake artifact, and produce the existing scientific plots and ParaView views. Compile and test the CUDA variant if supported, preserving CPU/GPU equivalence and provenance. Never fabricate results, weaken tests, silently fall back or overwrite user data. Report exact commands, measured results, evidence paths and genuine blockers. Continue autonomously through safe reversible steps; ask before privileged installation or destructive changes.
+> Set up https://github.com/ophilar/DustPhysics on this PC. Read README.md, docs/research-program.md, docs/engine-ownership.md and the relevant GitHub workflows. Inspect OS, CPU, RAM, GPU, drivers, disk space and existing installations first. Use one repository checkout on main, pinned native sources and hash-locked dependencies; keep required Python environments isolated. Prefer the GPU where its native physics has been verified; otherwise use the explicit CPU reference. Run numerical and native tests, replay the latest successful vehicle-wake artifact, and produce the existing scientific plots and ParaView views. Compile and test the CUDA variant if supported, preserving CPU/GPU equivalence and provenance. Never fabricate results, weaken tests, silently fall back or overwrite user data. Report exact commands, measured results, evidence paths and genuine blockers. Continue autonomously through safe reversible steps; ask before privileged installation or destructive changes.
 
 ## Research status
 
