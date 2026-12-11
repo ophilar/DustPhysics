@@ -3,14 +3,16 @@ on:
   workflow_dispatch:
     inputs:
       metadata_run_id:
-        description: Existing CESAM DataCite evidence run
+        description: Optional existing CESAM DataCite evidence run (otherwise resolve fresh evidence)
         required: false
-        default: '46631693436'
+        default: ''
         type: string
   push:
     branches: [main]
     paths:
       - 'scripts/discover_cesam_files.py'
+      - 'scripts/resolve_cesam_datasets.py'
+      - 'reference/data/cesam-2023-datasets.json'
       - 'scripts/acquire_cesam_measurements.py'
       - 'scripts/source_acquisition.py'
       - 'tests/test_cesam_acquisition.py'
@@ -28,13 +30,16 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.14'
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      - run: python -m unittest discover -s tests -p test_cesam_discovery.py
+      - if: inputs.metadata_run_id != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: cesam-dataset-metadata
-          run-id: ${{ inputs.metadata_run_id || '46631693436' }}
+          run-id: ${{ inputs.metadata_run_id }}
           github-token: ${{ github.token }}
           path: cesam-metadata
-      - run: python -m unittest discover -s tests -p test_cesam_discovery.py
+      - if: inputs.metadata_run_id == ''
+        run: python -m scripts.resolve_cesam_datasets --inventory reference/data/cesam-2023-datasets.json --output cesam-metadata
       - run: python -m pip install --require-hashes --only-binary=':all:' --report dvas-install.json -r locks/catalog.txt
       - run: python -m scripts.discover_cesam_files --inventory reference/data/cesam-2023-datasets.json --metadata cesam-metadata --sample Niger --output cesam-discovery.json
       - name: Sanitize artifact text
