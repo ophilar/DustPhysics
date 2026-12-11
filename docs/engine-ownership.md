@@ -73,7 +73,7 @@ Macroscopic scaling: use diameter number densities or existing representative CF
 
 ## 2026-12-01 consolidated verification and restart
 
-This section resolves earlier pending statuses in the chronological evidence above. Repository is the engineering authority; AIRA measurement Sheet owns task events; the private research ledger owns foundational derivations. No new duplicate state or scheduled task. Upstream engine revisions and raw outputs are recorded in workflow artifacts; refresh moving upstream dependencies at execution rather than pin permanent versions.
+This section updates the earlier verification status. Upstream engine revisions and raw outputs are recorded in workflow artifacts; refresh moving upstream dependencies at execution rather than pin permanent versions.
 
 | Layer | Evidence / scope |
 |---|---|
