@@ -3,7 +3,7 @@ from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parents[1]
-PIN = re.compile(r"([A-Za-z0-9_.-]+)==([^\s]+)(?: --hash=sha256:([a-f0-9]{64}))?")
+PIN = re.compile(r"([A-Za-z0-9_.-]+)==([^\s]+)((?: --hash=sha256:[a-f0-9]{64})*)")
 
 def pins(path, *, locked, seen=None):
     seen = set() if seen is None else seen
