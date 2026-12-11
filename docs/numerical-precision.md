@@ -65,11 +65,7 @@ libraries, not a homegrown general arithmetic engine.
 - Jonathan R. Shewchuk, *Adaptive Precision Floating-Point Arithmetic and
   Fast Robust Geometric Predicates* (1997): https://www.cs.cmu.edu/~quake/robust.html
 
-Reusable AIRA knowledge candidates (proposed, not promoted): constructive
-real arithmetic; rigorous ball arithmetic; adaptive exact geometric
-predicates; separation of numerical and physical uncertainty. Search the
-canonical Tome and Particle Queue before creating any knowledge particle.
-This repository document owns the DustPhysics-specific implementation plan.
+Related methods for further study: constructive real arithmetic, rigorous ball arithmetic, adaptive exact geometric predicates, and the separation of numerical and physical uncertainty.
 
 
 ## First implementation increment (2026-12-08)
