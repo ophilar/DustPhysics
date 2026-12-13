@@ -127,36 +127,40 @@ def average(optics, spectrum, executable, output, *, weighting, temperature_k=No
     binary = Path(executable).resolve(strict=True)
     output = Path(output).resolve()
     output.mkdir(parents=True, exist_ok=False)
-    shutil.copyfile(spectrum, output / "spectrum.sf")
-    companion = Path(str(spectrum) + "_k")
-    if companion.is_file():
-        shutil.copyfile(companion, output / "spectrum.sf_k")
-    if solar_spectrum is not None:
-        shutil.copyfile(solar_spectrum, output / "solar.dat")
-    density = write_mon(output / "aerosol.mon", report, rows)
-    write_mon(output / "dust.mon", report, rows, reference_density=AGNI_DUST_REFERENCE_DENSITY)
-    # Native interactive protocol, thin weighting, no filter, one phase moment,
-    # no fitting. Avoid upstream shell wrapper's predictable /tmp files.
-    command_input = "\n".join(["spectrum.sf", "aerosol.mon", weight, *extra,
-                               "1", "n", "y", "averaged.dat", "1", "n", ""])
-    with (output / "native.log").open("w") as log:
-        process = subprocess.run([str(binary)], input=command_input, text=True, cwd=output,
-                                 stdout=log, stderr=subprocess.STDOUT, check=False, timeout=timeout_seconds)
-    if process.returncode or not (output / "averaged.dat").is_file() or not (output / "averaged.dat").stat().st_size:
-        diagnostic = (output / "native.log").read_text(errors="replace")[-4000:]
-        raise RuntimeError(f"SOCRATES failed (exit {process.returncode}); native diagnostic:\n{diagnostic}")
-    result = {"schema": BAND_SCHEMA, "optics_sha256": fingerprint(optics),
-              "spectrum_sha256": fingerprint(output / "spectrum.sf"),
-              "spectrum_k_sha256": fingerprint(output / "spectrum.sf_k") if companion.is_file() else None,
-              "executable_sha256": fingerprint(binary), "weighting": weighting,
-              "agni_mon_sha256": fingerprint(output / "dust.mon"),
-              "agni_reference_density_kg_m3": AGNI_DUST_REFERENCE_DENSITY,
-              "wavelength_coverage_m": [rows[0].wavelength_m, rows[-1].wavelength_m],
-              "temperature_k": temperature_k,
-              "solar_sha256": fingerprint(output / "solar.dat") if solar_spectrum else None,
-              "bands": read_averages(output / "averaged.dat", bands, density)}
-    with (output / "bands.json").open("x") as stream:
-        json.dump(result, stream, indent=2, allow_nan=False)
+    try:
+        shutil.copyfile(spectrum, output / "spectrum.sf")
+        companion = Path(str(spectrum) + "_k")
+        if companion.is_file():
+            shutil.copyfile(companion, output / "spectrum.sf_k")
+        if solar_spectrum is not None:
+            shutil.copyfile(solar_spectrum, output / "solar.dat")
+        density = write_mon(output / "aerosol.mon", report, rows)
+        write_mon(output / "dust.mon", report, rows, reference_density=AGNI_DUST_REFERENCE_DENSITY)
+        # Native interactive protocol, thin weighting, no filter, one phase moment,
+        # no fitting. Avoid upstream shell wrapper's predictable /tmp files.
+        command_input = "\n".join(["spectrum.sf", "aerosol.mon", weight, *extra,
+                                   "1", "n", "y", "averaged.dat", "1", "n", ""])
+        with (output / "native.log").open("w") as log:
+            process = subprocess.run([str(binary)], input=command_input, text=True, cwd=output,
+                                     stdout=log, stderr=subprocess.STDOUT, check=False, timeout=timeout_seconds)
+        if process.returncode or not (output / "averaged.dat").is_file() or not (output / "averaged.dat").stat().st_size:
+            diagnostic = (output / "native.log").read_text(errors="replace")[-4000:]
+            raise RuntimeError(f"SOCRATES failed (exit {process.returncode}); native diagnostic:\n{diagnostic}")
+        result = {"schema": BAND_SCHEMA, "optics_sha256": fingerprint(optics),
+                  "spectrum_sha256": fingerprint(output / "spectrum.sf"),
+                  "spectrum_k_sha256": fingerprint(output / "spectrum.sf_k") if companion.is_file() else None,
+                  "executable_sha256": fingerprint(binary), "weighting": weighting,
+                  "agni_mon_sha256": fingerprint(output / "dust.mon"),
+                  "agni_reference_density_kg_m3": AGNI_DUST_REFERENCE_DENSITY,
+                  "wavelength_coverage_m": [rows[0].wavelength_m, rows[-1].wavelength_m],
+                  "temperature_k": temperature_k,
+                  "solar_sha256": fingerprint(output / "solar.dat") if solar_spectrum else None,
+                  "bands": read_averages(output / "averaged.dat", bands, density)}
+        with (output / "bands.json").open("x") as stream:
+            json.dump(result, stream, indent=2, allow_nan=False)
+    except BaseException:
+        shutil.rmtree(output)
+        raise
     return result
 
 
