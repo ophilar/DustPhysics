@@ -29,8 +29,9 @@ class SpatialTests(unittest.TestCase):
 
     def test_empty_grid(self):
         self.assertEqual(spatial_optics([],self.grid,self.spectrum),{})
-        with self.assertRaises(ValueError):
-            spatial_optics([],self.grid,[])
+        for invalid in ((), (self.spectrum[0],) * 2):
+            with self.assertRaisesRegex(ValueError, "distinct, explicit spectral samples"):
+                spatial_optics([],self.grid,invalid)
 
     def test_reuse_identical_sphere_calculations_across_cells(self):
         from unittest.mock import patch

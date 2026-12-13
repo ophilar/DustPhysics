@@ -207,7 +207,8 @@ def bulk_optics(parcels, volume_m3, spectrum):
     return _bulk_optics(parcels, volume_m3, spectrum, mie_sphere)
 
 def _bulk_optics(parcels, volume_m3, spectrum, solve):
-    return _bulk_from_counts(diameter_counts(parcels),volume_m3,spectrum,solve)
+    counts = diameter_counts(parcels)
+    return _bulk_from_counts(counts,volume_m3,validated_optical_spectrum(volume_m3,spectrum),solve)
 
 def bulk_optics_from_counts(counts,volume_m3,spectrum):
     """Exact diameter populations with real-valued statistical multiplicities.
@@ -215,14 +216,18 @@ def bulk_optics_from_counts(counts,volume_m3,spectrum):
     No particle positions are constructed. Same independent-sphere closure
     used by the parcel adapter; fractional counts are population expectations.
     """
-    return _bulk_from_counts(counts,volume_m3,spectrum,mie_sphere)
+    return _bulk_from_counts(counts,volume_m3,validated_optical_spectrum(volume_m3,spectrum),mie_sphere)
 
-def _bulk_from_counts(counts,volume_m3,spectrum,solve):
+def validated_optical_spectrum(volume_m3,spectrum):
     if not isfinite(volume_m3) or volume_m3 <= 0:
         raise ValueError("Representative volume must be finite and positive")
     spectrum = tuple(spectrum)
     if not spectrum or len({s.wavelength_m for s in spectrum}) != len(spectrum):
         raise ValueError("Provide distinct, explicit spectral samples")
+    return spectrum
+
+
+def _bulk_from_counts(counts,volume_m3,spectrum,solve):
     if any(not isfinite(d) or d<=0 or not isfinite(n) or n<0 for d,n in counts.items()):
         raise ValueError("Invalid diameter population")
     result = []
@@ -358,12 +363,11 @@ def spatial_optics(parcels, grid, spectrum, *, solve=None):
     Parcel locations are assigned to one cell, not interpreted as microscopic
     positions for coherent propagation.
     """
-    spectrum = tuple(spectrum)
-    # Validate even for an empty cloud using the same authoritative closure.
-    bulk_optics((), grid.cell_volume_m3, spectrum)
+    volume_m3 = grid.cell_volume_m3
+    spectrum = validated_optical_spectrum(volume_m3,spectrum)
     counts = cell_diameter_counts(parcels,grid)
     # Exact parameter keys only; one run owns the cache, without quantization.
     if solve is None:
         solve = cache(mie_sphere)
-    return {cell:_bulk_from_counts(row,grid.cell_volume_m3,spectrum,solve)
+    return {cell:_bulk_from_counts(row,volume_m3,spectrum,solve)
             for cell,row in counts.items()}
