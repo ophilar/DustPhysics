@@ -23,6 +23,8 @@ def export_exoplasim(material_path, star, radius_m, density_kg_m3, output):
     if star.suffix != ".dat":
         raise ValueError("Require native ExoPlaSim .dat spectrum")
     hr = star.with_name(star.stem + "_hr.dat")
+    star_hash = fingerprint(star)
+    hr_hash = fingerprint(hr)
     raw = np.loadtxt(hr, skiprows=1)
     if (raw.ndim != 2 or raw.shape[1] != 2 or not np.isfinite(raw).all()
             or np.any(np.diff(raw[:, 0]) <= 0) or np.any(raw[:, 1] < 0)
@@ -30,9 +32,9 @@ def export_exoplasim(material_path, star, radius_m, density_kg_m3, output):
         raise ValueError("Require ordered nonnegative stellar spectrum covering both bands")
     material = TabulatedMaterial.from_yaml(material_path)
     constants = []
+    # Use native high-resolution wavelengths and material knots, including exact band edges.
+    knots = np.array([r[0] * 1e6 for r in material.rows])
     for lo, hi in BANDS_UM:
-        # Use native high-resolution wavelengths and material knots, including exact band edges.
-        knots = np.array([r[0] * 1e6 for r in material.rows])
         grid = np.unique(np.r_[lo, raw[(raw[:,0]>lo)&(raw[:,0]<hi),0],
                                knots[(knots>lo)&(knots<hi)], hi])
         flux = np.interp(grid, raw[:,0], raw[:,1])
@@ -57,8 +59,8 @@ def export_exoplasim(material_path, star, radius_m, density_kg_m3, output):
     data.write_text("Constants\n" + "\n".join(format(v, ".17g") for v in constants) + "\n", encoding="ascii")
     report = {"schema": "dustphysics.exoplasim-aerosol.v1", "radius_m": radius_m,
               "density_kg_m3": density_kg_m3, "material_sha256": material.source_sha256,
-              "material_reference": material.reference, "star_sha256": fingerprint(star),
-              "star_hr_sha256": fingerprint(hr), "constants_sha256": fingerprint(data),
+              "material_reference": material.reference, "star_sha256": star_hash,
+              "star_hr_sha256": hr_hash, "constants_sha256": fingerprint(data),
               "bands_um": BANDS_UM, "backscatter_convention": "Mie Qback/(4*pi)",
               "constants": constants}
     (out / "manifest.json").write_text(json.dumps(report, indent=2, allow_nan=False), encoding="utf-8")
