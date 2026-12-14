@@ -2,6 +2,19 @@
 
 This is the maintained mathematical specification for DustPhysics. It covers terrestrial dust, optical/polarimetric acquisition and the particulate interface to planetary scenes. It states equations, assumptions, units and limits; it does not certify any particular simulation. The [research program](research-program.md) owns experimental priorities and changing evidence; [engine ownership](engine-ownership.md) owns native solver selection; [numerical precision](numerical-precision.md) owns arithmetic and error-control policy. Read these together. Physics qualification precedes derived products.
 
+## Design authority and scientific development order
+
+The theory is normative: physical correctness is established independently of the existing implementation. The dependency direction is **scientific theory → physical model → numerical algorithm → implementation → verification → physical validation**. Existing code, tests and native engine limitations are evidence of implementation status, not authorities for physical laws.
+
+For each capability:
+1. Establish the governing laws, derivations, units and conventions from reliable scientific references and independent mathematical checks.
+2. Specify the model's initial/boundary conditions, constitutive closures, approximations, validity domain, conserved quantities and unresolved assumptions.
+3. Design numerical realization and engine interfaces that implement that model, with explicit accuracy and resource criteria.
+4. Trace each equation and assumption to its implementation and independent acceptance tests. Verify mathematical consistency, limiting cases, conservation and convergence; validate physical predictions separately against independent evidence.
+5. Resolve discrepancies by correcting the implementation when the theory is sound. Amend the theory only for an independently justified scientific correction or explicit model extension; record the reasoning and affected tests. Engine constraints may limit admitted capabilities, but cannot redefine the required physics.
+
+Maintain the complete theoretical specification even where implementation is partial. Preserve existing capabilities and record gaps in the research program rather than silently weakening models or acceptance criteria. A passing test suite is not sufficient evidence that the underlying model is correct.
+
 ## 1. Scope, conventions and state
 
 Use SI: position x [m], physical time t [s], particle diameter d [m], material density rho_p [kg/m³], vacuum wavelength lambda [m], temperature T [K], propagation direction Omega (unit vector), solid angle [sr]. Spectral radiance I_lambda is W m^-3 sr^-1 (per metre wavelength), not W m^-2 sr^-1 µm^-1; multiply by 10^-6 for the latter. Stokes vector S=(I,Q,U,V)^T uses the same units for every component. I includes both orthogonal polarization states. Define the transverse reference basis, handedness, time convention and direction of propagation for all Mueller matrices. Rotate between local scattering planes and sensor bases before summation. Passive material optical constants are n and k>=0; conversion to the selected solver's complex-index/time convention happens at its adapter.
