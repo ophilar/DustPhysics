@@ -1,0 +1,165 @@
+diff --git a/src/volumes/CMakeLists.txt b/src/volumes/CMakeLists.txt
+--- a/src/volumes/CMakeLists.txt
++++ b/src/volumes/CMakeLists.txt
+@@ -1,6 +1,7 @@
+ set(MI_PLUGIN_PREFIX "volumes")
+ 
+ add_plugin(constvolume  const.cpp)
+ add_plugin(gridvolume   grid.cpp)
++add_plugin(dyadicvolume dyadic.cpp)
+ 
+ set(MI_PLUGIN_TARGETS "${MI_PLUGIN_TARGETS}" PARENT_SCOPE)
+diff --git a/src/volumes/dyadic.cpp b/src/volumes/dyadic.cpp
+new file mode 100644
+--- /dev/null
++++ b/src/volumes/dyadic.cpp
+@@ -0,0 +1,149 @@
++#include <mitsuba/core/properties.h>
++#include <mitsuba/core/transform.h>
++#include <mitsuba/render/volume.h>
++#include <mitsuba/render/volumegrid.h>
++#include <drjit/dynamic.h>
++#include <algorithm>
++#include <cmath>
++#include <cstdint>
++#include <limits>
++#include <vector>
++
++NAMESPACE_BEGIN(mitsuba)
++
++// Immutable scalar dyadic leaf field. Native transport retains responsibility
++// for path sampling; the inherited extremum() supplies conservative global
++// bounds until a spatial extremum implementation is qualified.
++template <typename Float, typename Spectrum>
++class DyadicVolume final : public Volume<Float, Spectrum> {
++public:
++    MI_IMPORT_BASE(Volume, m_to_local, m_channel_count)
++    MI_IMPORT_TYPES(VolumeGrid)
++    using KeyStorage = mitsuba::DynamicBuffer<UInt64>;
++    using ValueStorage = mitsuba::DynamicBuffer<Float>;
++
++    DyadicVolume(const Properties &props) : Base(props) {
++        m_resolution = props.get<ScalarVector3i>("resolution");
++        ScalarUInt64 grid_count = 1;
++        for (size_t a = 0; a < 3; ++a) {
++            int n = m_resolution[a];
++            if (n <= 0 || n > (1 << 24) ||
++                grid_count > ScalarUInt64(std::numeric_limits<int64_t>::max()) / n)
++                Throw("Invalid dyadic resolution");
++            grid_count *= n;
++        }
++        uint32_t count = props.get<ScalarUInt32>("leaf_count");
++        ref<Object> object = props.get<ref<Object>>("grid");
++        const auto *grid = dynamic_cast<const VolumeGrid *>(object.get());
++        if (!grid || grid->channel_count() != 1 || grid->size().x() != 6 ||
++            grid->size().y() != std::max(1u, count) || grid->size().z() != 1)
++            Throw("Expected six scalar transfer values per dyadic leaf");
++        std::vector<ScalarUInt64> keys;
++        std::vector<ScalarFloat> values;
++        keys.reserve(count);
++        values.reserve(count);
++        const ScalarFloat *data = grid->data();
++        for (uint32_t i = 0; i < count; ++i, data += 6) {
++            uint32_t level = integer(data[0], 24);
++            uint32_t scale = 1u << level;
++            for (size_t a = 0; a < 3; ++a)
++                if (m_resolution[a] % scale)
++                    Throw("Unaligned dyadic resolution");
++            ScalarUInt64 key = 0;
++            for (uint32_t j = 0; j < 4; ++j)
++                key |= ScalarUInt64(integer(data[1+j], 65535)) << (16*j);
++            ScalarUInt64 level_count = grid_count / scale / scale / scale;
++            if (key >= level_count || !std::isfinite(data[5]) || data[5] < 0.f)
++                Throw("Invalid dyadic leaf value or key");
++            if (m_runs.empty() || m_runs.back().level != level) {
++                if (!m_runs.empty() && m_runs.back().level >= level)
++                    Throw("Dyadic levels must increase");
++                m_runs.push_back({level, i, i});
++            } else if (keys.back() >= key) {
++                Throw("Dyadic keys must strictly increase within a level");
++            }
++            m_runs.back().end = i+1;
++            keys.push_back(key);
++            values.push_back(data[5]);
++            m_max = std::max(m_max, data[5]);
++        }
++        // Validate cross-level disjointness before transferring to the backend.
++        for (size_t a = 0; a < m_runs.size(); ++a) {
++            const Run &child = m_runs[a];
++            ScalarUInt64 ny = m_resolution.y() >> child.level;
++            ScalarUInt64 nz = m_resolution.z() >> child.level;
++            for (uint32_t i = child.begin; i < child.end; ++i) {
++                ScalarUInt64 x = keys[i] / (ny*nz), y = keys[i]/nz % ny, z = keys[i] % nz;
++                for (size_t b = a+1; b < m_runs.size(); ++b) {
++                    const Run &parent = m_runs[b];
++                    uint32_t delta = parent.level-child.level;
++                    ScalarUInt64 py = m_resolution.y() >> parent.level;
++                    ScalarUInt64 pz = m_resolution.z() >> parent.level;
++                    ScalarUInt64 key = ((x >> delta)*py+(y >> delta))*pz+(z >> delta);
++                    if (std::binary_search(keys.begin()+parent.begin, keys.begin()+parent.end, key))
++                        Throw("Overlapping dyadic leaves");
++                }
++            }
++        }
++        if (count) {
++            m_keys = dr::load<KeyStorage>(keys.data(), count);
++            m_values = dr::load<ValueStorage>(values.data(), count);
++        }
++        m_channel_count = 1;
++    }
++
++    Float eval_1(const Interaction3f &it, Mask active = true) const override {
++        MI_MASKED_FUNCTION(ProfilerPhase::TextureEvaluate, active);
++        Point3f p = m_to_local * it.p;
++        active &= dr::all(p >= Point3f(0.f)) && dr::all(p < Point3f(1.f));
++        p = dr::select(active, p, Point3f(0.f));
++        UInt64 x = UInt64(dr::minimum(dr::floor(p.x()*ScalarFloat(m_resolution.x())), ScalarFloat(m_resolution.x()-1)));
++        UInt64 y = UInt64(dr::minimum(dr::floor(p.y()*ScalarFloat(m_resolution.y())), ScalarFloat(m_resolution.y()-1)));
++        UInt64 z = UInt64(dr::minimum(dr::floor(p.z()*ScalarFloat(m_resolution.z())), ScalarFloat(m_resolution.z()-1)));
++        Float result = 0.f;
++        for (const Run &run : m_runs) {
++            ScalarUInt64 ny = m_resolution.y() >> run.level;
++            ScalarUInt64 nz = m_resolution.z() >> run.level;
++            UInt64 target = ((x >> run.level)*ny+(y >> run.level))*nz+(z >> run.level);
++            UInt32 index = dr::binary_search<UInt32>(run.begin, run.end,
++                [&](UInt32 i) DRJIT_INLINE_LAMBDA {
++                    return dr::gather<UInt64>(m_keys, i, active) < target;
++                });
++            UInt32 safe = dr::minimum(index, run.end-1u);
++            Mask found = active && index < run.end && dr::gather<UInt64>(m_keys, safe, active) == target;
++            result = dr::select(found, dr::gather<Float>(m_values, safe, found), result);
++            active &= !found;
++        }
++        return result;
++    }
++
++    UnpolarizedSpectrum eval(const Interaction3f &it, Mask active = true) const override {
++        return UnpolarizedSpectrum(eval_1(it, active));
++    }
++    void eval_n(const Interaction3f &it, Float *out, Mask active = true) const override {
++        out[0] = eval_1(it, active);
++    }
++    ScalarFloat max() const override { return m_max; }
++    ScalarFloat min() const override { return 0.f; }
++    void max_per_channel(ScalarFloat *out) const override { out[0] = max(); }
++    void min_per_channel(ScalarFloat *out) const override { out[0] = min(); }
++    ScalarVector3i resolution() const override { return m_resolution; }
++
++    MI_DECLARE_CLASS(DyadicVolume)
++private:
++    struct Run { uint32_t level, begin, end; };
++    static uint32_t integer(ScalarFloat v, uint32_t maximum) {
++        if (!std::isfinite(v) || v < 0.f || v > ScalarFloat(maximum) || v != std::floor(v))
++            Throw("Invalid integer in dyadic transfer row");
++        return uint32_t(v);
++    }
++    ScalarVector3i m_resolution;
++    ScalarFloat m_max = 0.f;
++    std::vector<Run> m_runs;
++    KeyStorage m_keys;
++    ValueStorage m_values;
++    MI_TRAVERSE_CB(Base, m_keys, m_values)
++};
++
++MI_EXPORT_PLUGIN(DyadicVolume)
++NAMESPACE_END(mitsuba)

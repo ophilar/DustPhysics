@@ -118,15 +118,61 @@ def make_packed_volume(grid, wavelength_m, cells, *, max_volume_bytes=MAX_OPTICA
     return PackedOpticalVolume(grid,wavelength_m,index,extinction,albedo)
 
 
+def sparse_transfer_rows(index, values, *, max_bytes):
+    """Encode a scalar leaf field for the native dyadic volume candidate.
+
+    One row contains the level, four exact uint16 key chunks and float32
+    value. VolumeGrid is only a transfer container, not a spatial grid.
+    The budget covers this transfer array, not native or transient memory.
+    """
+    import numpy as np
+    count = len(index.keys)
+    required = max(1,count)*6*np.dtype(np.float32).itemsize
+    if type(max_bytes) is not int or max_bytes < required:
+        raise ValueError("Sparse transfer byte budget exceeded")
+    if any(n > 2**24 for n in index.shape):
+        raise ValueError("Native sparse coordinates exceed float32 integer precision")
+    values = np.asarray(values)
+    if values.shape != (count,) or np.any(values < 0):
+        raise ValueError("Require one nonnegative scalar value per sparse leaf")
+    values = native_float32(values,quantity="Sparse volume value")
+    rows = np.zeros((1,max(1,count),6,1),dtype=np.float32)
+    data = rows[0,:count,:,0]
+    for k,level in enumerate(index.levels):
+        data[index.offsets[k]:index.offsets[k+1],0] = level
+    keys = index.keys.astype(np.uint64,copy=False)
+    for part in range(4):
+        data[:,part+1] = (keys >> (16*part)) & 65535
+    data[:,5] = values
+    return rows
+
+
+def native_sparse_volume(grid, index, values, *, max_transfer_bytes):
+    """Explicit experimental source-built plugin; no dense fallback."""
+    import mitsuba as mi
+    if mi.variant() is None:
+        raise RuntimeError("Select a Mitsuba variant before creating volumes")
+    if tuple(grid.shape) != index.shape:
+        raise ValueError("Packed index belongs to a different grid shape")
+    rows = sparse_transfer_rows(index,values,max_bytes=max_transfer_bytes)
+    return mi.load_dict({"type":"dyadicvolume","grid":mi.VolumeGrid(rows),
+                         "leaf_count":len(index.keys),"resolution":list(grid.shape),
+                         "to_world":native_volume_transform(grid)})
+
+
+def native_volume_transform(grid):
+    import mitsuba as mi
+    scale = [n*h for n,h in zip(grid.shape,grid.spacing_m)]
+    return mi.ScalarTransform4f.translate(grid.origin_m) @ mi.ScalarTransform4f.scale(scale)
+
+
 def native_grid_volume(grid, array):
     """One authoritative transform and reconstruction for all native volumes."""
     import mitsuba as mi
     if mi.variant() is None:
         raise RuntimeError("Select a Mitsuba variant before creating volumes")
-    scale = [n*h for n,h in zip(grid.shape,grid.spacing_m)]
-    transform = mi.ScalarTransform4f.translate(grid.origin_m) @ mi.ScalarTransform4f.scale(scale)
     return mi.load_dict({"type":"gridvolume","grid":mi.VolumeGrid(array),
-                         "filter_type":"nearest","raw":True,"to_world":transform})
+                         "filter_type":"nearest","raw":True,"to_world":native_volume_transform(grid)})
 
 def mitsuba_volumes(volume):
     """Construct native volume plugins; caller chooses a Mitsuba variant."""

@@ -39,6 +39,17 @@ patch="$root/patches/eradiate-thermal-emission.patch"
 git -C "$src" apply --check "$patch"
 git -C "$src" apply "$patch"
 sha256sum "$patch" >> "$out/source-patch-sha256.txt"
+# Opt-in sparse plugin candidate; the default thermal build remains unchanged.
+case "${DUSTPHYSICS_BUILD_DYADIC_VOLUME:-0}" in
+    0) ;;
+    1)
+        patch="$root/patches/eradiate-dyadic-volume.patch"
+        git -C "$src" apply --check "$patch"
+        git -C "$src" apply "$patch"
+        sha256sum "$patch" >> "$out/source-patch-sha256.txt"
+        ;;
+    *) echo "Invalid DUSTPHYSICS_BUILD_DYADIC_VOLUME" >&2; exit 2 ;;
+esac
 git -C "$src" diff --check
 printf '%s\n' "$revision" > "$out/source-commit.txt"
 printf '%s\n' "$status" > "$out/submodules.txt"
