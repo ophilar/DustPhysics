@@ -42,3 +42,23 @@ class TentTests(unittest.TestCase):
             tent_cell_weights((2.,)*3, grid(.0625), (1.,)*3, max_cells=100)
         with self.assertRaisesRegex(ValueError, "bandwidth"):
             tent_cell_weights((2.,)*3, grid(.25), (0.,)*3, max_cells=100)
+
+    def test_population_conserves_each_size(self):
+        from dustphysics.reconstruction import reconstruct_counts
+        parcels = [SimpleNamespace(position_m=(1.83, 2.17, 2.06),
+                   diameter_m=d, multiplicity=n) for d, n in
+                   [(1e-6, 10.), (2e-6, 90.), (1e-6, 20.)]]
+        widths = lambda p: (.25,)*3 if p.diameter_m == 1e-6 else (.5,)*3
+        for spacing in (.5, .25, .125, .0625):
+            counts, used = reconstruct_counts(parcels, grid(spacing), bandwidth=widths,
+                admit_support=lambda p, h: True, max_parcels=3, max_contributions=100000)
+            self.assertGreaterEqual(used, len(counts))
+            for d, expected in [(1e-6, 30.), (2e-6, 90.)]:
+                actual = fsum(row.get(d, 0.) for row in counts.values())
+                self.assertAlmostEqual(actual/expected, 1., places=14)
+        with self.assertRaisesRegex(ValueError, "fluid geometry"):
+            reconstruct_counts(parcels, grid(.5), bandwidth=widths,
+                admit_support=lambda p, h: False, max_parcels=3, max_contributions=100000)
+        with self.assertRaisesRegex(ValueError, "budget"):
+            reconstruct_counts(parcels, grid(.5), bandwidth=widths,
+                admit_support=lambda p, h: True, max_parcels=3, max_contributions=1)

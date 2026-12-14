@@ -52,3 +52,36 @@ def tent_cell_weights(position, grid, bandwidth_m, *, max_cells):
     if abs(total-1) > 64*ulp(1.):
         raise ArithmeticError("Kernel integral failed conservation")
     return {cell: w/total for cell, w in weights.items()}
+
+
+def reconstruct_counts(parcels, grid, *, bandwidth, admit_support,
+                       max_parcels, max_contributions):
+    """Sparse size-resolved multiplicities, preserving every admitted diameter.
+
+    bandwidth(parcel) supplies physical half-widths. admit_support(parcel, h)
+    must establish fluid support from geometry. This candidate does not infer
+    wall geometry, material properties, or temperature-dependent emission.
+    The contribution limit bounds the sparse accumulator before allocation.
+    """
+    if any(type(v) is not int or v < 1 for v in (max_parcels, max_contributions)):
+        raise ValueError("Require positive reconstruction budgets")
+    counts = {}
+    used = 0
+    for index, parcel in enumerate(parcels, 1):
+        if index > max_parcels:
+            raise ValueError("Parcel budget exceeded")
+        if not parcel.multiplicity:
+            continue
+        h = bandwidth(parcel)
+        if not admit_support(parcel, h):
+            raise ValueError("Kernel support not admitted by fluid geometry")
+        weights = tent_cell_weights(parcel.position_m, grid, h,
+                                    max_cells=max_contributions-used)
+        used += len(weights)
+        for cell, weight in weights.items():
+            value = parcel.multiplicity*weight
+            if not isfinite(value) or value <= 0:
+                raise ArithmeticError("Weighted multiplicity not representable")
+            counts.setdefault(cell, {}).setdefault(parcel.diameter_m, []).append(value)
+    return {cell: {d: fsum(values) for d, values in row.items()}
+            for cell, row in counts.items()}, used
