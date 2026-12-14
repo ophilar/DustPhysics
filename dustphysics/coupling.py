@@ -333,6 +333,12 @@ def cell_diameter_counts(parcels,grid,*,max_parcels=MAX_PHASE_PARCELS):
     return ParcelBins(parcels,grid,max_parcels=max_parcels).diameter_counts
 
 
+def cell_solid_volumes(bins):
+    """Represented solid material volume per existing occupied cell, in m³."""
+    return {cell:fsum(p.multiplicity*pi/6*p.diameter_m**3 for p in items)
+            for cell,items in bins.items()}
+
+
 def parcel_sampling_summary(bins, grid):
     """Describe the existing cell assignment without altering the density field.
 
@@ -341,8 +347,7 @@ def parcel_sampling_summary(bins, grid):
     """
     from math import prod
     counts = [len(items) for items in bins.values()]
-    volumes = [fsum(p.multiplicity*pi/6*p.diameter_m**3 for p in items)
-               for items in bins.values()]
+    volumes = list(cell_solid_volumes(bins).values())
     total = fsum(volumes)
     singleton = sum(n == 1 for n in counts)
     return {"grid_cells":prod(grid.shape), "occupied_cells":len(counts),

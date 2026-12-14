@@ -43,6 +43,9 @@ jobs:
           - profile: eradiate
             python: '3.12'
             lock: locks/eradiate.txt
+          - profile: rerun
+            python: '3.12'
+            lock: locks/rerun.txt
           - profile: eradiate-build
             python: '3.12'
             lock: locks/eradiate-build.txt

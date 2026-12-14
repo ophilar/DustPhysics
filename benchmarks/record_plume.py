@@ -8,6 +8,7 @@ from collections import defaultdict
 from importlib.metadata import version
 import json
 from math import isfinite, radians, tan
+import re
 from pathlib import Path
 from types import SimpleNamespace
 from zipfile import ZipFile
@@ -15,6 +16,7 @@ from zipfile import ZipFile
 import numpy as np
 
 from benchmarks.vehicle_sightlines import iter_audited_vehicle
+from dustphysics.coupling import UniformGrid, ParcelBins, cell_solid_volumes
 from dustphysics.stokes_archive import load_stokes_frame
 from scripts.source_acquisition import inspect_archive_file, read_bounded_file, sha256_file
 
@@ -57,26 +59,88 @@ def matching_inventory(report, details, audit_digest):
 
 
 def load_camera_reports(paths, *, max_archive_bytes):
-    """Index complete, actual-loading cloud reports by physical timestamp."""
+    """Index complete actual-loading monochromatic and integrated-band evidence."""
     grouped=defaultdict(list)
     seen=set()
     for directory in paths:
         directory=Path(directory)
         report=json.loads(read_bounded_file(directory/"report.json",max_bytes=16*1024**2))
-        if report.get("complete") is not True or report.get("objective")!="cloud":
-            raise ValueError("Require complete native cloud camera evidence")
+        if report.get("objective")!="cloud":
+            raise ValueError("Require native cloud camera evidence")
+        if report["mode"] not in ("visible","thermal") or not re.fullmatch(r"[A-Za-z0-9_]+",report["profile"]):
+            raise ValueError("Invalid acquisition mode or profile")
+        band="conditions" in report
+        if band:
+            # The canonical band integrator writes report.json only after
+            # finishing the archive. Require its complete response inventory.
+            if "views" in report or "input_provenance" not in report:
+                raise ValueError("Require completed canonical band integration")
+            nodes=report["response"]["wavelengths_nm"]
+            channels=report["response"]["channels"]
+            if (len(nodes)<2 or any(b<=a for a,b in zip(nodes,nodes[1:]))
+                    or channels!=(["R","G","B"] if report["mode"]=="visible" else ["LWIR"])):
+                raise ValueError("Unsupported or incomplete camera response")
+            cases=report["conditions"]
+            if not cases or any([c["channel"] for c in case["channels"]]!=channels
+                                or len(case["spectral_loading_factors"])!=len(nodes)
+                                or any(f!=case["loading_factor"] for f in case["spectral_loading_factors"])
+                                for case in cases):
+                raise ValueError("Unmatched band channel/loading inventory")
+            actual=any(case["loading_factor"]==1. for case in cases)
+            archive=directory/"band_stokes.npz"
+            tag="band"
+        else:
+            if report.get("complete") is not True:
+                raise ValueError("Require complete monochromatic acquisition")
+            actual=any(view["loading"]["factor"]==1. for view in report["views"])
+            archive=directory/"stokes.npz"
+            tag=report["wavelength_nm"]
         time=report["snapshot"]["inventory"]["time_s"]
-        identity=(time,report["profile"],report["mode"],report["wavelength_nm"])
+        identity=(time,report["profile"],report["mode"],tag)
         if identity in seen or not isfinite(time):
             raise ValueError("Duplicate or invalid camera evidence identity")
         seen.add(identity)
-        archive=directory/"stokes.npz"
         inspect_archive_file(archive,max_archive_bytes=max_archive_bytes,
                              max_uncompressed_bytes=max_archive_bytes)
-        if not any(v["loading"]["factor"]==1. for v in report["views"]):
+        if not actual:
             raise ValueError("Require actual-loading camera evidence")
         grouped[time].append((report,archive))
     return grouped
+
+
+def density_voxels(parcels, grid, *, max_points, max_voxels):
+    """Sparse physical solid-volume fraction; never normalize by frame peak."""
+    bins=ParcelBins(parcels,grid,max_parcels=max_points)
+    if len(bins.cells)>max_voxels:
+        raise ValueError("Occupied voxel display budget exceeded")
+    volumes=cell_solid_volumes(bins.cells)
+    indices=np.asarray(list(volumes),dtype=np.int64).reshape(-1,3)
+    centers=np.asarray(grid.origin_m)+(indices+.5)*np.asarray(grid.spacing_m)
+    fractions=np.asarray(list(volumes.values()),dtype=np.float64)/grid.cell_volume_m3
+    if not np.isfinite(fractions).all() or np.any((fractions<0)|(fractions>=1)):
+        raise ValueError("Invalid solid-volume fraction")
+    return centers,fractions
+
+
+def log_density(rr, grid, centers, fractions, *, alpha_reference):
+    """Solid voxel glyphs, not an optical opacity calculation."""
+    if not isfinite(alpha_reference) or alpha_reference<=0:
+        raise ValueError("Require positive density display reference")
+    path="world/plume/density"
+    if len(centers)==0:
+        rr.log(path,rr.Clear(recursive=True))
+        return
+    rgba=np.tile(np.array([183,151,106,255],dtype=np.uint8),(len(centers),1))
+    rgba[:,3]=np.rint(255*np.sqrt(np.clip(fractions/alpha_reference,0,1))).astype(np.uint8)
+    rr.log(path,rr.Boxes3D(centers=centers,half_sizes=np.asarray(grid.spacing_m)/2,
+                           colors=rgba,fill_mode="solid"))
+    rr.log(path+"/solid_volume_fraction",rr.Tensor(fractions))
+    rr.log(path+"/display",rr.TextDocument(json.dumps({
+        "quantity":"represented solid volume / cell volume",
+        "alpha_reference":alpha_reference,
+        "alpha_rule":"sqrt(clamp(fraction/reference,0,1))",
+        "physical_optical_opacity":False,
+        "occupied_cells":len(centers)})))
 
 
 def log_camera_geometry(rr, entity, view, imaging):
@@ -118,9 +182,54 @@ def log_camera_report(rr, report, archive, *, max_frame_bytes):
                     preview=raw[...,0].astype(np.float32)
                     if not np.isfinite(preview).all():
                         raise ValueError("Radiance outside viewer float32 range")
-                    rr.log(path+"/"+component,rr.Image(preview,color_model="l"))
+                    rr.log(path+"/"+component,rr.Image(preview,color_model="L"))
                     rr.log(path+"/"+component+"_stokes",rr.Tensor(raw))
                 count+=1
+    return count
+
+
+def log_band_report(rr, report, archive, *, max_frame_bytes, rgb_white):
+    """Replay existing energy-integrated channels without spectral recomputation."""
+    imaging=report["configuration"]["imaging"]
+    shape=(imaging["film_height"],imaging["film_width"],4)
+    visible=report["mode"]=="visible"
+    if visible and (rgb_white is None or not isfinite(rgb_white) or rgb_white<=0):
+        raise ValueError("Require positive fixed --rgb-white for RGB band preview")
+    stem=f'world/acquisition/{report["mode"]}/{report["profile"]}/band'
+    count=0
+    with ZipFile(archive) as data:
+        for index,case in enumerate(report["conditions"]):
+            if case["loading_factor"]!=1.:
+                continue
+            path=f"{stem}/condition_{index}"
+            log_camera_geometry(rr,path,case["view"],imaging)
+            rr.log(path+"/metadata",rr.TextDocument(json.dumps({
+                "view":case["view"],"scenario":case["scenario"],
+                "illumination":case["illumination"],"response":report["response"],
+                "radiance_units":report["radiance_units"],
+                "radiation_component":report["radiation_component"],
+                "rgb_white":rgb_white if visible else None,
+                "spectral_tau":case["spectral_tau"],
+                "source_sha256":report["snapshot"]["inventory"]["snapshot_sha256"]},indent=2)))
+            for component in ("observed","clean","dust_source"):
+                intensities=[]
+                for channel in case["channels"]:
+                    raw=load_stokes_frame(data,channel["array_prefix"]+"_"+component,
+                                          shape=shape,max_frame_bytes=max_frame_bytes)
+                    intensities.append(raw[...,0].copy())
+                    rr.log(f"{path}/{component}_{channel['channel']}_stokes",rr.Tensor(raw))
+                if visible:
+                    # One explicitly supplied white level for all frames and
+                    # channels. Preserve signed raw Stokes separately.
+                    image=np.stack(intensities,axis=-1)
+                    display=np.rint(255*np.clip(image/rgb_white,0,1)).astype(np.uint8)
+                    rr.log(path+"/"+component,rr.Image(display,color_model="RGB"))
+                else:
+                    image=intensities[0].astype(np.float32)
+                    if not np.isfinite(image).all():
+                        raise ValueError("Band radiance outside viewer float32 range")
+                    rr.log(path+"/"+component,rr.Image(image,color_model="L"))
+            count+=1
     return count
 
 
@@ -130,13 +239,14 @@ def record(args):
     import rerun as rr
     if args.output.suffix!=".rrd" or args.output.exists():
         raise ValueError("Require a new .rrd recording")
-    if min(args.max_archive_bytes,args.max_frame_bytes,args.max_points)<1:
+    if min(args.max_archive_bytes,args.max_frame_bytes,args.max_points,args.max_voxels)<1:
         raise ValueError("Require positive viewer resource limits")
     if not isfinite(args.parcel_display_radius_m) or args.parcel_display_radius_m<=0:
         raise ValueError("Require explicit positive parcel glyph radius")
     reports=load_camera_reports(args.evidence,max_archive_bytes=args.max_archive_bytes)
     digest=sha256_file(args.mass_audit)
     config=json.loads(read_bounded_file(args.config,max_bytes=16*1024**2))
+    grid=UniformGrid(**config["grid"])
     # Use the existing audited native snapshot iterator once, including the
     # exact physical-state timestamp offset. Never load the full series.
     source=SimpleNamespace(artifact=args.artifact,snapshot=None,time_s=None,
@@ -144,12 +254,12 @@ def record(args):
     partial=args.output.with_name(args.output.stem+".partial.rrd")
     if partial.exists():
         raise ValueError("Existing partial recording; choose a new output")
-    rr.init("DustPhysics plume")
+    rr.init("DustPhysics plume",strict=True)
     rr.save(str(partial),default_blueprint=None)
     rr.log("world",rr.ViewCoordinates.RIGHT_HAND_Z_UP,static=True)
     rr.log("world/description",rr.TextDocument(
         "Audited native computational parcels; glyphs are not physical grain sizes. "
-        "Camera panels contain archived monochromatic radiance, not RGB or band-integrated LWIR. "
+        "Camera panels contain archived monochromatic or integrated-band radiance; RGB is a linear response preview. "
         "Missing images are explicitly cleared at each frame."),static=True)
     for index,view in enumerate(config["views"]):
         log_camera_geometry(rr,f"world/configured_cameras/{index}",view,config["imaging"])
@@ -168,6 +278,9 @@ def record(args):
                 [p.velocity_m_s for p in parcels]).reshape(-1,3)))
             rr.log("world/plume/multiplicity",rr.Tensor(np.asarray([p.multiplicity for p in parcels])))
             rr.log("world/plume/inventory",rr.TextDocument(json.dumps(details,indent=2)))
+            centers,fractions=density_voxels(parcels,grid,max_points=args.max_points,
+                                             max_voxels=args.max_voxels)
+            log_density(rr,grid,centers,fractions,alpha_reference=args.density_alpha_reference)
             # Rerun is latest-at by default: clearing avoids displaying a
             # previous snapshot's imagery alongside this physical state.
             rr.log("world/acquisition",rr.Clear(recursive=True))
@@ -176,7 +289,11 @@ def record(args):
                 matching_inventory(report,details,digest)
                 if report["configuration"]["views"]!=config["views"]:
                     raise ValueError("Camera evidence has different configured poses")
-                images+=log_camera_report(rr,report,archive,max_frame_bytes=args.max_frame_bytes)
+                if "conditions" in report:
+                    images+=log_band_report(rr,report,archive,max_frame_bytes=args.max_frame_bytes,
+                                            rgb_white=args.rgb_white)
+                else:
+                    images+=log_camera_report(rr,report,archive,max_frame_bytes=args.max_frame_bytes)
             rr.log("world/camera_status",rr.TextDocument(
                 f"{len(current)} matching native acquisition reports" if current else
                 "Camera imagery unavailable at this physical time"))
@@ -201,6 +318,9 @@ def main():
     p.add_argument("--max-frame-bytes",type=int,required=True)
     p.add_argument("--max-points",type=int,required=True)
     p.add_argument("--parcel-display-radius-m",type=float,required=True)
+    p.add_argument("--max-voxels",type=int,default=100000)
+    p.add_argument("--density-alpha-reference",type=float,default=1e-8)
+    p.add_argument("--rgb-white",type=float,help="Fixed linear RGB preview white in archived channel units")
     print(json.dumps(record(p.parse_args())))
 
 

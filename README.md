@@ -76,8 +76,9 @@ The example uses a cloud acquisition archive. Use ParaView separately for native
 The existing native audit and image archive can be replayed together using
 `python -m benchmarks.record_plume`. This adapter consumes rather than
 recomputes simulation and camera results. It requires a separately reviewed
-Rerun SDK 0.26.2 installation in the optics environment; the SDK and its
-transitive wheel hashes still need platform admission before installation.
+Rerun SDK 0.26.2 installation in the optics environment. The reviewed
+Linux x86_64 Python 3.12 candidate lock is `locks/rerun.txt`; qualify via
+security and native recording CI before adopting it.
 Use `--artifact` for the native dust case, `--mass-audit` for its audit,
 `--config benchmarks/vehicle-sightlines.json`, and repeat `--evidence`
 for completed cloud image directories at actual loading. For example:
@@ -93,11 +94,14 @@ rerun plume.rrd
 ```
 
 Particle glyphs show computational parcels, not microscopic grain sizes.
-The recording displays archived monochromatic images and raw Stokes arrays;
-unavailable timestamps are cleared rather than reusing stale images.
-Full RGB/LWIR band integration and voxel-density visualization,
-preview acquisition orchestration and native viewer acceptance remain the
-next MVP gates. Vehicle geometry is deferred to possible future CARLA or
+The recording displays sparse solid-volume-fraction voxels and archived
+monochromatic or integrated RGB/LWIR images with raw Stokes arrays. Repeat
+`--evidence` for canonical `cloud_band_integration` output directories as
+well as monochromatic acquisitions. For RGB use an explicit fixed
+`--rgb-white` in the archived channel units. Voxel alpha is a display-only
+mapping with `--density-alpha-reference`; missing frames are cleared.
+Preview acquisition orchestration, full native plume playback and physical
+image convergence remain the next MVP gates. Vehicle geometry is deferred to possible future CARLA or
 other simulator integration. The adapter does not change physical source loading or
 replace the existing ParaView/HTML tools.
 
