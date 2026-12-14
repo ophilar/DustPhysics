@@ -434,7 +434,9 @@ class PackedDyadicIndex:
         if points.ndim != 2 or points.shape[1] != 3 or points.dtype.kind not in 'iu':
             raise ValueError("Require an N-by-3 integer fine-cell array")
         result = np.full(len(points), -1, dtype=np.int64)
-        valid = np.all((points >= 0) & (points < np.asarray(self.shape)), axis=1)
+        # Avoid uint64/int64 promotion to float64 at large exact indices.
+        limit = np.asarray(self.shape, dtype=np.uint64 if points.dtype.kind == 'u' else np.int64)
+        valid = np.all((points >= 0) & (points < limit), axis=1)
         pending = np.flatnonzero(valid)
         for k, level_value in enumerate(self.levels):
             if not len(pending):

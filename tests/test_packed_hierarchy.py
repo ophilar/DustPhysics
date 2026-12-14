@@ -62,3 +62,10 @@ class PackedHierarchyTests(unittest.TestCase):
         self.assertAlmostEqual(float(payload.sum()),p.multiplicity)
         for row,(level,cell) in enumerate(index.ordered_leaves()):
             self.assertEqual(index.lookup([tuple(i*2**level for i in cell)])[0],row)
+
+    def test_unsigned_index_boundary_above_float_integer_precision(self):
+        n = 2**60+1
+        grid = SimpleNamespace(shape=(n,1,1))
+        index = PackedDyadicIndex(grid, {(0,(n-1,0,0))}, max_bytes=28)
+        points = np.array([[n-1,0,0],[n,0,0],[2**64-1,0,0]], dtype=np.uint64)
+        np.testing.assert_array_equal(index.lookup(points), [0,-1,-1])
