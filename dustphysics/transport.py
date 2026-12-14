@@ -57,6 +57,12 @@ def optical_coefficients(rows,wavelength_m):
     return e,a,s
 
 
+def native_optical_values(rows, wavelength_m):
+    e,a,s = optical_coefficients(rows,wavelength_m)
+    return (native_float32(e,quantity="Extinction"),
+            native_fraction(s/e if e else 0,quantity="Single-scattering albedo"))
+
+
 def make_volume(grid, wavelength_m, cells, *, max_volume_bytes=MAX_OPTICAL_VOLUME_BYTES):
     import numpy as np
     if not isfinite(wavelength_m) or wavelength_m <= 0:
@@ -71,11 +77,46 @@ def make_volume(grid, wavelength_m, cells, *, max_volume_bytes=MAX_OPTICAL_VOLUM
     for index, rows in cells.items():
         if len(index) != 3 or not all(type(i) is int and 0 <= i < n for i,n in zip(index,grid.shape)):
             raise ValueError(f"Invalid optical cell: {index}")
-        e,a,s=optical_coefficients(rows,wavelength_m)
         zyx = tuple(reversed(index))+(0,)
-        extinction[zyx]=native_float32(e,quantity="Extinction")
-        albedo[zyx]=native_fraction(s/e if e else 0,quantity="Single-scattering albedo")
+        extinction[zyx],albedo[zyx] = native_optical_values(rows,wavelength_m)
     return OpticalVolume(grid,wavelength_m,extinction,albedo)
+
+@dataclass(frozen=True)
+class PackedOpticalVolume:
+    """Sparse scalar coefficient payload, awaiting a native sparse backend."""
+    grid: UniformGrid
+    wavelength_m: float
+    index: object
+    extinction: object
+    albedo: object
+
+    @property
+    def nbytes(self):
+        return self.index.nbytes+self.extinction.nbytes+self.albedo.nbytes
+
+
+def make_packed_volume(grid, wavelength_m, cells, *, max_volume_bytes=MAX_OPTICAL_VOLUME_BYTES):
+    """Pack disjoint dyadic coefficients with the dense path's float32 contract.
+
+    Missing leaves represent vacuum. Budget covers persistent transferable
+    arrays, not Python construction overhead or native device allocations.
+    """
+    import numpy as np
+    from .reconstruction import PackedDyadicIndex
+    if not isfinite(wavelength_m) or wavelength_m <= 0:
+        raise ValueError("Wavelength must be finite and positive")
+    payload_bytes = len(cells)*2*np.dtype(np.float32).itemsize
+    if type(max_volume_bytes) is not int or max_volume_bytes <= payload_bytes:
+        raise ValueError("Packed optical volume budget exceeded")
+    index = PackedDyadicIndex(grid,cells,max_bytes=max_volume_bytes-payload_bytes)
+    extinction = np.empty(len(cells),dtype=np.float32)
+    albedo = np.empty(len(cells),dtype=np.float32)
+    for row,key in enumerate(index.ordered_leaves()):
+        extinction[row],albedo[row] = native_optical_values(cells[key],wavelength_m)
+    extinction.flags.writeable = False
+    albedo.flags.writeable = False
+    return PackedOpticalVolume(grid,wavelength_m,index,extinction,albedo)
+
 
 def native_grid_volume(grid, array):
     """One authoritative transform and reconstruction for all native volumes."""
@@ -89,6 +130,8 @@ def native_grid_volume(grid, array):
 
 def mitsuba_volumes(volume):
     """Construct native volume plugins; caller chooses a Mitsuba variant."""
+    if isinstance(volume,PackedOpticalVolume):
+        raise TypeError("Packed optical fields require a qualified sparse native backend")
     return {name:native_grid_volume(volume.grid,array)
             for name,array in (("sigma_t",volume.extinction),("albedo",volume.albedo))}
 
