@@ -1,0 +1,123 @@
+diff --git a/include/mitsuba/render/medium.h b/include/mitsuba/render/medium.h
+--- a/include/mitsuba/render/medium.h
++++ b/include/mitsuba/render/medium.h
+@@ -38,6 +38,12 @@
+                                 Mask active = true) const = 0;
+ 
+-    /**
+-     * \brief Sample a free-flight distance in the medium.
++    /// Source radiance j/sigma_t at a real extinction event (monochromatic LTE).
++    virtual UnpolarizedSpectrum collision_source(const MediumInteraction3f &,
++                                                  Mask = true) const {
++        return UnpolarizedSpectrum(0.f);
++    }
++
++    /**
++     * \brief Sample a free-flight distance in the medium.
+      *
+      * This function samples a (tentative) free-flight distance according to an
+@@ -262,5 +268,6 @@
+     DRJIT_CALL_METHOD(transmittance_eval_analytical)
+ // #ERADIATE_CHANGE_END
+-    DRJIT_CALL_METHOD(get_scattering_coefficients)
++    DRJIT_CALL_METHOD(get_scattering_coefficients)
++    DRJIT_CALL_METHOD(collision_source)
+ // #ERADIATE_CHANGE_BEGIN: Extremum Support && Residual Ratio Tracking && DDIS
+     DRJIT_CALL_GETTER(ddis_phase_function)
+diff --git a/src/eradiate_plugins/media/eoheterogeneous.cpp b/src/eradiate_plugins/media/eoheterogeneous.cpp
+--- a/src/eradiate_plugins/media/eoheterogeneous.cpp
++++ b/src/eradiate_plugins/media/eoheterogeneous.cpp
+@@ -102,5 +102,11 @@
+ 
+         m_scale = props.get<ScalarFloat>("scale", 1.0f);
+-        m_has_spectral_extinction = props.get<bool>("has_spectral_extinction", true);
++        m_has_spectral_extinction = props.get<bool>("has_spectral_extinction", true);
++        if (props.has_property("collision_source")) {
++            if (!is_monochromatic_v<Spectrum> || m_has_spectral_extinction ||
++                has_flag(m_phase_function->flags(), PhaseFunctionFlags::Microflake))
++                Throw("Collision emission requires monochromatic scalar extinction.");
++            m_collision_source = props.get_volume<Volume>("collision_source");
++        }
+ 
+         m_max_density = dr::opaque<Float>(m_scale * m_sigmat->max());
+@@ -141,5 +147,7 @@
+         cb->put("scale",   m_scale,  ParamFlags::NonDifferentiable);
+         cb->put("albedo",  m_albedo, ParamFlags::Differentiable);
+-        cb->put("sigma_t", m_sigmat, ParamFlags::Differentiable);
++        cb->put("sigma_t", m_sigmat, ParamFlags::Differentiable);
++        if (m_collision_source)
++            cb->put("collision_source", m_collision_source, ParamFlags::NonDifferentiable);
+         if (m_ddis_phase_function != nullptr)
+             cb->put("ddis_phase_function", m_ddis_phase_function, ParamFlags::Differentiable);
+@@ -187,6 +195,13 @@
+     }
+ 
+-    std::tuple<Mask, Float, Float>
+-    intersect_aabb(const Ray3f &ray) const override {
++    UnpolarizedSpectrum collision_source(const MediumInteraction3f &mi,
++                                          Mask active) const override {
++        if (!m_collision_source)
++            return UnpolarizedSpectrum(0.f);
++        return m_collision_source->eval(mi, active);
++    }
++
++    std::tuple<Mask, Float, Float>
++    intersect_aabb(const Ray3f &ray) const override {
+         if (m_aabb.valid()) {
+             return m_aabb.ray_intersect(ray);
+@@ -209,5 +224,5 @@
+     MI_DECLARE_CLASS(EOHeterogeneousMedium)
+ private:
+-    ref<Volume> m_sigmat, m_albedo;
++    ref<Volume> m_sigmat, m_albedo, m_collision_source;
+     ScalarFloat m_scale;
+     Float m_max_density;
+@@ -215,5 +230,5 @@
+     ScalarBoundingBox3f m_aabb;
+ 
+-    MI_TRAVERSE_CB(Base, m_sigmat, m_albedo, m_scale, m_max_density, m_aabb)
++    MI_TRAVERSE_CB(Base, m_sigmat, m_albedo, m_collision_source, m_scale, m_max_density, m_aabb)
+ };
+ 
+diff --git a/src/eradiate_plugins/integrators/eovolpath.cpp b/src/eradiate_plugins/integrators/eovolpath.cpp
+--- a/src/eradiate_plugins/integrators/eovolpath.cpp
++++ b/src/eradiate_plugins/integrators/eovolpath.cpp
+@@ -232,5 +232,10 @@
+ 
+         // N-tuple Local Estimate (NLE) Properties
+-        m_use_nle                = props.get<bool>("use_nle", false);
++        m_use_nle                = props.get<bool>("use_nle", false);
++        m_thermal_emission = props.get<bool>("thermal_emission", false);
++        if (m_thermal_emission &&
++            (!is_monochromatic_v<Spectrum> || !is_polarized_v<Spectrum> ||
++             m_use_ddis || m_use_pbs || m_use_nle || m_hide_emitters))
++            Throw("Thermal emission requires standard visible-emitter monochromatic polarized path tracing.");
+         m_nle_first_clone_depth  = props.get<ScalarUInt32>("nle_first_clone_depth", 5);
+         m_nle_max_clone_depth    = props.get<ScalarUInt32>("nle_max_clone_depth", 12);
+@@ -639,5 +644,17 @@
+                 }, active_medium);
+ 
+-                // Update throughput by the transmittance and pdf weight
++                // Real extinction events already have density T(s)*sigma_t.
++                // Add j/sigma_t BEFORE weighting continued scattering by albedo.
++                if (m_thermal_emission) {
++                    Mask emit = active_medium && state.mei.is_valid() && not_spectral;
++                    if (dr::any_or<true>(emit)) {
++                        auto source = medium->collision_source(state.mei, emit);
++                        dr::masked(result, emit) +=
++                            throughput * depolarizer(Spectrum(source));
++                        valid_ray |= emit;
++                    }
++                }
++
++                // Update throughput by the transmittance and pdf weight
+                 dr::masked(throughput, active_medium) *= state.throughput;
+                 dr::masked(mei, active_medium) = state.mei;
+@@ -1325,5 +1342,6 @@
+     ScalarFloat m_rr_factor;
+ 
+-    bool m_use_ddis;
++    bool m_thermal_emission;
++    bool m_use_ddis;
+     bool m_use_ddis_surface;
+ 

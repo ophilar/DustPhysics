@@ -7,6 +7,7 @@ on:
       - 'scripts/build_eradiate_cuda.sh'
       - 'locks/eradiate-source.txt'
       - 'patches/eradiate-arectangle-cuda.patch'
+      - 'patches/eradiate-thermal-emission.patch'
       - 'locks/eradiate-build.txt'
       - '.github/workflows/eradiate-cuda-build.yml'
 permissions:
@@ -34,10 +35,19 @@ jobs:
           git -C "$src" -c protocol.allow=never -c protocol.https.allow=always submodule update --init --recursive --checkout --jobs 2
       - name: Compile the pinned native CUDA and scalar variants
         run: bash scripts/build_eradiate_cuda.sh "$RUNNER_TEMP/eradiate-source" "$GITHUB_WORKSPACE/cuda-build-evidence" 2
+      - name: Verify CPU thermal physics with locally built wheel
+        run: |
+          python -m pip install --require-hashes --only-binary=:all: -r locks/eradiate-runtime.txt
+          wheel=$(find cuda-build-evidence -maxdepth 1 -name '*.whl')
+          digest=$(sha256sum "$wheel" | cut -d ' ' -f 1)
+          printf '%s --hash=sha256:%s\n' "$(realpath "$wheel")" "$digest" > "$RUNNER_TEMP/local-kernel.txt"
+          python -m pip install --no-deps --require-hashes -r "$RUNNER_TEMP/local-kernel.txt"
+          python -m scripts.verify_native_wheel "$wheel" "$digest"
+          DUSTPHYSICS_TEST_THERMAL_EMISSION=1 DUSTPHYSICS_TEST_VARIANT=scalar_mono_polarized python -m unittest discover -s integration/eradiate -p test_thermal_emission.py -v 2>&1 | tee cuda-build-evidence/thermal-cpu.log
       - name: Sanitize artifact text
         if: always()
         run: node .github/scripts/sanitize-artifact-text.mjs
-      - name: Preserve build evidence (compile only, no GPU admission)
+      - name: Preserve build and CPU thermal evidence (no GPU admission)
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

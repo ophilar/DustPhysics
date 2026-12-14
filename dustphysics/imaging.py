@@ -3,7 +3,8 @@
 Scene geometry, illumination, camera and sampling controls are explicit
 inputs. The shared spatial-phase model owns extinction, albedo and Mueller
 weights; Eradiate owns ray tracing, multiple scattering and sensor bases.
-No thermal volume emission or calibrated sensor response is implied.
+Thermal volume emission requires an explicit source-built native extension.
+No calibrated sensor response is implied.
 """
 import numpy as np
 
@@ -38,7 +39,8 @@ def admit_polarized_renderer(variant, *, wheel=None, wheel_sha256=None):
     return native_wheel
 
 
-def native_polarized_scene(*, sensor, objects, max_depth, hide_emitters=False):
+def native_polarized_scene(*, sensor, objects, max_depth, hide_emitters=False,
+                           thermal_emission=False):
     """Shared native scene composition for any supported world geometry."""
     import mitsuba as mi
     if mi.variant() not in (CPU_VARIANT, CUDA_VARIANT):
@@ -47,18 +49,22 @@ def native_polarized_scene(*, sensor, objects, max_depth, hide_emitters=False):
         raise ValueError("Require explicit positive path depth or -1")
     if {"type", "integrator", "sensor"} & objects.keys():
         raise ValueError("Object names collide with scene components")
+    if thermal_emission and hide_emitters:
+        raise ValueError("Thermal transport requires visible emitters")
+    nested={"type":"eovolpath","max_depth":max_depth,"hide_emitters":hide_emitters}
+    if thermal_emission:
+        nested["thermal_emission"]=True
     return mi.load_dict({
         "type": "scene",
         "integrator": {"type": "stokes", "meridian_align": False,
-                       "nested": {"type": "eovolpath", "max_depth": max_depth,
-                                  "hide_emitters": hide_emitters}},
+                       "nested": nested},
         "sensor": sensor,
         **objects,
     })
 
 
 def polarized_scene(model, *, sensor, objects, max_depth, hide_emitters=False,
-                    tracking=None):
+                    tracking=None, thermal_cells=None, thermal_emissivity=None):
     """Build a native scene with one finite grid-aligned dust medium.
 
     Supply native sensor and object dictionaries. Sensor reference is the
@@ -78,6 +84,20 @@ def polarized_scene(model, *, sensor, objects, max_depth, hide_emitters=False,
         raise ValueError("Object names collide with scene components")
     volumes=mitsuba_volumes(model.volume)
     medium={"type":"eoheterogeneous",**volumes,"phase":model.phase}
+    if (thermal_cells is None)!=(thermal_emissivity is None):
+        raise ValueError("Require matched thermal cells and emissivity")
+    thermal=thermal_cells is not None
+    if thermal:
+        from .transport import make_volume
+        from .thermal import native_collision_source_volume
+        wavelength=model.volume.wavelength_m
+        reference=make_volume(grid,wavelength,thermal_cells)
+        if (not np.array_equal(reference.extinction,model.volume.extinction) or
+                not np.array_equal(reference.albedo,model.volume.albedo)):
+            raise ValueError("Thermal optical coefficients disagree with native model")
+        medium["has_spectral_extinction"]=False
+        medium["collision_source"]=native_collision_source_volume(
+            grid,thermal_cells,thermal_emissivity,wavelength)
     if tracking is not None:
         resolution=tracking["extremum_resolution"]
         if len(resolution)!=3 or any(type(n) is not int or n<1 for n in resolution):
@@ -88,7 +108,7 @@ def polarized_scene(model, *, sensor, objects, max_depth, hide_emitters=False,
                 "volume":volumes["sigma_t"],"resolution":resolution,
                 "to_world":transform.translate(grid.origin_m) @ transform.scale(extent)}
     return native_polarized_scene(sensor=sensor, max_depth=max_depth,
-        hide_emitters=hide_emitters, objects={
+        hide_emitters=hide_emitters, thermal_emission=thermal, objects={
             "dust_medium": medium,
             "dust": {"type": "cube",
                      "to_world": transform.translate(center) @ transform.scale([e/2 for e in extent]),

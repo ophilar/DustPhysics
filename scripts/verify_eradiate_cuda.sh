@@ -32,7 +32,7 @@ print(json.dumps({"python":sys.version,"kernel":version("eradiate-mitsuba"),
 PY
 git rev-parse HEAD > "$out/dustphysics-commit.txt"
 for variant in scalar_mono_polarized cuda_mono_polarized; do
-    DUSTPHYSICS_TEST_VARIANT="$variant" python -m unittest discover -s integration/eradiate -v \
+    DUSTPHYSICS_TEST_THERMAL_EMISSION=1 DUSTPHYSICS_TEST_VARIANT="$variant" python -m unittest discover -s integration/eradiate -v \
         2>&1 | tee "$out/$variant.log"
 done
 printf '%s\n' 'Both native physics test suites passed; archived-scene equivalence and performance are separate gates.' > "$out/PASS"
