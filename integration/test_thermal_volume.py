@@ -36,3 +36,20 @@ class ThermalVolumeTests(unittest.TestCase):
             sequential=sequential*exp(-a*.5)-(j/a)*expm1(-a*.5)
         self.assertAlmostEqual(sequential/exact,1.,places=13)
         self.assertAlmostEqual((b*exp(-tau)-b*expm1(-tau))/b,1.,places=13)
+
+    def test_native_real_collision_source_grid(self):
+        from dustphysics.thermal import native_collision_source_volume
+        w=10e-6
+        grid=UniformGrid((1.,2.,3.),(.5,.5,.5),(2,2,2))
+        cells={(0,0,0):[BulkOptics(w,.2,.2,0.)],
+               (1,0,0):[BulkOptics(w,2.,.5,1.5)],
+               (0,1,0):[BulkOptics(w,1.,0.,1.)]}
+        sources=thermal_sources(grid,cells,{index:300. for index in cells})
+        native=native_collision_source_volume(grid,cells,sources,w)
+        b=planck_wavelength(w,300.)
+        for index,fraction in (((0,0,0),1.),((1,0,0),.25),
+                               ((0,1,0),0.),((1,1,1),0.)):
+            interaction=mi.Interaction3f()
+            interaction.p=[o+.5*(i+.5) for o,i in zip(grid.origin_m,index)]
+            self.assertTrue(isclose(float(native.eval_1(interaction)),fraction*b,
+                                    rel_tol=1e-6,abs_tol=0.))

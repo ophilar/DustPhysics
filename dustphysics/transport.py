@@ -184,15 +184,9 @@ def direct_spectral_sightline(grid, cells, wavelengths_m, start_m, end_m, *,
         raise ValueError("Supply temperatures or emissivity, not both")
     has_thermal=temperatures_k is not None or thermal_emissivity is not None
     if thermal_emissivity is not None:
+        from .thermal import collision_source_radiances
         if set(cells)!=set(thermal_emissivity):
             raise ValueError("Emissivity field must match optical cells exactly")
-        for index,values in thermal_emissivity.items():
-            for w in wavelengths:
-                if w not in values or not isfinite(values[w]) or values[w]<0:
-                    raise ValueError("Require finite nonnegative spectral emissivity")
-                _,a,_=optical_coefficients(cells[index],w)
-                if a==0 and values[w]!=0:
-                    raise ValueError("Nonabsorbing population cannot emit in LTE")
     if temperatures_k is not None:
         from .thermal import planck_wavelength
         if set(cells)!=set(temperatures_k):
@@ -204,6 +198,8 @@ def direct_spectral_sightline(grid, cells, wavelengths_m, start_m, end_m, *,
     segments=sightline_segments(grid,cells,start_m,end_m)
     rows=[]
     for w in wavelengths:
+        collision_sources=(collision_source_radiances(cells,thermal_emissivity,w)
+                           if thermal_emissivity is not None else None)
         tau_terms=[]
         emitted=0.
         first_abs=first_sca=0.
@@ -225,7 +221,7 @@ def direct_spectral_sightline(grid, cells, wavelengths_m, start_m, end_m, *,
             if has_thermal and e:
                 absorptance=-expm1(-depth)
                 if thermal_emissivity is not None:
-                    source=absorptance*(thermal_emissivity[index][w]/e)
+                    source=absorptance*collision_sources[index]
                 else:
                     source=(a/e)*absorptance*planck_wavelength(w,temperatures_k[index]) if a else 0.
                 emitted=exp(-depth)*emitted+source

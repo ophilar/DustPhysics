@@ -142,29 +142,75 @@ def diffuse_thermal_boundary(emissivity, blackbody_radiance):
     return boundary
 
 
+def collision_source_radiances(cells, sources, wavelength_m):
+    """Local real-extinction-event source j/beta_ext in W m^-3 sr^-1.
+
+    The caller supplies matched coefficients and LTE emissivity from the
+    same populations. This is the source weight BEFORE albedo weighting
+    of the continued path, not an emitter or a multiple-scattering solve.
+    """
+    from .transport import optical_coefficients
+    if not isfinite(wavelength_m) or wavelength_m<=0:
+        raise ValueError("Require positive finite wavelength")
+    if set(cells)!=set(sources):
+        raise ValueError("Emissivity field must match optical cells exactly")
+    result={}
+    for index,rows in cells.items():
+        e,a,_=optical_coefficients(rows,wavelength_m)
+        values=sources[index]
+        if wavelength_m not in values:
+            raise ValueError("Missing thermal wavelength")
+        j=values[wavelength_m]
+        if not isfinite(j) or j<0:
+            raise ValueError("Require finite nonnegative spectral emissivity")
+        if a==0 and j!=0:
+            raise ValueError("Nonabsorbing population cannot emit in LTE")
+        value=j/e if e else 0.
+        if not isfinite(value) or (j!=0 and value==0):
+            raise ArithmeticError("Collision source outside representable range")
+        result[index]=value
+    return result
+
+
+def native_collision_source_volume(grid, cells, sources, wavelength_m):
+    """Prepare real-collision source radiance on the shared native grid.
+
+    Storage only: the pinned renderer does not yet consume this source.
+    The optical volume must be built from the same cells and wavelength.
+    """
+    values=collision_source_radiances(cells,sources,wavelength_m)
+    return _native_thermal_grid(grid,values,quantity="Collision source radiance")
+
+
 def native_source_volume(grid, sources, wavelength_m):
     """Store emissivity in a native grid volume; not a Mitsuba emitter.
 
     Queries are float32, with explicit rejection of over/underflow. No
     native transport emission support or polarized propagation is implied.
     """
+    if not isfinite(wavelength_m) or wavelength_m<=0:
+        raise ValueError("Require positive finite wavelength")
+    values={}
+    for index,spectrum in sources.items():
+        if wavelength_m not in spectrum:
+            raise ValueError("Missing thermal wavelength")
+        values[index]=spectrum[wavelength_m]
+    return _native_thermal_grid(grid,values,quantity="Thermal source")
+
+
+def _native_thermal_grid(grid, values, *, quantity):
     import numpy as np
     from .transport import native_grid_volume, native_float32, MAX_OPTICAL_VOLUME_BYTES
     from math import prod
-    if not isfinite(wavelength_m) or wavelength_m<=0:
-        raise ValueError("Require positive finite wavelength")
     if prod(grid.shape)*4>MAX_OPTICAL_VOLUME_BYTES:
         raise ValueError("Thermal volume budget exceeded")
     array=np.zeros(tuple(reversed(grid.shape))+(1,),dtype=np.float32)
-    for index, values in sources.items():
+    for index,value in values.items():
         if len(index)!=3 or not all(type(i) is int and 0<=i<n for i,n in zip(index,grid.shape)):
             raise ValueError("Invalid thermal cell index")
-        if wavelength_m not in values:
-            raise ValueError("Missing thermal wavelength")
-        value=values[wavelength_m]
         if not isfinite(value) or value<0:
             raise ValueError("Invalid thermal source")
-        array[tuple(reversed(index))+(0,)]=native_float32(value,quantity="Thermal source")
+        array[tuple(reversed(index))+(0,)]=native_float32(value,quantity=quantity)
     return native_grid_volume(grid,array)
 
 

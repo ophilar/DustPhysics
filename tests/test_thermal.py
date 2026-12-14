@@ -103,3 +103,26 @@ class ThermalSourceTests(unittest.TestCase):
             self.assertAlmostEqual(emitted[0,0,0]/(B*(1-t)),1.,places=13)
             self.assertEqual(np.sign(observed[0,0,0]-clean[0,0,0]),np.sign(dust-ambient))
             np.testing.assert_array_equal(observed[...,1:],0.)
+
+    def test_real_collision_source_expected_value(self):
+        from math import exp
+        from dustphysics.thermal import collision_source_radiances
+        w=10e-6
+        index=(0,0,0)
+        grid=UniformGrid((0,0,0),(1,1,1),(1,1,1))
+        for e,a in ((0.,0.),(.3,.3),(2.,.5),(2.,0.)):
+            cells={index:[BulkOptics(w,e,a,e-a)]}
+            sources=thermal_sources(grid,cells,{index:300.})
+            value=collision_source_radiances(cells,sources,w)[index]
+            b=planck_wavelength(w,300.)
+            self.assertAlmostEqual(value/b,a/e if e else 0.,places=14)
+            # Independent integration of the direct source along a unit
+            # flight, including survival and the event density beta_ext.
+            expected,_=quad(lambda s:a*b*exp(-e*s),0.,1.)
+            actual,_=quad(lambda s:e*exp(-e*s)*value,0.,1.)
+            self.assertAlmostEqual(actual/b,expected/b,places=14)
+        cells={index:[BulkOptics(w,2.,0.,2.)]}
+        with self.assertRaisesRegex(ValueError,"Nonabsorbing"):
+            collision_source_radiances(cells,{index:{w:1.}},w)
+        with self.assertRaisesRegex(ValueError,"match"):
+            collision_source_radiances(cells,{},w)
