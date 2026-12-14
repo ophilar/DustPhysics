@@ -374,3 +374,81 @@ def dyadic_groups(grid, leaves):
             if any(tuple(j//scale for j in cell) in parents for cell in groups[level]):
                 raise ValueError("Overlapping dyadic leaves")
     return groups
+
+
+class PackedDyadicIndex:
+    """Contiguous sorted sparse leaf keys, grouped by level for device transfer.
+
+    Keys are row-major indices in the grid at their own level. Offsets delimit
+    each level's sorted run; payload rows must follow the same order. No dense
+    occupancy array or per-fine-cell index is needed. This is not a GPU plugin.
+    """
+    def __init__(self, grid, leaves, *, max_bytes):
+        import numpy as np
+        if type(max_bytes) is not int or max_bytes < 1:
+            raise ValueError("Require positive packed index byte budget")
+        if prod(grid.shape) > np.iinfo(np.int64).max:
+            raise ValueError("Grid exceeds signed 64-bit linear indexing")
+        groups = dyadic_groups(grid, leaves)
+        levels = sorted(groups)
+        count = sum(map(len, groups.values()))
+        required = 8*count + 8*(len(levels)+1) + 4*len(levels)
+        if required > max_bytes:
+            raise ValueError("Packed index byte budget exceeded")
+        self.shape = tuple(grid.shape)
+        self.levels = np.asarray(levels, dtype=np.int32)
+        self.offsets = np.zeros(len(levels)+1, dtype=np.int64)
+        self.keys = np.empty(count, dtype=np.int64)
+        for k, level in enumerate(levels):
+            _, ny, nz = (n//(2**level) for n in self.shape)
+            start = int(self.offsets[k])
+            stop = start+len(groups[level])
+            self.keys[start:stop] = sorted((i*ny+j)*nz+l for i,j,l in groups[level])
+            self.offsets[k+1] = stop
+        for array in (self.levels, self.offsets, self.keys):
+            array.flags.writeable = False
+
+    @property
+    def nbytes(self):
+        """Transferable array payload only (not Python or device overhead)."""
+        return self.levels.nbytes+self.offsets.nbytes+self.keys.nbytes
+
+    def ordered_leaves(self):
+        """Yield leaf keys in packed payload order, without a second index."""
+        for k, level_value in enumerate(self.levels):
+            level = int(level_value)
+            _, ny, nz = (n//(2**level) for n in self.shape)
+            for linear in self.keys[self.offsets[k]:self.offsets[k+1]]:
+                i, rest = divmod(int(linear), ny*nz)
+                j, l = divmod(rest, nz)
+                yield level, (i,j,l)
+
+    def lookup(self, fine_indices):
+        """Vectorized CPU reference: packed row or -1 for vacuum/outside.
+
+        Integer fine-cell indices preserve the existing half-open geometry.
+        World-coordinate conversion remains the grid owner's responsibility.
+        """
+        import numpy as np
+        points = np.asarray(fine_indices)
+        if points.ndim != 2 or points.shape[1] != 3 or points.dtype.kind not in 'iu':
+            raise ValueError("Require an N-by-3 integer fine-cell array")
+        result = np.full(len(points), -1, dtype=np.int64)
+        valid = np.all((points >= 0) & (points < np.asarray(self.shape)), axis=1)
+        pending = np.flatnonzero(valid)
+        for k, level_value in enumerate(self.levels):
+            if not len(pending):
+                break
+            level = int(level_value)
+            scale = 2**level
+            _, ny, nz = (n//scale for n in self.shape)
+            cells = points[pending].astype(np.int64, copy=False)//scale
+            targets = (cells[:,0]*ny+cells[:,1])*nz+cells[:,2]
+            start, stop = int(self.offsets[k]), int(self.offsets[k+1])
+            keys = self.keys[start:stop]
+            indices = np.searchsorted(keys, targets)
+            inside = indices < len(keys)
+            matches = inside & (keys[np.minimum(indices,len(keys)-1)] == targets)
+            result[pending[matches]] = start+indices[matches]
+            pending = pending[~matches]
+        return result
