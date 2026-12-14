@@ -32,7 +32,7 @@ python -m pip install --require-hashes --only-binary=:all: -r locks/eradiate.txt
 python -m unittest discover -s integration/eradiate -v
 ```
 
-Use separate environments for the two Python versions and for stock Mitsuba versus Eradiate. For other platforms, review and regenerate platform-specific wheel hashes.
+Use separate environments for the two Python versions and for stock Mitsuba versus Eradiate. For other platforms, review and regenerate platform-specific wheel hashes. The numerical suite can run on Windows; the reviewed OpenFOAM package and experimental Eradiate CUDA wheel run in a Linux environment on the same host (Linux, WSL or a Linux container). Use the same case scripts and wheel admission checks in each environment. The selected native backend and rendering variant are explicit; no fallback changes the physics. Run OpenFOAM carrier cases as a non-root user, including inside containers, so the upstream dynamic boundary-code guard stays enabled.
 
 To run the preserved native carrier and particle simulation locally, load the reviewed OpenFOAM environment and use `bash scripts/run_carrier_case.sh native-particle-evidence run 2 packaged benchmarks/vehicle-dust-source-broad.json 1` (choose available cores, backend and numerical parcel factor explicitly). The [native particle workflow](.github/workflows/native-particle.yml) is on demand. Optical replay uses either freshly generated local snapshots or an explicit retained successful run selected in [foam-replay.yml](.github/workflows/foam-replay.yml); no historical artifact is a default prerequisite. See [engine ownership](docs/engine-ownership.md) for CUDA qualification.
 
