@@ -133,3 +133,41 @@ class SightlineTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"Nonabsorbing"):
             direct_spectral_sightline(grid,{index:[BulkOptics(w,1.,0.,1.)]},
                                       [w],p,q,thermal_emissivity=j)
+
+    def test_first_flight_probabilities_and_order(self):
+        w=10e-6
+        grid=UniformGrid((0.,0.,0.),(1.,1.,1.),(2,1,1))
+        p,q=(0.,.5,.5),(2.,.5,.5)
+        cells={(0,0,0):[BulkOptics(w,.4,.4,0.)],
+               (1,0,0):[BulkOptics(w,1.2,0.,1.2)]}
+        t1,t2=math.exp(-.4),math.exp(-1.2)
+        for start,end,a,s in ((p,q,1-t1,t1*(1-t2)),
+                               (q,p,t2*(1-t1),1-t2)):
+            row=direct_spectral_sightline(grid,cells,[w],start,end,
+                                           first_interaction=True)["spectrum"][0]
+            self.assertAlmostEqual(row["first_absorption_probability"],a)
+            self.assertAlmostEqual(row["first_scattering_probability"],s)
+            self.assertAlmostEqual(row["interaction_probability"],1-t1*t2)
+            self.assertAlmostEqual(a+s+row["direct_transmittance"],1.)
+        legacy=direct_spectral_sightline(grid,cells,[w],p,q)["spectrum"][0]
+        self.assertNotIn("interaction_probability",legacy)
+
+    def test_first_flight_limits_and_thermal_consistency(self):
+        from dustphysics.thermal import planck_wavelength
+        w=10e-6
+        grid=UniformGrid((0.,0.,0.),(1.,1.,1.),(1,1,1))
+        p,q=(0.,.5,.5),(1.,.5,.5)
+        index=(0,0,0)
+        for tau in (0.,1e-18,.1,10.,1000.):
+            cells={index:[BulkOptics(w,tau,.25*tau,.75*tau)]}
+            row=direct_spectral_sightline(grid,cells,[w],p,q,
+                       temperatures_k={index:300.},first_interaction=True)["spectrum"][0]
+            event=-math.expm1(-tau)
+            self.assertAlmostEqual(row["interaction_probability"],event,delta=max(event*1e-14,1e-30))
+            self.assertAlmostEqual(row["first_absorption_probability"],.25*event,delta=max(event*1e-14,1e-30))
+            self.assertAlmostEqual(row["first_scattering_probability"],.75*event,delta=max(event*1e-14,1e-30))
+            self.assertAlmostEqual(row["uncollided_dust_emission_w_m3_sr"]/planck_wavelength(w,300.),
+                                   .25*event,delta=max(event*1e-14,1e-30))
+        empty=direct_spectral_sightline(grid,{},[w],p,q,first_interaction=True)["spectrum"][0]
+        self.assertEqual(empty["direct_transmittance"],1.)
+        self.assertEqual(empty["interaction_probability"],0.)

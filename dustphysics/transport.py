@@ -163,7 +163,8 @@ def sightline_segments(grid, occupied_indices, start_m, end_m):
 
 
 def direct_spectral_sightline(grid, cells, wavelengths_m, start_m, end_m, *,
-                              temperatures_k=None, thermal_emissivity=None):
+                              temperatures_k=None, thermal_emissivity=None,
+                              first_interaction=False):
     """Uncollided throughput and optional uncollided LTE dust emission.
 
     With temperatures or emissivity, start_m is observer and end_m background.
@@ -172,6 +173,8 @@ def direct_spectral_sightline(grid, cells, wavelengths_m, start_m, end_m, *,
     Emission includes only photons reaching the observer without scattering;
     it is the exact piecewise-constant direct term, not total emitted radiance
     in a scattering medium. Spectral radiance is W m^-3 sr^-1.
+    With first_interaction=True, return the physical first-flight event
+    probabilities along start_m to end_m (not detected path fractions).
     """
     from math import exp, expm1, fsum, dist
     wavelengths=tuple(wavelengths_m)
@@ -196,21 +199,29 @@ def direct_spectral_sightline(grid, cells, wavelengths_m, start_m, end_m, *,
             raise ValueError("Temperature field must match optical cells exactly")
         if any(not isfinite(t) or t<=0 for t in temperatures_k.values()):
             raise ValueError("Require positive finite cell temperature")
+    if type(first_interaction) is not bool:
+        raise ValueError("Require boolean first_interaction")
     segments=sightline_segments(grid,cells,start_m,end_m)
     rows=[]
     for w in wavelengths:
         tau_terms=[]
         emitted=0.
+        first_abs=first_sca=0.
         # Integrate far-to-near to attenuate background-side sources in
         # every intervening cell, using the same native intersections.
-        if has_thermal:
+        if has_thermal or first_interaction:
             ordered=reversed(segments)
         else:
             ordered=iter(segments)
         for _,_,index,length in ordered:
-            e,a,_=optical_coefficients(cells[index],w)
+            e,a,s=optical_coefficients(cells[index],w)
             depth=e*length
             tau_terms.append(depth)
+            if first_interaction and e:
+                event=-expm1(-depth)
+                survival=exp(-depth)
+                first_abs=survival*first_abs+(a/e)*event
+                first_sca=survival*first_sca+(s/e)*event
             if has_thermal and e:
                 absorptance=-expm1(-depth)
                 if thermal_emissivity is not None:
@@ -222,6 +233,10 @@ def direct_spectral_sightline(grid, cells, wavelengths_m, start_m, end_m, *,
         if not isfinite(tau):
             raise ArithmeticError("Optical depth outside representable range")
         row={"wavelength_m":w,"optical_depth":tau,"direct_transmittance":exp(-tau)}
+        if first_interaction:
+            row.update(first_absorption_probability=first_abs,
+                       first_scattering_probability=first_sca,
+                       interaction_probability=-expm1(-tau))
         if has_thermal:
             if not isfinite(emitted):
                 raise ArithmeticError("Direct thermal radiance outside representable range")
