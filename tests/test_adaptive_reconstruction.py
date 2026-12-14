@@ -75,3 +75,16 @@ class AdaptiveTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'fluid geometry'):
             adaptive_cells(counts, grid(), max_level=1, relative_volume_l1=2.,
                            admit_cell=lambda level, cell: False)
+
+    def test_compensated_reconstruction_matches_independent_fsum(self):
+        from dustphysics.reconstruction import tent_cell_weights
+        p = [parcel(1.83, n=n) for n in [1e16, 1., 1e-12, 2., 5e15]*100]
+        expected = {}
+        for item in p:
+            for cell, weight in tent_cell_weights(item.position_m, grid(), (.3,)*3,
+                                                  max_cells=100).items():
+                expected.setdefault(cell, []).append(item.multiplicity*weight)
+        counts, used = reconstruct_counts(p, grid(), bandwidth=lambda p: (.3,)*3,
+            admit_support=lambda p, h: True, max_parcels=len(p), max_contributions=10000)
+        self.assertEqual(used, sum(map(len, expected.values())))
+        self.assertEqual(counts, {cell: {1e-6: fsum(values)} for cell, values in expected.items()})

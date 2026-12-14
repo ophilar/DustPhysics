@@ -61,7 +61,8 @@ def reconstruct_counts(parcels, grid, *, bandwidth, admit_support,
     bandwidth(parcel) supplies physical half-widths. admit_support(parcel, h)
     must establish fluid support from geometry. This candidate does not infer
     wall geometry, material properties, or temperature-dependent emission.
-    The contribution limit bounds the sparse accumulator before allocation.
+    The contribution limit bounds total deposition work; compensated sums
+    retain at most two floats per occupied cell/diameter, not per contribution.
     """
     if any(type(v) is not int or v < 1 for v in (max_parcels, max_contributions)):
         raise ValueError("Require positive reconstruction budgets")
@@ -82,9 +83,24 @@ def reconstruct_counts(parcels, grid, *, bandwidth, admit_support,
             value = parcel.multiplicity*weight
             if not isfinite(value) or value <= 0:
                 raise ArithmeticError("Weighted multiplicity not representable")
-            counts.setdefault(cell, {}).setdefault(parcel.diameter_m, []).append(value)
-    return {cell: {d: fsum(values) for d, values in row.items()}
-            for cell, row in counts.items()}, used
+            row = counts.setdefault(cell, {})
+            pair = row.get(parcel.diameter_m)
+            if pair is None:
+                row[parcel.diameter_m] = [value, 0.]
+            else:
+                current, correction = pair
+                combined = current + value
+                # Neumaier compensated summation for nonnegative contributions.
+                pair[0] = combined
+                pair[1] = correction + ((current-combined)+value if current >= value
+                                        else (value-combined)+current)
+    for row in counts.values():
+        for d, (value, correction) in row.items():
+            total = fsum((value, correction))
+            if not isfinite(total):
+                raise ArithmeticError("Reconstructed multiplicity not representable")
+            row[d] = total
+    return counts, used
 
 
 def neighbor_bandwidths(parcels, *, neighbors, min_width_m, max_width_m, max_parcels):
