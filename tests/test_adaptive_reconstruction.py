@@ -142,3 +142,28 @@ class AdaptiveTests(unittest.TestCase):
                         {(4,(0,0,0))}, {(0,(-1,0,0))}):
             with self.assertRaises(ValueError):
                 dyadic_groups(grid(), invalid)
+
+    def test_direct_hierarchy_preserves_exact_temperature_populations(self):
+        from dustphysics.reconstruction import direct_hierarchy
+        p = [parcel(1.83, n=7.), parcel(2.1, n=19.), parcel(2.55, 2e-6, 5.)]
+        for item, temperature in zip(p, (260., 340., 300.)):
+            item.temperature_k = temperature
+        opts = dict(bandwidth=lambda p: (.7,.5,.6), admit_support=lambda p,h: True,
+                    admit_cell=lambda level,cell: True, max_level=3,
+                    max_parcels=3, max_contributions=100000)
+        for tolerance in (0., .2, 2.):
+            cold, bound, work = direct_hierarchy(p,grid(),**opts,relative_volume_l1=tolerance)
+            thermal, thermal_bound, thermal_work = direct_hierarchy(p,grid(),**opts,
+                relative_volume_l1=tolerance,preserve_temperature=True)
+            self.assertEqual(set(cold),set(thermal))
+            self.assertEqual((bound,work),(thermal_bound,thermal_work))
+            for key,row in thermal.items():
+                for diameter,count in cold[key].items():
+                    self.assertAlmostEqual(fsum(n for (d,t),n in row.items() if d==diameter),count)
+            for item in p:
+                key = item.diameter_m,item.temperature_k
+                self.assertAlmostEqual(fsum(row.get(key,0.) for row in thermal.values()),item.multiplicity)
+        for invalid in (None,0.,float('nan')):
+            p[0].temperature_k = invalid
+            with self.assertRaisesRegex(ValueError,'temperature'):
+                direct_hierarchy(p,grid(),**opts,relative_volume_l1=.2,preserve_temperature=True)

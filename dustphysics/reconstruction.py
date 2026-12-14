@@ -234,7 +234,8 @@ def tent_box_stats(axes, level, cell):
 
 
 def direct_hierarchy(parcels, grid, *, bandwidth, admit_support, admit_cell,
-                     max_level, relative_volume_l1, max_parcels, max_contributions):
+                     max_level, relative_volume_l1, max_parcels, max_contributions,
+                     preserve_temperature=False):
     """Deposit directly onto adaptive dyadic leaves without a fine field.
 
     Each leaf's per-size solid-volume L1 bound is relative to the exact
@@ -242,6 +243,8 @@ def direct_hierarchy(parcels, grid, *, bandwidth, admit_support, admit_cell,
     geometry and then the largest absolute error contribution; the sum of
     leaf bounds respects the global budget in exact arithmetic. Bounds are floating-point estimates, not certificates.
     Count positive root deposits and all attempted child kernel evaluations.
+    With preserve_temperature=True, population keys are exact (diameter, T)
+    pairs. The L1 budget still weights solid volume, not optical emission.
     """
     if type(max_level) is not int or not 0 <= max_level < min(grid.shape).bit_length():
         raise ValueError("Invalid maximum dyadic level")
@@ -251,11 +254,22 @@ def direct_hierarchy(parcels, grid, *, bandwidth, admit_support, admit_cell,
         raise ValueError("Require relative L1 budget in [0, 2]")
     if any(type(v) is not int or v < 1 for v in (max_parcels, max_contributions)):
         raise ValueError("Require positive reconstruction budgets")
+    if type(preserve_temperature) is not bool:
+        raise ValueError("Require boolean preserve_temperature")
     roots = {}
     used = 0
     for index, parcel in enumerate(parcels, 1):
         if index > max_parcels:
             raise ValueError("Parcel budget exceeded")
+        diameter = parcel.diameter_m
+        if not isfinite(diameter) or diameter <= 0 or not isfinite(parcel.multiplicity) or parcel.multiplicity < 0:
+            raise ValueError("Invalid parcel population")
+        population = diameter
+        if preserve_temperature:
+            temperature = getattr(parcel, "temperature_k", None)
+            if temperature is None or not isfinite(temperature) or temperature <= 0:
+                raise ValueError("Require positive finite parcel temperature")
+            population = (diameter, temperature)
         if not parcel.multiplicity:
             continue
         h = bandwidth(parcel)
@@ -270,11 +284,14 @@ def direct_hierarchy(parcels, grid, *, bandwidth, admit_support, admit_cell,
             n = parcel.multiplicity*weight
             if not isfinite(n) or n <= 0:
                 raise ArithmeticError("Weighted multiplicity not representable")
-            roots.setdefault(cell, []).append((parcel.diameter_m, axes, n))
+            roots.setdefault(cell, []).append((population, axes, n))
     from heapq import heappop, heappush
 
     frontier, queue, leaves = {}, [], {}
-    total = fsum(d**3*n for entries in roots.values() for d, _, n in entries)
+    def solid_weight(population):
+        return (population[0] if preserve_temperature else population)**3
+
+    total = fsum(solid_weight(d)*n for entries in roots.values() for d, _, n in entries)
     if not isfinite(total) or (roots and total <= 0):
         raise ArithmeticError("Unrepresentable solid volume")
     target = relative_volume_l1*total
@@ -297,7 +314,7 @@ def direct_hierarchy(parcels, grid, *, bandwidth, admit_support, admit_cell,
             mass, bound = tent_box_stats(axes, level, cell)
             if mass <= 0:
                 raise ArithmeticError("Inconsistent kernel support")
-            terms.append(d**3*n*(bound/mass))
+            terms.append(solid_weight(d)*n*(bound/mass))
         error = fsum(terms)
         key = level, cell
         frontier[key] = entries, error, admitted
