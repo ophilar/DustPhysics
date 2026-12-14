@@ -21,7 +21,7 @@ from dustphysics.imaging import CPU_VARIANT, CUDA_VARIANT
 from benchmarks.vehicle_imaging import acquisition_conditions, acquisition_profile
 from scripts.source_acquisition import read_bounded_file, inspect_archive_file, sha256_file
 
-RAW = re.compile(r"(.+)_seed([0-9]+)_(raw|target|background|clean)$")
+RAW = re.compile(r"(.+)_seed([0-9]+)_(raw|target|background|clean|emission)$")
 MATCH_FIELDS = ("loading_model","loading_cases","scope","mode","profile",
                 "radiation_component","reference_loading_rays","radiance_units",
                 "snapshot","grid","configuration","packages","objective","wavelength_nm")
@@ -69,6 +69,8 @@ def expected_groups(report):
                 kind=("equilibrium_boundary" if thermal else
                       illumination["name"] if cloud else f"sun{si}")
                 expected[f"{base}_{kind}"+("_raw" if cloud else "_background")]=set(seeds)
+                if config["imaging"]["profiles"][report["profile"]].get("native_temperature"):
+                    expected[f"{base}_{kind}_emission"]=set(seeds)
     if not expected:
         raise ValueError("Empty planned acquisition")
     if len(report["views"])!=len(config["views"])*len(cases)*len(illuminations):

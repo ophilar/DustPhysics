@@ -107,6 +107,10 @@ def load_audited_vehicle(args, *, include_reference=False):
 
 
 def run(args):
+    if args.imaging_output is not None:
+        from benchmarks.foam_replay_plan import profile_controls
+        config=json.loads(read_bounded_file(args.config,max_bytes=16*1024**2))
+        args.require_temperature=bool(profile_controls(config,args.imaging_profile).get("native_temperature"))
     return _run_audited(args,*load_audited_vehicle(args,include_reference=True))
 
 

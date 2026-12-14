@@ -250,7 +250,8 @@ def record(args):
     # Use the existing audited native snapshot iterator once, including the
     # exact physical-state timestamp offset. Never load the full series.
     source=SimpleNamespace(artifact=args.artifact,snapshot=None,time_s=None,
-                           native_log=None,mass_audit=args.mass_audit)
+                           native_log=None,mass_audit=args.mass_audit,
+                           require_temperature=getattr(args,"require_temperature",False))
     partial=args.output.with_name(args.output.stem+".partial.rrd")
     if partial.exists():
         raise ValueError("Existing partial recording; choose a new output")
@@ -277,6 +278,8 @@ def record(args):
             rr.log("world/plume/velocity_m_s",rr.Tensor(np.asarray(
                 [p.velocity_m_s for p in parcels]).reshape(-1,3)))
             rr.log("world/plume/multiplicity",rr.Tensor(np.asarray([p.multiplicity for p in parcels])))
+            if getattr(args,"require_temperature",False):
+                rr.log("world/plume/temperature_k",rr.Tensor(np.asarray([p.temperature_k for p in parcels],dtype=float)))
             rr.log("world/plume/inventory",rr.TextDocument(json.dumps(details,indent=2)))
             centers,fractions=density_voxels(parcels,grid,max_points=args.max_points,
                                              max_voxels=args.max_voxels)
@@ -321,6 +324,7 @@ def main():
     p.add_argument("--max-voxels",type=int,default=100000)
     p.add_argument("--density-alpha-reference",type=float,default=1e-8)
     p.add_argument("--rgb-white",type=float,help="Fixed linear RGB preview white in archived channel units")
+    p.add_argument("--require-temperature",action="store_true",help="Require and replay native parcel T")
     print(json.dumps(record(p.parse_args())))
 
 

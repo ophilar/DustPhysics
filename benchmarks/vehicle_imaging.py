@@ -158,6 +158,14 @@ def acquisition_profile(config, mode, profile):
     settings["phase"]["max_weight_bytes"]*=factor**3
     if "phase_tolerance" in controls:
         settings["phase"]["tolerance"]=controls["phase_tolerance"]
+    if controls.get("native_temperature"):
+        if mode!="thermal" or controls.get("objective")!="cloud" or controls["loading_selection"]!=[None]:
+            raise ValueError("Native temperatures require actual-loading thermal cloud acquisition")
+        environment=controls["environment_k"]
+        if not isfinite(environment) or environment<=0:
+            raise ValueError("Require explicit positive thermal environment temperature")
+        settings["cloud"]["temperature_cases"]=[{"name":"native_temperature",
+                                                  "environment_k":environment}]
     band=settings[mode]
     for key in ("seeds","spp","clean_spp","illuminations"):
         if key in controls:
@@ -246,11 +254,12 @@ def confirmation_resource_usage(config,mode,profile,reference_rays,wavelength_co
     # Raw seed Stokes frames, derived scenario seed Stokes frames, three
     # mean Stokes frames and six scalar maps plus three maps per analyzer.
     derived=32*(batches+3)+8*(6+3*len(settings["analyzer_angles_deg"]))
-    raw=conditions*pixels*(32*batches+scenarios*derived)
+    passes=2 if settings["profiles"][profile].get("native_temperature") else 1
+    raw=conditions*pixels*(32*batches*passes+scenarios*derived)
     if wavelength_count>1:
         channels=len(settings["cloud"]["spectral_responses"][mode]["channels"])
         raw+=(conditions//wavelength_count)*pixels*scenarios*channels*derived
-    return {"primary_samples":conditions*pixels*band["spp"]*batches,
+    return {"primary_samples":conditions*pixels*band["spp"]*batches*passes,
             "raw_array_bytes":raw}
 
 
@@ -284,6 +293,9 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
     cloud=controls.get("objective")=="cloud"
     diffuse=controls.get("diffuse_illuminations")
     thermal=mode=="thermal" and controls.get("radiation_component")!="external_scattering"
+    native_temperature=bool(controls.get("native_temperature"))
+    if native_temperature and (not thermal or not cloud or native_wheel is None):
+        raise ValueError("Native temperature rendering requires the reviewed source-built thermal kernel")
     validate_confirmation_identity(controls,snapshot=snapshot,mode=mode,wavelength_nm=wavelength_nm,
                                    variant=variant,wheel=native_wheel)
     output.mkdir()
@@ -299,6 +311,8 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
         raise ValueError("Require one exact published material node per shard")
     from dustphysics.coupling import cell_parcels, parcel_sampling_summary
     cells=cell_parcels(parcels,grid)
+    if native_temperature and any(p.temperature_k is None for items in cells.values() for p in items):
+        raise ValueError("Native temperature profile requires actual exported particle T")
     sampling=parcel_sampling_summary(cells,grid)
     print(json.dumps({"parcel_sampling":sampling,"grid":asdict(grid)},allow_nan=False),flush=True)
     solid_fraction=sampling["max_cell_solid_fraction"]
@@ -361,6 +375,8 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
             "packages":{
             name:version(name) for name in ("eradiate-mitsuba","drjit","miepython","numpy")},
             "objective":"cloud" if cloud else "target","complete":False,"views":[]}
+    if native_temperature:
+        report["temperature_source"]="native parcel T; no isothermal substitution"
     from dustphysics.stokes_archive import StokesArchive
     arrays=StokesArchive(output)
     def checkpoint():
@@ -371,6 +387,14 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
         sample=selected[wavelength]
         dusty=spatial_phase_medium(parcels,grid,sample,preparation=preparation,**settings["phase"])
         clean=spatial_phase_medium([],grid,sample,**settings["phase"])
+        if native_temperature:
+            from dustphysics.thermal import parcel_thermal_optics,planck_wavelength
+            native_cells,native_sources=parcel_thermal_optics(parcels,grid,[sample],preparation=preparation)
+            ambient=planck_wavelength(wavelength,scenarios[0]["environment_k"])
+            if ambient<=0:
+                raise ValueError("Ambient radiance must be representable")
+            normalized_sources={i:{w:j/ambient for w,j in values.items()}
+                                for i,values in native_sources.items()}
         for vi,view in enumerate(config["views"]):
             camera=np.asarray(view["camera_m"],dtype=float)
             target=np.asarray(view["target_m"],dtype=float)
@@ -400,7 +424,7 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                     "sampler":{"type":"independent","sample_count":band["spp"]}}
             if all(a<=x<a+h*n for x,a,h,n in zip(camera,grid.origin_m,grid.spacing_m,grid.shape)):
                 sensor["medium"]={"type":"ref","id":"dust_medium"}
-            def build_scene(model, *, illumination, emit, equilibrium=False):
+            def build_scene(model, *, illumination, emit, equilibrium=False, native_source=False):
                 rectangle={"type":"cube" if thermal else "rectangle","to_world":plane}
                 if thermal:
                     from dustphysics.thermal import diffuse_thermal_boundary
@@ -439,6 +463,10 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                     else:
                         objects["sun"]={"type":"directional","direction":illumination["direction"],
                                         "irradiance":illumination["irradiance"]}
+                if native_source:
+                    objects["environment"]={"type":"constant","radiance":0.}
+                    return polarized_scene(model,sensor=sensor,objects=objects,max_depth=-1,
+                                          thermal_cells=native_cells,thermal_emissivity=normalized_sources)
                 return polarized_scene(model,sensor=sensor,objects=objects,max_depth=-1,
                                       hide_emitters=bool(diffuse),tracking=controls.get("tracking"))
             prefix=f"wave{wi}_view{vi}"
@@ -472,6 +500,9 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                         raw_sum=None
                         start=perf_counter()
                         scene=build_scene(model,illumination=illumination,emit=False,equilibrium=thermal)
+                        if native_temperature:
+                            emission_scene=build_scene(model,illumination=None,emit=False,native_source=True)
+                        emission_sum=None
                         build_seconds=perf_counter()-start
                         render_seconds=[]
                         for seed in seeds:
@@ -479,6 +510,13 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                             image=render_stokes(scene,seed=seed,spp=band["spp"])
                             render_seconds.append(perf_counter()-start)
                             arrays[f"{base}_seed{seed}_raw"]=image
+                            if native_temperature:
+                                emitted=render_stokes(emission_scene,seed=seed,spp=band["spp"])
+                                arrays[f"{base}_seed{seed}_emission"]=emitted
+                                if emission_sum is None:
+                                    emission_sum=emitted.copy()
+                                else:
+                                    emission_sum+=emitted
                             if raw_sum is None:
                                 raw_sum=image.copy()
                             else:
@@ -489,13 +527,21 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                                              "render_seconds":render_seconds}}
                         cloud_scenarios=scenarios
                         for ci,scenario in enumerate(cloud_scenarios):
-                            def observed(image):
+                            def observed(image,source=None):
+                                if native_temperature:
+                                    if source is None:
+                                        raise ValueError("Native thermal source pass is missing")
+                                    clean=np.zeros_like(image)
+                                    clean[...,0]=ambient
+                                    emitted=ambient*source
+                                    return ambient*image+emitted,clean,emitted
                                 if thermal:
                                     return isothermal_cloud_acquisition(wavelength,
                                         dust_k=scenario["dust_k"],environment_k=scenario["environment_k"],
                                         unit_boundary=image)
                                 return image,np.zeros_like(image),image
-                            image,background,emission=observed(ensemble)
+                            image,background,emission=observed(ensemble,
+                                emission_sum/len(seeds) if native_temperature else None)
                             maps,metrics=cloud_maps(image,background,settings["analyzer_angles_deg"])
                             key=f"{base}_scenario{ci}"
                             arrays[f"{key}_observed"]=image
@@ -505,7 +551,8 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                             per_seed=[]
                             for seed in seeds:
                                 raw_image=arrays.read(f"{base}_seed{seed}_raw")
-                                obs,off,_=observed(raw_image)
+                                obs,off,_=observed(raw_image,
+                                    arrays.read(f"{base}_seed{seed}_emission") if native_temperature else None)
                                 _,m=cloud_maps(obs,off,settings["analyzer_angles_deg"])
                                 per_seed.append({"seed":seed,**m})
                                 arrays[f"{key}_seed{seed}_observed"]=obs

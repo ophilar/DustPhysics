@@ -560,6 +560,23 @@
         ],
         "phase_tolerance": 0.0005
       },
+      "cloud_broad_native_thermal": {
+        "refines": "cloud_screen",
+        "scope": "Native exported solid parcel temperatures, actual loading, isotropic prescribed ambient boundary. Experimental source-built multiple-scattering thermal acquisition; not calibrated detector counts.",
+        "modes": ["thermal"],
+        "loading_selection": [null],
+        "native_temperature": true,
+        "environment_k": 293.15,
+        "film_refinement": 20,
+        "spp": 16,
+        "seeds": [42, 43],
+        "phase_overrides": {
+          "max_components": 24,
+          "max_weight_bytes": 4710400,
+          "max_table_values": 26000000,
+          "angular_grid": "adaptive"
+        }
+      },
       "cloud_broad_mvp_preview": {
         "refines": "cloud_screen",
         "scope": "Actual-loading prescribed broad wake preview; coarse RGB external-scattered radiance and isothermal LWIR energy channels, two independent 16-spp batches. Not calibrated camera counts or converged imagery.",
