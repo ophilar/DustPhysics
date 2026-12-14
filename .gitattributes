@@ -1,0 +1,4 @@
+# Preserve Linux entry points and byte-verified inputs from Windows checkouts.
+*.sh text eol=lf
+*.patch text eol=lf
+locks/*.txt text eol=lf
