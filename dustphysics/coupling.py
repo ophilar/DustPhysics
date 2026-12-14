@@ -19,6 +19,7 @@ class Parcel:
     velocity_m_s: tuple[float, float, float]
     diameter_m: float
     multiplicity: float
+    temperature_k: float | None = None
 
     def __post_init__(self):
         if len(self.position_m) != 3 or len(self.velocity_m_s) != 3:
@@ -27,6 +28,8 @@ class Parcel:
             raise ValueError("Nonfinite parcel field")
         if self.diameter_m <= 0 or self.multiplicity < 0:
             raise ValueError("Diameter must be positive and multiplicity nonnegative")
+        if self.temperature_k is not None and (not isfinite(self.temperature_k) or self.temperature_k<=0):
+            raise ValueError("Require positive finite native parcel temperature")
 
 def preflight_foam_ascii(path):
     """Bound native legacy POLYDATA declarations before invoking VTK.
@@ -136,7 +139,8 @@ def _read_foam_fields(path, specs):
 
 def _parcels_from_fields(cloud, fields):
     return tuple(Parcel(tuple(cloud.GetPoint(i)), tuple(fields["U"].GetTuple(i)),
-                        fields["d"].GetTuple1(i), fields["nParticle"].GetTuple1(i))
+                        fields["d"].GetTuple1(i), fields["nParticle"].GetTuple1(i),
+                        fields["T"].GetTuple1(i) if "T" in fields else None)
                  for i in range(cloud.GetNumberOfPoints()))
 
 _PARCEL_FIELDS = (("d", 1), ("nParticle", 1), ("U", 3))
@@ -145,9 +149,11 @@ def read_foam_cloud(path):
     """Read legacy OpenFOAM parcels; require explicit diameter, multiplicity and velocity."""
     return _parcels_from_fields(*_read_foam_fields(path, _PARCEL_FIELDS))
 
-def read_foam_inventory(path, *, require_active=True):
+def read_foam_inventory(path, *, require_active=True, require_temperature=False):
     """Load density and optional active flags once from the native point data."""
     specs=(*_PARCEL_FIELDS,("rho",1))
+    if require_temperature:
+        specs+=(("T",1),)
     if require_active:
         specs+=(("active",1),)
     cloud,fields=_read_foam_fields(path,specs)

@@ -187,7 +187,21 @@ Temperature is a physical input until a separately qualified energy model is ava
                                                  - 4pi B_lambda(T_p)] d lambda
                        + P_other,
 
-where A_s=pi d², h_c is a convective heat-transfer coefficient, c_p specific heat, and P_other represents justified contact/latent or other energy terms. This uses absorption rather than extinction for heating and emission. Assess thermal relaxation time relative to transport and contact, heat capacity, gas temperature, sunlight, ground contact and moisture before imposing a closure. This is a proposed physical balance, not an implemented heat solver.
+where A_s=pi d², h_c is a convective heat-transfer coefficient, c_p specific heat, and P_other represents justified contact/latent or other energy terms. This uses absorption rather than extinction for heating and emission. Assess thermal relaxation time relative to transport and contact, heat capacity, gas temperature, sunlight, ground contact and moisture before imposing a closure. The convection-only constant-coefficient reference is implemented as an analytical verification oracle, not a replacement for a native thermal cloud.
+
+For a sphere in a continuum gas, L_c=V/A_s=d/6. With explicit constant h_c and material properties, Bi=h_c d/(6 k_p), thermal capacitance C_p=m_p c_p and relaxation time tau_T=C_p/(h_c A_s)=rho_p c_p d/(6h_c). The exact constant-bath solution is
+
+    T_p(t+dt) = T_p(t) + (T_g-T_p(t)) [1-exp(-dt/tau_T)],
+    Q_p = C_p (T_g-T_p(t)) [1-exp(-dt/tau_T)], Q_g=-Q_p.
+
+Use expm1 for short steps. The reference screens Bi<=0.1 (not a guaranteed error bound); conduction alone in a stationary infinite continuum gas gives Nu=h_c d/k_g=2 by the spherical Laplace solution. A Ranz–Marshall-type forced-convection closure modifies Nu with Re and Pr, but must be admitted in its actual continuum regime. Check Kn=lambda_mfp/d before using continuum heat transfer; a Cunningham drag correction is not a heat-transfer correction. Native OpenFOAM thermal-cloud evolution should own the real update, including local carrier T, transport, heat transfer model, material properties and feedback; the current frozen incompressible wake lacks that thermal state. Do not populate missing temperatures with the diagnostic isothermal cases. References: Incropera et al., Fundamentals of Heat and Mass Transfer, 6e, §5.2; [OpenFOAM Foundation heatTransferModel](https://cpp.openfoam.org/dev/classFoam_1_1heatTransferModel.html).
+
+For a native thermal parcel export, T_i is an explicit VTK point field. The per-cell independent-sphere optical and source closure uses the same native parcel positions, multiplicities and spectral absorption cross sections:
+
+    beta_abs(lambda,c) = sum_i n_i C_abs,i(lambda)/V_c,
+    j_lambda(c) = sum_i n_i C_abs,i(lambda) B_lambda(T_i)/V_c.
+
+Never substitute the arithmetic mean particle temperature into Planck's nonlinear law. The exact-temperature parcel adapter now produces the existing BulkOptics and collision-source inputs, and the native snapshot audit supports explicit required T. This interface is a coupling preparation, not a claim that current CFD exports contain thermal fields or that feedback has been run. Further spectral heating must use the angular mean radiation from the same RTE and resolved spectral coverage; a camera's LWIR band alone cannot determine total heat exchange.
 
 For an opaque diffuse surface with spectral emissivity eps in [0,1], absorptivity=eps and hemispheric reflectance=1-eps:
 

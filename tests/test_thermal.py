@@ -126,3 +126,28 @@ class ThermalSourceTests(unittest.TestCase):
             collision_source_radiances(cells,{index:{w:1.}},w)
         with self.assertRaisesRegex(ValueError,"match"):
             collision_source_radiances(cells,{},w)
+
+    def test_particle_temperature_mixture_uses_absorption_weights(self):
+        from dustphysics.coupling import Parcel, MaterialSample, spatial_optics
+        from dustphysics.thermal import parcel_thermal_optics
+        from dustphysics.scattering import SphereCase, mie_sphere, sphere_cross_sections
+        grid=UniformGrid((0,0,0),(1,1,1),(2,1,1))
+        sample=MaterialSample(10e-6,1.5,.1)
+        particles=[Parcel((.1,.1,.1),(0,0,0),1e-6,2e6,260.),
+                   Parcel((.2,.1,.1),(0,0,0),2e-6,3e6,340.),
+                   Parcel((.3,.1,.1),(0,0,0),1e-6,1e6,260.),
+                   Parcel((1.3,.1,.1),(0,0,0),1e-6,1e6,300.)]
+        cells,j=parcel_thermal_optics(particles,grid,[sample])
+        self.assertEqual(cells,spatial_optics(particles,grid,[sample]))
+        w=sample.wavelength_m
+        expected=0.
+        for p in particles[:3]:
+            case=SphereCase(p.diameter_m/2,w,sample.n,sample.k)
+            a=sphere_cross_sections(case,mie_sphere(case))[1]
+            expected+=p.multiplicity*a*planck_wavelength(w,p.temperature_k)
+        self.assertAlmostEqual(j[(0,0,0)][w]/expected,1.,places=13)
+        self.assertAlmostEqual(j[(1,0,0)][w]/
+                               (cells[(1,0,0)][0].absorption_m_inv*planck_wavelength(w,300.)),
+                               1.,places=13)
+        with self.assertRaisesRegex(ValueError,"temperature"):
+            parcel_thermal_optics([Parcel((.1,.1,.1),(0,0,0),1e-6,1.)],grid,[sample])

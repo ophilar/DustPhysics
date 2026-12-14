@@ -81,3 +81,45 @@ def settling_encounter_kernel(first, second, gas, gravity):
     """Geometric differential-settling encounter rate without flow deflection."""
     radius = (first.diameter+second.diameter)/2
     return differential_settling_value(radius,settling_velocity(first,gas,gravity),settling_velocity(second,gas,gravity),pi)
+
+
+def convection_relaxation_reference(particle, gas, *, particle_k, heat_capacity,
+                                    particle_conductivity, h_conv, duration_s,
+                                    max_biot=.1):
+    """Exact constant-coefficient lumped convection reference, not CFD.
+
+    Explicit SI heat capacity (J/kg/K), conductivity (W/m/K) and h (W/m²/K).
+    No radiation, latent/contact heat, or rarefaction correlation is implied.
+    Gas is a prescribed constant-temperature bath; report its opposite heat
+    exchange separately, not an updated gas temperature. The Biot limit is
+    an admission screen for the approximation, not a certified error bound.
+    """
+    from math import expm1
+    if not all(positive(v) for v in (particle_k,heat_capacity,
+                                    particle_conductivity,h_conv,max_biot)):
+        raise ValueError("Require positive finite thermal inputs")
+    if not isfinite(duration_s) or duration_s<0:
+        raise ValueError("Require nonnegative finite duration")
+    if max_biot>.1:
+        raise ValueError("Lumped reference requires Biot limit at most 0.1")
+    capacity=particle.mass*heat_capacity
+    conductance=pi*particle.diameter**2*h_conv
+    biot=h_conv*particle.diameter/(6*particle_conductivity)
+    tau=capacity/conductance if positive(conductance) else 0.
+    if not all(positive(v) for v in (capacity,conductance,tau)) or not isfinite(biot):
+        raise ArithmeticError("Thermal reference outside representable range")
+    if biot>max_biot:
+        raise ValueError("Particle exceeds lumped Biot limit")
+    # Stable for dt << tau and for stiff relaxation; the exact map lies
+    # between initial and bath temperatures. Heat uses the direct increment.
+    fraction=-expm1(-duration_s/tau)
+    delta=(gas.temperature-particle_k)*fraction
+    temperature=particle_k+delta
+    if not positive(temperature):
+        raise ArithmeticError("Particle temperature outside representable range")
+    energy=capacity*delta
+    if not isfinite(energy):
+        raise ArithmeticError("Thermal energy outside representable range")
+    return {"temperature_k":temperature,"relaxation_time_s":tau,
+            "biot":biot,"knudsen_diameter":gas.mean_free_path/particle.diameter,
+            "particle_heat_j":energy,"gas_heat_j":-energy}

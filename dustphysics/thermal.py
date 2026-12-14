@@ -1,8 +1,8 @@
 """Thermal source adapter for supplied dust temperature fields.
 
-Assumes local thermal equilibrium for each isotropic cell population.
-Temperature is a required external input, not an inferred radiative
-equilibrium or a heat-transfer simulation. SI spectral quantities are per
+Assumes local thermal equilibrium for each isotropic parcel or population.
+Temperature comes from explicit prescribed fields or a qualified native
+thermal state, not an inferred radiative equilibrium. SI spectral quantities are per
 metre of vacuum wavelength, not per micrometre or frequency.
 """
 from math import exp, expm1, isfinite, log
@@ -125,6 +125,56 @@ def combine_thermal_populations(grid, populations):
     return combined,emission
 
 
+def parcel_thermal_optics(parcels, grid, spectrum, *, preparation=None):
+    """Shared optical closure and absorption-weighted LTE emission per cell.
+
+    Every representative parcel must carry explicit T, including parcels
+    with zero multiplicity. Preserve exact temperatures; a mean T followed
+    by Planck evaluation is generally not equivalent. The native carrier
+    owns temperature evolution. Output matches collision_source_radiances
+    and the existing polarized native renderer's thermal source interface.
+    """
+    from math import fsum
+    from .coupling import ParcelBins, spatial_optics, validated_optical_spectrum
+    from .scattering import MiePreparation, SphereCase, sphere_cross_sections
+    bins=parcels if isinstance(parcels,ParcelBins) else ParcelBins(parcels,grid)
+    if bins.grid!=grid:
+        raise ValueError("Thermal parcels belong to another grid")
+    spectrum=validated_optical_spectrum(grid.cell_volume_m3,spectrum)
+    for items in bins.cells.values():
+        if any(p.temperature_k is None for p in items):
+            raise ValueError("Require native temperature for every populated parcel")
+    if preparation is None:
+        sizes={p.diameter_m for items in bins.cells.values() for p in items}
+        preparation=MiePreparation.for_spectrum(len(sizes),len(spectrum))
+    cells=spatial_optics(bins,grid,spectrum,solve=preparation.sphere)
+    sources={}
+    for index,items in bins.cells.items():
+        groups={}
+        for p in items:
+            groups.setdefault((p.diameter_m,p.temperature_k),[]).append(p.multiplicity)
+        weighted={key:fsum(counts) for key,counts in groups.items()}
+        values={}
+        for sample in spectrum:
+            w=sample.wavelength_m
+            # Native Mie cache keys remain exact and shared across all cells.
+            absorption={}
+            radiances={}
+            for diameter,t in weighted:
+                if diameter not in absorption:
+                    case=SphereCase(diameter/2,w,sample.n,sample.k)
+                    absorption[diameter]=sphere_cross_sections(case,preparation.sphere(case))[1]
+                if t not in radiances:
+                    radiances[t]=planck_wavelength(w,t)
+            value=fsum(number*absorption[d]*radiances[t]
+                       for (d,t),number in weighted.items())/grid.cell_volume_m3
+            if not isfinite(value) or value<0:
+                raise ArithmeticError("Parcel emissivity outside representable range")
+            values[w]=value
+        sources[index]=values
+    return cells,sources
+
+
 def diffuse_thermal_boundary(emissivity, blackbody_radiance):
     """Native opaque Lambertian boundary with Kirchhoff-consistent emission.
 
@@ -175,7 +225,8 @@ def collision_source_radiances(cells, sources, wavelength_m):
 def native_collision_source_volume(grid, cells, sources, wavelength_m):
     """Prepare real-collision source radiance on the shared native grid.
 
-    Storage only: the pinned renderer does not yet consume this source.
+    The opt-in source-built Eradiate thermal extension consumes this field;
+    the unmodified release wheel does not.
     The optical volume must be built from the same cells and wavelength.
     """
     values=collision_source_radiances(cells,sources,wavelength_m)

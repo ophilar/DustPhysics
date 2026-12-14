@@ -52,8 +52,8 @@ def resolve_snapshot(args):
         args.snapshot_series=[(None,args.time_s,args.snapshot)]
 
 
-def audited_snapshot(path, label, time, state, native_counts):
-    parcels,rhos,flags=read_foam_inventory(path)
+def audited_snapshot(path, label, time, state, native_counts, *, require_temperature=False):
+    parcels,rhos,flags=read_foam_inventory(path,require_temperature=True) if require_temperature else read_foam_inventory(path)
     moving=tuple(p for p,flag in zip(parcels,flags,strict=True) if flag==1)
     def mass(p,rho):
         return p.multiplicity*pi/6*p.diameter_m**3*rho
@@ -86,7 +86,10 @@ def iter_audited_vehicle(args):
     states={s["time_s"]:s for s in audit["states"]}
     counts={s["time_s"]:{k:v for k,v in s.items() if k!="time_s"} for s in audit["parcel_counts"]}
     for label,time,path in args.snapshot_series:
-        yield audited_snapshot(path,label,time,states[time],counts[time])
+        if getattr(args,"require_temperature",False):
+            yield audited_snapshot(path,label,time,states[time],counts[time],require_temperature=True)
+        else:
+            yield audited_snapshot(path,label,time,states[time],counts[time])
 
 
 def load_audited_vehicle(args, *, include_reference=False):
