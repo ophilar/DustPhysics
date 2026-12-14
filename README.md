@@ -95,9 +95,10 @@ rerun plume.rrd
 Particle glyphs show computational parcels, not microscopic grain sizes.
 The recording displays archived monochromatic images and raw Stokes arrays;
 unavailable timestamps are cleared rather than reusing stale images.
-Full RGB/LWIR band integration, vehicle mesh and voxel-density visualization,
+Full RGB/LWIR band integration and voxel-density visualization,
 preview acquisition orchestration and native viewer acceptance remain the
-next MVP gates. The adapter does not change physical source loading or
+next MVP gates. Vehicle geometry is deferred to possible future CARLA or
+other simulator integration. The adapter does not change physical source loading or
 replace the existing ParaView/HTML tools.
 
 ## Setup with a coding agent
