@@ -7,6 +7,20 @@ from math import fsum, isfinite, prod
 from .reconstruction import dyadic_groups
 
 
+def display_level(grid, *, max_voxels):
+    """Finest aligned dyadic display level within the explicit cell budget."""
+    if type(max_voxels) is not int or max_voxels < 1:
+        raise ValueError("Require positive display voxel budget")
+    shape = tuple(grid.shape)
+    level = 0
+    while prod(shape) > max_voxels:
+        if any(n % 2 for n in shape):
+            raise ValueError("No aligned display level fits voxel budget")
+        shape = tuple(n//2 for n in shape)
+        level += 1
+    return level
+
+
 def density_preview(grid, solid_volumes, *, level, reference_fraction,
                     max_bytes, max_updates):
     """Project integrated leaf solid volumes onto a regular display grid.

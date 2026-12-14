@@ -1,7 +1,7 @@
 """Record audited plume states and existing native camera images in Rerun.
 
 This is a read-only visualization adapter, not a renderer or simulation.
-Use the explicitly reviewed Rerun SDK 0.26.2 in the existing optics runtime.
+Use the explicitly reviewed Rerun SDK 0.46.1 in the existing optics runtime.
 """
 import argparse
 from collections import defaultdict
@@ -18,9 +18,10 @@ import numpy as np
 from benchmarks.vehicle_sightlines import iter_audited_vehicle
 from dustphysics.coupling import UniformGrid, ParcelBins, cell_solid_volumes
 from dustphysics.stokes_archive import load_stokes_frame
+from dustphysics.volume_preview import density_preview, display_level
 from scripts.source_acquisition import inspect_archive_file, read_bounded_file, sha256_file
 
-RERUN_VERSION="0.26.2"
+RERUN_VERSION="0.46.1"
 
 
 def camera_projection(view, imaging):
@@ -108,39 +109,33 @@ def load_camera_reports(paths, *, max_archive_bytes):
     return grouped
 
 
-def density_voxels(parcels, grid, *, max_points, max_voxels):
-    """Sparse physical solid-volume fraction; never normalize by frame peak."""
+def density_cell_volumes(parcels, grid, *, max_points):
+    """Reuse canonical physical cell assignment and integrated solid volume."""
     bins=ParcelBins(parcels,grid,max_parcels=max_points)
-    if len(bins.cells)>max_voxels:
-        raise ValueError("Occupied voxel display budget exceeded")
-    volumes=cell_solid_volumes(bins.cells)
-    indices=np.asarray(list(volumes),dtype=np.int64).reshape(-1,3)
-    centers=np.asarray(grid.origin_m)+(indices+.5)*np.asarray(grid.spacing_m)
-    fractions=np.asarray(list(volumes.values()),dtype=np.float64)/grid.cell_volume_m3
-    if not np.isfinite(fractions).all() or np.any((fractions<0)|(fractions>=1)):
-        raise ValueError("Invalid solid-volume fraction")
-    return centers,fractions
+    return cell_solid_volumes(bins.cells)
 
 
-def log_density(rr, grid, centers, fractions, *, alpha_reference):
-    """Solid voxel glyphs, not an optical opacity calculation."""
-    if not isfinite(alpha_reference) or alpha_reference<=0:
-        raise ValueError("Require positive density display reference")
+def log_density(rr, grid, solid_volumes, *, level, max_voxels, max_updates,
+                alpha_reference):
+    """Native ray-marched display, not physical radiative transfer.
+
+    Level-zero populations from audited snapshots use the same projection
+    as mixed-resolution dyadic fields. Keep reference and geometry fixed
+    across a recording. Budget covers projection arrays, not viewer VRAM.
+    """
+    values,metadata=density_preview(grid,solid_volumes,level=level,
+        reference_fraction=alpha_reference,max_bytes=10*max_voxels,
+        max_updates=max_updates)
     path="world/plume/density"
-    if len(centers)==0:
-        rr.log(path,rr.Clear(recursive=True))
-        return
-    rgba=np.tile(np.array([183,151,106,255],dtype=np.uint8),(len(centers),1))
-    rgba[:,3]=np.rint(255*np.sqrt(np.clip(fractions/alpha_reference,0,1))).astype(np.uint8)
-    rr.log(path,rr.Boxes3D(centers=centers,half_sizes=np.asarray(grid.spacing_m)/2,
-                           colors=rgba,fill_mode="solid"))
-    rr.log(path+"/solid_volume_fraction",rr.Tensor(fractions))
+    # Rerun 0.46.1 uses ZYX float16 and an origin at the minimum corner.
+    # Fixed range and display-only optical depth keep frame colors comparable.
+    rr.log(path,rr.Volume3D(values,voxel_size=metadata["voxel_size_m"],
+        translation=metadata["origin_m"],value_range=[0.,1.],
+        gamma=1.,optical_density=1.))
     rr.log(path+"/display",rr.TextDocument(json.dumps({
-        "quantity":"represented solid volume / cell volume",
-        "alpha_reference":alpha_reference,
-        "alpha_rule":"sqrt(clamp(fraction/reference,0,1))",
-        "physical_optical_opacity":False,
-        "occupied_cells":len(centers)})))
+        **metadata,"level":level,"quantity":"represented solid volume / cell volume",
+        "display_gamma":1.,"display_optical_density":1.})))
+    return metadata
 
 
 def log_camera_geometry(rr, entity, view, imaging):
@@ -247,6 +242,9 @@ def record(args):
     digest=sha256_file(args.mass_audit)
     config=json.loads(read_bounded_file(args.config,max_bytes=16*1024**2))
     grid=UniformGrid(**config["grid"])
+    level=display_level(grid,max_voxels=args.max_voxels)
+    if not isfinite(args.density_alpha_reference) or not 0<args.density_alpha_reference<=1:
+        raise ValueError("Require density display reference in (0,1]")
     # Use the existing audited native snapshot iterator once, including the
     # exact physical-state timestamp offset. Never load the full series.
     source=SimpleNamespace(artifact=args.artifact,snapshot=None,time_s=None,
@@ -255,7 +253,7 @@ def record(args):
     partial=args.output.with_name(args.output.stem+".partial.rrd")
     if partial.exists():
         raise ValueError("Existing partial recording; choose a new output")
-    rr.init("DustPhysics plume",strict=True)
+    rr.init("dustphysics-plume",strict=True)
     rr.save(str(partial),default_blueprint=None)
     rr.log("world",rr.ViewCoordinates.RIGHT_HAND_Z_UP,static=True)
     rr.log("world/description",rr.TextDocument(
@@ -281,9 +279,10 @@ def record(args):
             if getattr(args,"require_temperature",False):
                 rr.log("world/plume/temperature_k",rr.Tensor(np.asarray([p.temperature_k for p in parcels],dtype=float)))
             rr.log("world/plume/inventory",rr.TextDocument(json.dumps(details,indent=2)))
-            centers,fractions=density_voxels(parcels,grid,max_points=args.max_points,
-                                             max_voxels=args.max_voxels)
-            log_density(rr,grid,centers,fractions,alpha_reference=args.density_alpha_reference)
+            volumes=density_cell_volumes(parcels,grid,max_points=args.max_points)
+            log_density(rr,grid,{(0,cell):v for cell,v in volumes.items()},
+                        level=level,max_voxels=args.max_voxels,max_updates=args.max_points,
+                        alpha_reference=args.density_alpha_reference)
             # Rerun is latest-at by default: clearing avoids displaying a
             # previous snapshot's imagery alongside this physical state.
             rr.log("world/acquisition",rr.Clear(recursive=True))
@@ -321,7 +320,8 @@ def main():
     p.add_argument("--max-frame-bytes",type=int,required=True)
     p.add_argument("--max-points",type=int,required=True)
     p.add_argument("--parcel-display-radius-m",type=float,required=True)
-    p.add_argument("--max-voxels",type=int,default=100000)
+    p.add_argument("--max-voxels",type=int,default=100000,
+                   help="Maximum dense display cells; choose finest aligned dyadic level")
     p.add_argument("--density-alpha-reference",type=float,default=1e-8)
     p.add_argument("--rgb-white",type=float,help="Fixed linear RGB preview white in archived channel units")
     p.add_argument("--require-temperature",action="store_true",help="Require and replay native parcel T")

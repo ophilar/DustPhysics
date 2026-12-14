@@ -5,7 +5,7 @@ from math import fsum
 import numpy as np
 
 from dustphysics.coupling import UniformGrid
-from dustphysics.volume_preview import density_preview
+from dustphysics.volume_preview import density_preview, display_level
 
 
 class VolumePreviewTests(unittest.TestCase):
@@ -70,3 +70,13 @@ class VolumePreviewTests(unittest.TestCase):
             density_preview(grid,{(1,(0,0,0)):1.,(0,(0,0,0)):.5},**opts)
         with self.assertRaisesRegex(ValueError,'Invalid solid volume'):
             density_preview(grid,{(0,(0,0,0)):1.},**opts)
+
+    def test_display_level_uses_finest_aligned_grid(self):
+        grid=UniformGrid((0.,)*3,(1.,)*3,(160,20,16))
+        self.assertEqual(display_level(grid,max_voxels=51200),0)
+        self.assertEqual(display_level(grid,max_voxels=51199),1)
+        self.assertEqual(display_level(grid,max_voxels=800),2)
+        with self.assertRaisesRegex(ValueError,'aligned display level'):
+            display_level(grid,max_voxels=799)
+        with self.assertRaisesRegex(ValueError,'positive display voxel budget'):
+            display_level(grid,max_voxels=0)

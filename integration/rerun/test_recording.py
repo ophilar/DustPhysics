@@ -43,15 +43,26 @@ class RerunRecordingTests(unittest.TestCase):
             (evidence/"report.json").write_text(json.dumps(report))
             loaded=load_camera_reports([evidence],max_archive_bytes=2**20)
             self.assertEqual(len(loaded[.49]),1)
-            rr.init("DustPhysics native smoke",strict=True)
+            rr.init("dustphysics-native-smoke",strict=True)
             rr.save(str(out))
             try:
                 rr.set_time("physical_time",duration=.49)
                 rr.log("world",rr.ViewCoordinates.RIGHT_HAND_Z_UP,static=True)
                 log_camera_geometry(rr,"world/camera",view,imaging)
-                log_density(rr,UniformGrid((0,0,0),(1,1,1),(2,1,1)),
-                            np.array([[.5,.5,.5],[1.5,.5,.5]]),
-                            np.array([1e-9,2e-9]),alpha_reference=1e-8)
+                grid=UniformGrid((1.,-2.,3.),(.5,.25,.125),(4,4,4))
+                volumes={(1,(0,0,0)):grid.cell_volume_m3*8*1e-9,
+                         (0,(3,3,3)):grid.cell_volume_m3*2e-9}
+                meta=log_density(rr,grid,volumes,level=1,max_voxels=8,
+                                 max_updates=2,alpha_reference=1e-8)
+                self.assertEqual(meta["shape_xyz"],(2,2,2))
+                self.assertEqual(meta["voxel_size_m"],(1.,.5,.25))
+                self.assertEqual(meta["origin_m"],grid.origin_m)
+                self.assertAlmostEqual(meta["deposited_solid_volume_m3"],sum(volumes.values()))
+                rr.set_time("physical_time",duration=.99)
+                empty=log_density(rr,grid,{},level=1,max_voxels=8,
+                                  max_updates=2,alpha_reference=1e-8)
+                self.assertEqual(empty["encoded_solid_volume_m3"],0.)
+                rr.set_time("physical_time",duration=.49)
                 self.assertEqual(log_band_report(rr,*loaded[.49][0],
                     max_frame_bytes=2**20,rgb_white=1.),1)
                 rr.get_global_data_recording().flush()

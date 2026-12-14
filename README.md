@@ -90,7 +90,7 @@ thermodynamic plume coupling remains a separate qualification gate.
 The existing native audit and image archive can be replayed together using
 `python -m benchmarks.record_plume`. This adapter consumes rather than
 recomputes simulation and camera results. It requires a separately reviewed
-Rerun SDK 0.26.2 installation in the optics environment. The reviewed
+Rerun SDK 0.46.1 installation in the optics environment. The reviewed
 Linux x86_64 Python 3.12 candidate lock is `locks/rerun.txt`; qualify via
 security and native recording CI before adopting it.
 Use `--artifact` for the native dust case, `--mass-audit` for its audit,
@@ -108,12 +108,16 @@ rerun plume.rrd
 ```
 
 Particle glyphs show computational parcels, not microscopic grain sizes.
-The recording displays sparse solid-volume-fraction voxels and archived
-monochromatic or integrated RGB/LWIR images with raw Stokes arrays. Repeat
+The recording displays a bounded ray-marched solid-volume-fraction field
+and archived monochromatic or integrated RGB/LWIR images with raw Stokes
+arrays. The finest aligned dyadic display resolution within `--max-voxels`
+is selected once for all frames. Display metadata records physical solid
+volume before float16 encoding and clipping/underflow diagnostics. Repeat
 `--evidence` for canonical `cloud_band_integration` output directories as
 well as monochromatic acquisitions. For RGB use an explicit fixed
-`--rgb-white` in the archived channel units. Voxel alpha is a display-only
-mapping with `--density-alpha-reference`; missing frames are cleared.
+`--rgb-white` in the archived channel units. The fixed `--density-alpha-reference` defines the display range, not
+physical extinction. Missing camera frames are cleared; empty density
+frames record zero volume.
 Generate a coarse native preview and its recording in one command with the
 same audited broad 24/64-size-class wake and material inputs used by
 `vehicle_sightlines`:
