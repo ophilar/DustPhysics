@@ -55,6 +55,28 @@ Primary final output is the percentage reduction in scattered radiation per RGB 
 
 Finish D01, implement D02 and D03 using the existing cloud_acquisition, instrument, imaging, thermal and vehicle_imaging modules, then D04–D07. D03 is the key scientific gap: the currently available thermal-only LWIR experiment is not a measurement of reflected/scattered dust radiation. Do not extend the historical target-detection study as the primary research question. Preserve existing native data and all contrary evidence.
 
+## Physics qualification before product expansion
+
+Scientific modeling takes priority over export development, field data acquisition and collaboration. Preserve D01–D17 and all existing capabilities; D14/D16 remain downstream of qualified physical regimes, and D13/D17 field activities are deferred. Existing licensing review is independent of numerical qualification.
+
+For the current isotropic, reciprocal, independently scattering particle model, solve the vector spectral radiative transfer equation along each ray:
+```
+dS/ds = -beta_ext S + beta_sca integral P(Omega,Omega') S(Omega') dOmega'
+        + beta_abs B_lambda(T(x)) e_I
+beta_ext = beta_abs + beta_sca
+```
+Here P includes the consistent Stokes reference-frame rotations and is normalized over outgoing solid angle; coefficients are inverse metres, B is spectral radiance per metre, and e_I=(1,0,0,0). Mixtures with differing particle temperatures require the sum of their individual absorption-weighted Planck sources. Prescribed temperature is a conditional input; it is not a prediction of dust heating/cooling. Dichroic extinction, aligned particles and dependent scattering require separate justified extensions, not silent use of the scalar coefficients.
+
+Qualification order, reusing the existing native engines:
+
+1. Reconcile existing broad-wake and ADDA runs before spending additional compute. Isolate parcel count, voxel resolution and size quadrature at fixed physical mass/loading. Compare extinction, absorption, scattering, optical depth, absolute source Stokes radiance and fixed-angle rejection; a stable ratio alone is insufficient. Retain mass and carrier-field audits and all previous profiles.
+2. Verify the thermal source operator independently: Planck normalization, beta_abs rather than beta_ext, hot/cold contrast reversal, zero absorption and two-layer nonuniform-temperature pure absorption. Use analytic witnesses only as tests, not a second production solver. For mixed scattering verify equilibrium, uncollided-emission lower bound and independent full-order reference; the equilibrium complement alone cannot validate nonuniform-temperature transport.
+3. Extend the existing native renderer with spatial thermal source propagation or a verified native adjoint absorption-response operator; do not substitute an unvalidated scalar compositor or apply the uniform-temperature complement cellwise. Compare isothermal agreement, unequal-temperature layer order, emission with multiple scattering, energy/equilibrium and source separation before arbitrary plume runs. Document native capability gaps explicitly.
+4. Qualify directional thermal boundary sources, emissivity/reflection and prescribed dust temperature fields; evaluate plausible temperature and mineral distributions and independent-particle validity in dense regimes. Derive real temperature fields from justified thermal/transport boundary inputs only if required; distinguish assumed and solved temperature.
+5. Validate near/inside/outside-plume geometry against analytic sightlines, then converge wavelength quadrature over declared sensor response, actual wavelength-dependent optical depths through 10, scattering order and Monte Carlo sampling. Report uncertainty separately for discretization, sampling and model/input assumptions.
+
+For each gate define observable-specific tolerances before interpreting the result, record measured wall time and peak memory, and report unresolved regimes rather than expanding an unqualified grid. Reuse existing evidence; new expensive runs require a specific unresolved axis and a bounded resource estimate. Physical model validity and numerical convergence are distinct.
+
 ## Supplemental LWIR radiometric products and validation
 
 These deliverables extend D03–D13 without replacing the primary polarization-rejection objective, visible imaging, full-Stokes transport, existing diagnostics or historical capabilities. Reuse canonical Mie/material, native transport, acquisition and instrument operators; retain the full simulation as the reference.
