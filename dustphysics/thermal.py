@@ -125,6 +125,42 @@ def combine_thermal_populations(grid, populations):
     return combined,emission
 
 
+def population_emissivity(weighted, volume_m3, wavelength_m, absorption):
+    """Exact-size/temperature LTE source from supplied absorption areas (m²)."""
+    from math import fsum
+    if not isfinite(volume_m3) or volume_m3<=0:
+        raise ValueError("Require positive finite population volume")
+    if not isfinite(wavelength_m) or wavelength_m<=0:
+        raise ValueError("Require positive finite wavelength")
+    radiances={}
+    for (d,t),number in weighted.items():
+        if not isfinite(d) or d<=0 or not isfinite(number) or number<0:
+            raise ValueError("Invalid thermal population")
+        if d not in absorption or not isfinite(absorption[d]) or absorption[d]<0:
+            raise ValueError("Require finite nonnegative absorption cross section")
+        if t not in radiances:
+            radiances[t]=planck_wavelength(wavelength_m,t)
+    value=fsum(number*absorption[d]*radiances[t]
+               for (d,t),number in weighted.items())/volume_m3
+    if not isfinite(value) or value<0:
+        raise ArithmeticError("Parcel emissivity outside representable range")
+    return value
+
+
+def population_spectral_sources(weighted, volume_m3, spectrum, preparation):
+    from .scattering import SphereCase, sphere_cross_sections
+    values={}
+    sizes={d for d,t in weighted}
+    for sample in spectrum:
+        w=sample.wavelength_m
+        absorption={}
+        for d in sizes:
+            case=SphereCase(d/2,w,sample.n,sample.k)
+            absorption[d]=sphere_cross_sections(case,preparation.sphere(case))[1]
+        values[w]=population_emissivity(weighted,volume_m3,w,absorption)
+    return values
+
+
 def parcel_thermal_optics(parcels, grid, spectrum, *, preparation=None):
     """Shared optical closure and absorption-weighted LTE emission per cell.
 
@@ -136,7 +172,7 @@ def parcel_thermal_optics(parcels, grid, spectrum, *, preparation=None):
     """
     from math import fsum
     from .coupling import ParcelBins, spatial_optics, validated_optical_spectrum
-    from .scattering import MiePreparation, SphereCase, sphere_cross_sections
+    from .scattering import MiePreparation
     bins=parcels if isinstance(parcels,ParcelBins) else ParcelBins(parcels,grid)
     if bins.grid!=grid:
         raise ValueError("Thermal parcels belong to another grid")
@@ -154,24 +190,38 @@ def parcel_thermal_optics(parcels, grid, spectrum, *, preparation=None):
         for p in items:
             groups.setdefault((p.diameter_m,p.temperature_k),[]).append(p.multiplicity)
         weighted={key:fsum(counts) for key,counts in groups.items()}
-        values={}
-        for sample in spectrum:
-            w=sample.wavelength_m
-            # Native Mie cache keys remain exact and shared across all cells.
-            absorption={}
-            radiances={}
-            for diameter,t in weighted:
-                if diameter not in absorption:
-                    case=SphereCase(diameter/2,w,sample.n,sample.k)
-                    absorption[diameter]=sphere_cross_sections(case,preparation.sphere(case))[1]
-                if t not in radiances:
-                    radiances[t]=planck_wavelength(w,t)
-            value=fsum(number*absorption[d]*radiances[t]
-                       for (d,t),number in weighted.items())/grid.cell_volume_m3
-            if not isfinite(value) or value<0:
-                raise ArithmeticError("Parcel emissivity outside representable range")
-            values[w]=value
-        sources[index]=values
+        sources[index]=population_spectral_sources(weighted,grid.cell_volume_m3,spectrum,preparation)
+    return cells,sources
+
+
+def hierarchical_thermal_optics(leaves, grid, spectrum, *, preparation=None):
+    """Exact size/temperature populations on admitted disjoint dyadic leaves.
+
+    Use the same optical and LTE source closure as ordinary parcel cells.
+    The reconstruction's solid-volume L1 bound is not an emission bound.
+    """
+    from math import fsum
+    from .coupling import hierarchical_optics, validated_optical_spectrum
+    from .reconstruction import dyadic_groups
+    from .scattering import MiePreparation
+    dyadic_groups(grid,leaves)
+    spectrum=validated_optical_spectrum(grid.cell_volume_m3,spectrum)
+    counts={}
+    sizes=set()
+    for key,row in leaves.items():
+        groups={}
+        for (d,t),number in row.items():
+            if not isfinite(d) or d<=0 or not isfinite(t) or t<=0 or not isfinite(number) or number<0:
+                raise ValueError("Invalid thermal population")
+            groups.setdefault(d,[]).append(number)
+            sizes.add(d)
+        counts[key]={d:fsum(values) for d,values in groups.items()}
+    if preparation is None:
+        preparation=MiePreparation.for_spectrum(len(sizes),len(spectrum))
+    cells=hierarchical_optics(counts,grid,spectrum,solve=preparation.sphere)
+    sources={key:population_spectral_sources(row,grid.cell_volume_m3*8**key[0],
+                                            spectrum,preparation)
+             for key,row in leaves.items()}
     return cells,sources
 
 
