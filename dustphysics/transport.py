@@ -118,6 +118,44 @@ def make_packed_volume(grid, wavelength_m, cells, *, max_volume_bytes=MAX_OPTICA
     return PackedOpticalVolume(grid,wavelength_m,index,extinction,albedo)
 
 
+def packed_majorant_grid(volume, resolution, *, max_bytes, max_overlaps):
+    """Conservative coarse extinction maxima over closed normalized boxes.
+
+    Integer overlap predicates include touching boundaries. The result is
+    (z,y,x,1) float32; a zero minorant is always conservative. This is a
+    host reference, not a native tracking admission or floating-point
+    world-transform certificate. Neither the fine field nor a ray is sampled.
+    """
+    import numpy as np
+    resolution = tuple(resolution)
+    if len(resolution) != 3 or any(type(n) is not int or n < 1 for n in resolution):
+        raise ValueError("Require positive XYZ majorant resolution")
+    if type(max_bytes) is not int or max_bytes < 4*prod(resolution):
+        raise ValueError("Majorant array byte budget exceeded")
+    if type(max_overlaps) is not int or max_overlaps < 1:
+        raise ValueError("Require positive majorant overlap budget")
+    if tuple(volume.grid.shape) != volume.index.shape:
+        raise ValueError("Packed index belongs to a different grid shape")
+    values = volume.extinction
+    if values.shape != (len(volume.index.keys),) or values.dtype != np.float32 or not np.all(np.isfinite(values) & (values >= 0)):
+        raise ValueError("Invalid packed extinction field")
+    result = np.zeros(tuple(reversed(resolution))+(1,), dtype=np.float32)
+    used = 0
+    for (level, cell), value in zip(volume.index.ordered_leaves(), values):
+        if value == 0:
+            continue
+        scale = 2**level
+        bounds = [(max(0,(i*scale*r-1)//n), min(r-1,((i+1)*scale*r)//n))
+                  for i,r,n in zip(cell,resolution,volume.index.shape)]
+        used += prod(hi-lo+1 for lo,hi in bounds)
+        if used > max_overlaps:
+            raise ValueError("Majorant overlap budget exceeded")
+        region = result[tuple(slice(lo,hi+1) for lo,hi in reversed(bounds))+(0,)]
+        np.maximum(region,value,out=region)
+    result.flags.writeable = False
+    return result, used
+
+
 def sparse_transfer_rows(index, values, *, max_bytes):
     """Encode a scalar leaf field for the native dyadic volume candidate.
 
