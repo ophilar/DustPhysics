@@ -71,6 +71,20 @@ with np.load("stokes.npz", allow_pickle=False) as data:
 
 The example uses a cloud acquisition archive. Use ParaView separately for native 3D flow and particle evolution.
 
+### Native particle heat-transfer qualification
+
+Run the upstream dry-solid thermoCloud reference using the existing native
+runtime (and reviewed optics Python environment):
+
+```bash
+bash scripts/run_thermal_particle_case.sh thermal-particle-evidence packaged
+```
+
+Use `source` for the pinned source build. The native vehicle workflow has a
+`thermal_only` option. The fixture audits actual exported temperature and
+emissivity, not prescribed temperatures from the existing wake. Full
+thermodynamic plume coupling remains a separate qualification gate.
+
 ### Unified plume recording (experimental)
 
 The existing native audit and image archive can be replayed together using

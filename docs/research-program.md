@@ -38,6 +38,8 @@ MVP implementation checkpoint: density uses the existing exact parcel cell assig
 
 Thermal coupling checkpoint: the canonical theory now derives the exact constant-bath convection reference and its Biot admission, and the native parcel optical bridge preserves actual individual temperature and absorption-weighted emission. No separate production heat solver is introduced. Existing incompressible frozen-carrier cases retain prescribed temperatures only; next select and qualify the native OpenFOAM thermal-cloud case with explicit material/gas thermophysical inputs, verify energy transfer and VTK T output, then replay full thermal plume cameras. The analytical heat oracle is for verification, not native dynamics qualification.
 
+Native thermal qualification candidate: reuse OpenFOAM's existing multicomponentFluid/parcelInBox tutorial, thermoCloud and RanzMarshall with a dry, stationary solid and explicit illustrative properties. Verify actual native temperature evolution, mass, low Kn/Bi, and the optical source trend against an independent near-equilibrium convection oracle. The existing native wake workflow runs the short fixture after its reviewed package setup; manual thermal_only avoids the expensive wake. This is a first native heat-transfer qualification gate, not a new dust flow solver or a temperature field for the incompressible wake. Pending actual execution and transition to a thermodynamic transient plume carrier.
+
 ## Evidence baseline
 
 - Native vehicle wake and all twelve positive-time parcel snapshots mass/count reconciled. The frozen prescribed-source wake is an exploratory transport baseline, not a validated entrainment model. [Baseline](https://github.com/ophilar/DustPhysics/actions/runs/46858087760).

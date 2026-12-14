@@ -1,10 +1,17 @@
 name: Native vehicle wake simulation
 on:
   workflow_dispatch:
+    inputs:
+      thermal_only:
+        description: 'Qualify native dry thermal parcel without rerunning the wake'
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
       - 'scripts/run_vehicle_wake.sh'
+      - 'scripts/run_thermal_particle_case.sh'
+      - 'benchmarks/thermal_particle_case.py'
       - 'locks/openfoam-noble-amd64.txt'
       - 'benchmarks/vehicle_dust.py'
       - 'benchmarks/vehicle-dust-source-broad.json'
@@ -72,7 +79,34 @@ jobs:
           installed=$(dpkg-query -W -f='${Version}' openfoam-dev)
           printf 'Installed OpenFOAM: %s\n' "$installed"
           [[ "$installed" == "$VERSION" ]]
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+      - name: Install reviewed optical runtime for native thermal export audit
+        run: python -m pip install --require-hashes --only-binary=:all: -r locks/eradiate.txt
+      - name: Qualify native dry-solid thermal parcel
+        run: bash scripts/run_thermal_particle_case.sh thermal-particle-evidence packaged
+      - name: Sanitize thermal fixture evidence
+        if: always()
+        run: node .github/scripts/sanitize-artifact-text.mjs
+      - name: Preserve thermal fixture evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          retention-days: 3
+          include-hidden-files: false
+          name: native-thermal-particle-evidence
+          path: |
+            thermal-particle-evidence/*commit.txt
+            thermal-particle-evidence/*package.txt
+            thermal-particle-evidence/log.*
+            thermal-particle-evidence/constant/cloudProperties
+            thermal-particle-evidence/constant/physicalProperties
+            thermal-particle-evidence/system/controlDict
+            thermal-particle-evidence/VTK/lagrangian/**
+            thermal-particle-evidence/thermal-audit.json
       - name: Run broad prescribed population on the native DrivAer carrier
+        if: ${{ !inputs.thermal_only }}
         # Independent sampling refinement: same 64 size classes and source mass,
         # 32x nominal parcel rate versus the admitted 8x population. Keep
         # actual exported counts and native carrier identity in the audit.
@@ -81,6 +115,7 @@ jobs:
         if: always()
         run: node .github/scripts/sanitize-artifact-text.mjs
       - name: Identify broad source for the downstream admission matrix
+        if: ${{ !inputs.thermal_only }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           retention-days: 1
@@ -91,7 +126,7 @@ jobs:
       - name: Sanitize artifact text
         if: always()
         run: node .github/scripts/sanitize-artifact-text.mjs
-      - if: always()
+      - if: always() && !inputs.thermal_only
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           retention-days: 1
