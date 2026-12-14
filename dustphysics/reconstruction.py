@@ -310,7 +310,7 @@ def direct_hierarchy(parcels, grid, *, bandwidth, admit_support, admit_cell,
         add(max_level, cell, entries)
     while True:
         # Reconcile incremental rounding at the acceptance boundary.
-        if not forced and error_sum <= target:
+        if not forced and (error_sum <= target or not queue):
             error_sum = fsum(item[1] for item in frontier.values())
             if error_sum <= target:
                 break
