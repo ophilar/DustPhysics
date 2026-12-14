@@ -104,7 +104,11 @@ def load_audited_vehicle(args, *, include_reference=False):
 
 
 def run(args):
-    moving,series,reference_moving=load_audited_vehicle(args,include_reference=True)
+    return _run_audited(args,*load_audited_vehicle(args,include_reference=True))
+
+
+def _run_audited(args,moving,series,reference_moving,*,resource_budget=None):
+    """Reuse an already audited state from the same native-series workflow."""
     reference=series[-1]
     selected, = (item for item in series if item["snapshot_label_s"]==args.snapshot_label_s
                   and item["time_s"]==args.time_s)
@@ -122,7 +126,8 @@ def run(args):
     response_path=getattr(args,"visible_response",None)
     step=getattr(args,"visible_step_nm",5)
     if (args.imaging_output is not None and args.imaging_mode=="visible"
-            and args.imaging_profile.startswith("cloud_broad_") and response_path is None):
+            and args.imaging_profile.startswith("cloud_broad_") and response_path is None
+            and not config["imaging"]["profiles"][args.imaging_profile].get("coarse_preview_response")):
         from benchmarks.foam_replay_plan import broad_visible_response
         response_path,step,_=broad_visible_response(config)
     if response_path is not None:
@@ -177,6 +182,14 @@ def run(args):
     if args.imaging_output is not None:
         from benchmarks.vehicle_imaging import acquisition_profile
         config,controls=acquisition_profile(config,args.imaging_mode,args.imaging_profile)
+    usage=None
+    if resource_budget is not None:
+        from benchmarks.vehicle_imaging import confirmation_resource_usage
+        band=config["imaging"][args.imaging_mode]
+        usage=confirmation_resource_usage(config,args.imaging_mode,args.imaging_profile,
+            reference_rays,len(band["wavelengths_nm"]),len(band["seeds"]))
+        if any(value>resource_budget[key] for key,value in usage.items()):
+            raise ValueError(f"Preview acquisition exceeds remaining resource budget: {usage}")
     grid=UniformGrid(**config["grid"])
     if grid==reference_grid and selected==reference:
         rays=reference_rays
@@ -219,6 +232,7 @@ def run(args):
                                   profile=args.imaging_profile,reference_rays=reference_rays,variant=args.imaging_variant,
                                   wheel=args.imaging_wheel,wheel_sha256=args.imaging_wheel_sha256,preparation=preparation)
         print(json.dumps({"optical_cache":preparation.diagnostics()}),flush=True)
+    return usage
 
 
 if __name__=="__main__":

@@ -560,6 +560,21 @@
         ],
         "phase_tolerance": 0.0005
       },
+      "cloud_broad_mvp_preview": {
+        "refines": "cloud_screen",
+        "scope": "Actual-loading prescribed broad wake preview; coarse RGB external-scattered radiance and isothermal LWIR energy channels, two independent 16-spp batches. Not calibrated camera counts or converged imagery.",
+        "loading_selection": [null],
+        "film_refinement": 20,
+        "spp": 16,
+        "seeds": [42, 43],
+        "coarse_preview_response": true,
+        "phase_overrides": {
+          "max_components": 24,
+          "max_weight_bytes": 4710400,
+          "max_table_values": 26000000,
+          "angular_grid": "adaptive"
+        }
+      },
       "cloud_screen": {
         "modes": [
           "visible",

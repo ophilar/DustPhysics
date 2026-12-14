@@ -100,8 +100,26 @@ monochromatic or integrated RGB/LWIR images with raw Stokes arrays. Repeat
 well as monochromatic acquisitions. For RGB use an explicit fixed
 `--rgb-white` in the archived channel units. Voxel alpha is a display-only
 mapping with `--density-alpha-reference`; missing frames are cleared.
-Preview acquisition orchestration, full native plume playback and physical
-image convergence remain the next MVP gates. Vehicle geometry is deferred to possible future CARLA or
+Generate a coarse native preview and its recording in one command with the
+same audited broad 24/64-size-class wake and material inputs used by
+`vehicle_sightlines`:
+
+```bash
+python -m benchmarks.plume_mvp --artifact vehicle-wake-evidence-dust \
+  --mass-audit vehicle-wake-evidence-dust/mass-audit.json \
+  --config benchmarks/vehicle-sightlines.json \
+  --shortwave reference/data/di-biagio-2019-table4.json \
+  --longwave longwave-evidence/source.zip --output plume-preview \
+  --max-primary-samples 30000000 --max-raw-array-bytes 536870912 \
+  --rgb-white 1e-8
+rerun plume-preview/plume.rrd
+```
+
+This illustrative budget and white level are user-adjustable. The default
+renders the final state only and plays all audited plume states; request
+`--all-frames` with larger explicit aggregate budgets for every camera frame.
+The RGB preview is external scattered radiance, not a photographed scene.
+Native plume playback and physical image convergence still require validation. Vehicle geometry is deferred to possible future CARLA or
 other simulator integration. The adapter does not change physical source loading or
 replace the existing ParaView/HTML tools.
 

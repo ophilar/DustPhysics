@@ -79,6 +79,9 @@ jobs:
           "$RUNNER_TEMP/audit-env/bin/python" -m pip_audit --strict --require-hashes --disable-pip -r "$LOCK"
           python -m pip install --require-hashes --only-binary=:all: -r "$LOCK"
           python -m pip check
+      - name: Verify real Rerun recording in its audited environment
+        if: matrix.profile == 'rerun'
+        run: python -m unittest discover -s integration/rerun -v
       - name: Run static security analysis
         if: matrix.profile == 'base'
         run: |

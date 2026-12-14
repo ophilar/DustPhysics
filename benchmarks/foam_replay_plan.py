@@ -113,7 +113,8 @@ def spectral_matrix(names, scene, replay):
     groups=defaultdict(set)
     profiles=scene["imaging"]["profiles"]
     def expected_nodes(mode,profile):
-        if mode=="visible" and profile.startswith("cloud_broad_"):
+        if (mode=="visible" and profile.startswith("cloud_broad_")
+                and not profile_controls(scene,profile).get("coarse_preview_response")):
             return set(broad_visible_response(scene)[2])
         return set(scene["imaging"]["cloud"]["spectral_responses"][mode]["wavelengths_nm"])
     for name in names:
