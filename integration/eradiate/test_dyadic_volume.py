@@ -88,3 +88,44 @@ class NativeDyadicVolumeTests(unittest.TestCase):
             else:
                 self.assertGreater(images[0][0],0.)
                 self.assertGreater(np.hypot(*images[0][1:3]),0.)
+
+    def test_precomputed_majorant_point_and_transport_parity(self):
+        from dustphysics.transport import native_packed_extremum
+        grid=UniformGrid((0.,)*3,(.125,)*3,(8,)*3)
+        w=550e-9
+        leaves={(1,(0,0,0)):[BulkOptics(w,.4,.4,0.)],
+                (1,(0,0,3)):[BulkOptics(w,1.2,1.2,0.)]}
+        packed=make_packed_volume(grid,w,leaves)
+        volumes=mitsuba_volumes(packed,max_sparse_transfer_bytes=96)
+        extinction=volumes["sigma_t"]
+        local=native_packed_extremum(packed,extinction,(4,4,4),
+                                    max_bytes=256,max_overlaps=1000)
+        points=[np.float32(i/8) for i in range(9)]
+        points=sorted(set(float(x) for p in points for x in
+                      (p,np.nextafter(p,np.float32(-np.inf)),
+                       np.nextafter(p,np.float32(np.inf))) if 0<=x<1))
+        for point in product(points,repeat=3):
+            it=mi.Interaction3f()
+            it.p=mi.Point3f(*point)
+            lo,hi=local.eval_1(it)
+            e=float(np.asarray(extinction.eval_1(it)).item())
+            self.assertLessEqual(float(np.asarray(lo).item()),e)
+            self.assertGreaterEqual(float(np.asarray(hi).item()),e)
+        it=mi.Interaction3f()
+        it.p=mi.Point3f(.875,.875,.5)
+        self.assertEqual(float(np.asarray(local.eval_1(it)[1]).item()),0.)
+        tr=mi.ScalarTransform4f
+        sensor={"type":"orthographic",
+                "to_world":tr.look_at(origin=[.125,.125,-1],target=[.125,.125,0],up=[0,1,0])
+                           @ tr.scale([.025,.025,1]),
+                "film":{"type":"hdrfilm","width":1,"height":1,"rfilter":{"type":"box"}},
+                "sampler":{"type":"independent","sample_count":131072}}
+        for extrema in ({},{"extremum":local}):
+            interior={"type":"eoheterogeneous",**volumes,
+                      "phase":{"type":"rayleigh_polarized"},**extrema}
+            scene=native_polarized_scene(sensor=sensor,max_depth=-1,objects={
+                "dust":{"type":"cube","to_world":tr.translate([.5,.5,.5]) @ tr.scale([.5,.5,.5]),
+                        "bsdf":{"type":"null"},"interior":interior},
+                "light":{"type":"constant","radiance":1.}})
+            np.testing.assert_allclose(render_stokes(scene,seed=42,spp=131072)[0,0],
+                                       [exp(-.4),0,0,0],rtol=0,atol=.008)

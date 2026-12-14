@@ -156,6 +156,29 @@ def packed_majorant_grid(volume, resolution, *, max_bytes, max_overlaps):
     return result, used
 
 
+def native_packed_extremum(volume, extinction, resolution, *, max_bytes, max_overlaps):
+    """Experimental precomputed majorant adapter for native DDA acceptance.
+
+    The supplied extinction plugin must be the exact immutable volume built
+    from this packed field. This adapter is intentionally not selected by
+    the production scene builder pending native floating-point qualification.
+    """
+    import mitsuba as mi
+    resolution=tuple(resolution)
+    # The first native experiment uses aligned binary subdivisions only.
+    if len(resolution)!=3 or any(type(r) is not int or r<1 or r&(r-1)
+                                or n%r for n,r in zip(volume.grid.shape,resolution)):
+        raise ValueError("Require aligned power-of-two majorant resolution")
+    if prod(resolution)>((2**31-1)//2):
+        raise ValueError("Native tracking index budget exceeded")
+    majorants,_=packed_majorant_grid(volume,resolution,max_bytes=max_bytes,
+                                    max_overlaps=max_overlaps)
+    return mi.load_dict({"type":"extremum_grid","volume":extinction,
+                         "resolution":list(resolution),
+                         "majorant_grid":mi.VolumeGrid(majorants),
+                         "to_world":native_volume_transform(volume.grid)})
+
+
 def sparse_transfer_rows(index, values, *, max_bytes):
     """Encode a scalar leaf field for the native dyadic volume candidate.
 

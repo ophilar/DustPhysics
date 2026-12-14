@@ -13,6 +13,7 @@ on:
       - 'locks/eradiate-source.txt'
       - 'patches/eradiate-arectangle-cuda.patch'
       - 'patches/eradiate-thermal-emission.patch'
+      - 'patches/eradiate-dyadic-volume.patch'
       - 'locks/eradiate-build.txt'
       - '.github/workflows/eradiate-cuda-build.yml'
 permissions:
@@ -40,7 +41,7 @@ jobs:
           git -C "$src" -c protocol.allow=never -c protocol.https.allow=always submodule update --init --recursive --checkout --jobs 2
       - name: Compile the pinned native CUDA and scalar variants
         env:
-          DUSTPHYSICS_BUILD_DYADIC_VOLUME: ${{ inputs.dyadic_volume && '1' || '0' }}
+          DUSTPHYSICS_BUILD_DYADIC_VOLUME: ${{ (github.event_name == 'push' || inputs.dyadic_volume) && '1' || '0' }}
         run: bash scripts/build_eradiate_cuda.sh "$RUNNER_TEMP/eradiate-source" "$GITHUB_WORKSPACE/cuda-build-evidence" 2
       - name: Verify CPU thermal physics with locally built wheel
         run: |
@@ -52,11 +53,11 @@ jobs:
           python -m scripts.verify_native_wheel "$wheel" "$digest"
           DUSTPHYSICS_TEST_THERMAL_EMISSION=1 DUSTPHYSICS_TEST_VARIANT=scalar_mono_polarized python -m unittest discover -s integration/eradiate -p test_thermal_emission.py -v 2>&1 | tee cuda-build-evidence/thermal-cpu.log
       - name: Verify opt-in CPU dyadic volume candidate
-        if: inputs.dyadic_volume
+        if: github.event_name == 'push' || inputs.dyadic_volume
         run: |
           DUSTPHYSICS_TEST_DYADIC_VOLUME=1 DUSTPHYSICS_TEST_VARIANT=scalar_mono_polarized python -m unittest discover -s integration/eradiate -p test_dyadic_volume.py -v 2>&1 | tee cuda-build-evidence/dyadic-cpu.log
       - name: Verify opt-in CPU sparse phase and thermal scene candidate
-        if: inputs.dyadic_volume
+        if: github.event_name == 'push' || inputs.dyadic_volume
         run: |
           DUSTPHYSICS_TEST_DYADIC_VOLUME=1 DUSTPHYSICS_TEST_THERMAL_EMISSION=1 DUSTPHYSICS_TEST_VARIANT=scalar_mono_polarized python -m unittest discover -s integration/eradiate -p test_sparse_scene.py -v 2>&1 | tee cuda-build-evidence/sparse-scene-cpu.log
       - name: Sanitize artifact text

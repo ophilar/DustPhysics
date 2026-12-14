@@ -163,3 +163,110 @@ new file mode 100644
 +
 +MI_EXPORT_PLUGIN(DyadicVolume)
 +NAMESPACE_END(mitsuba)
+diff --git a/src/eradiate_plugins/extremum/extremum_grid.cpp b/src/eradiate_plugins/extremum/extremum_grid.cpp
+--- a/src/eradiate_plugins/extremum/extremum_grid.cpp
++++ b/src/eradiate_plugins/extremum/extremum_grid.cpp
+@@ -4,7 +4,10 @@
+ #include <mitsuba/render/eradiate/extremum.h>
+ #include <mitsuba/render/volume.h>
+ #include <mitsuba/render/volumegrid.h>
+-#include <nanothread/nanothread.h>
++#include <nanothread/nanothread.h>
++#include <cmath>
++#include <limits>
++#include <vector>
+ 
+ NAMESPACE_BEGIN(mitsuba)
+ 
+@@ -61,7 +64,7 @@
+ class ExtremumGrid final : public ExtremumStructure<Float, Spectrum> {
+ public:
+     MI_IMPORT_BASE(ExtremumStructure, m_bbox)
+-    MI_IMPORT_TYPES(Volume)
++    MI_IMPORT_TYPES(Volume, VolumeGrid)
+ 
+     using TrackingStateType    = TrackingState<Float, Spectrum>;
+     using TrackingFunctionType = TrackingFunction<Float, Spectrum>;
+@@ -99,7 +102,40 @@
+         // Resolution Parameters
+         m_resolution = props.get<ScalarVector3i>("resolution", ScalarVector3i(1,1,1));
+ 
+-        m_adaptive = false;
++        m_precomputed = props.has_property("majorant_grid");
++        if (m_precomputed) {
++            if (m_scale != 1.f || m_wrap_mode != dr::WrapMode::Clamp)
++                Throw("Precomputed majorants require unit scale and clamp tracking");
++            size_t count = 1;
++            for (size_t axis = 0; axis < 3; ++axis) {
++                int n = m_resolution[axis];
++                if (n <= 0 || count > size_t(std::numeric_limits<int32_t>::max()/2) / n)
++                    Throw("Invalid precomputed majorant resolution");
++                count *= n;
++            }
++            ref<Object> object = props.get<ref<Object>>("majorant_grid");
++            const auto *grid = dynamic_cast<const VolumeGrid *>(object.get());
++            if (!grid || grid->channel_count() != 1 ||
++                grid->size().x() != uint32_t(m_resolution.x()) ||
++                grid->size().y() != uint32_t(m_resolution.y()) ||
++                grid->size().z() != uint32_t(m_resolution.z()))
++                Throw("Precomputed majorant grid must match the tracking resolution");
++            std::vector<ScalarFloat> bounds(count*2, 0.f);
++            ScalarFloat maximum = 0.f;
++            const ScalarFloat *data = grid->data();
++            for (size_t i = 0; i < count; ++i) {
++                ScalarFloat value = data[i];
++                ScalarFloat upper = value * (1.f + dr::Epsilon<Float>);
++                if (!std::isfinite(value) || value < 0.f || !std::isfinite(upper))
++                    Throw("Invalid precomputed extinction majorant");
++                bounds[2*i+1] = upper;
++                maximum = dr::maximum(maximum, value);
++            }
++            if (maximum < m_volume->max())
++                Throw("Precomputed majorant misses the global extinction maximum");
++            m_extremum_grid = dr::load<FloatStorage>(bounds.data(), bounds.size());
++        }
++        m_adaptive = false;
+         if (dr::all(m_resolution <= ScalarVector3i(0))) {
+             m_adaptive = true;
+             m_resolution = find_resolution(m_volume);
+@@ -109,10 +145,13 @@
+             m_inv_resolution[i] = dr::divisor<int32_t>((int32_t) m_resolution[i]);
+ 
+ 
+-        build_grid(m_volume.get(), m_resolution);
+-    }
+-
+-    void parameters_changed(const std::vector<std::string> &/*keys*/ = {}) override {
++        if (!m_precomputed)
++            build_grid(m_volume.get(), m_resolution);
++    }
++
++    void parameters_changed(const std::vector<std::string> &/*keys*/ = {}) override {
++        if (m_precomputed)
++            Throw("Precomputed majorants are immutable; rebuild the scene");
+         if (m_adaptive) {
+             m_resolution = find_resolution(m_volume.get());
+ 
+@@ -155,8 +194,10 @@
+     }
+ 
+     void traverse(TraversalCallback *cb) override {
+-        cb->put("data", m_extremum_grid, ParamFlags::NonDifferentiable);
+-        cb->put("resolution", m_resolution, ParamFlags::NonDifferentiable);
++        if (!m_precomputed) {
++            cb->put("data", m_extremum_grid, ParamFlags::NonDifferentiable);
++            cb->put("resolution", m_resolution, ParamFlags::NonDifferentiable);
++        }
+         Base::traverse(cb);
+     }
+ 
+@@ -565,7 +606,8 @@
+     ref<Volume> m_volume;
+     ScalarFloat m_scale;
+ 
+-    bool m_adaptive;
++    bool m_adaptive;
++    bool m_precomputed = false;
+     ScalarVector3i m_resolution;
+     dr::divisor<int32_t> m_inv_resolution[3];
+     dr::WrapMode m_wrap_mode;
