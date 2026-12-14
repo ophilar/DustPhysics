@@ -282,8 +282,22 @@ def validate_confirmation_identity(controls, *, snapshot, mode, wavelength_nm, v
             raise ValueError("Confirmation differs from pilot acquisition identity")
 
 
+def sparse_replay_budget(leaf_count, max_transfer_bytes, *, native_temperature, tracking):
+    """Budget the exact level-zero benchmark's separate native transfers."""
+    if type(leaf_count) is not int or leaf_count < 0:
+        raise ValueError("Require nonnegative sparse leaf count")
+    if type(max_transfer_bytes) is not int or max_transfer_bytes < 1:
+        raise ValueError("Require positive sparse replay transfer budget")
+    if tracking is not None and tuple(tracking["extremum_resolution"]) != (1,1,1):
+        raise ValueError("Exact sparse replay requires global tracking in both references")
+    optical_bytes = max(1,leaf_count)*24*(3 if native_temperature else 2)
+    if optical_bytes > max_transfer_bytes:
+        raise ValueError("Sparse replay optical transfer budget exceeded")
+    return optical_bytes, max_transfer_bytes-optical_bytes
+
+
 def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays, *, mode, wavelength_nm, profile, reference_rays, variant=CPU_VARIANT,
-                          wheel=None, wheel_sha256=None, preparation=None):
+                          wheel=None, wheel_sha256=None, preparation=None, sparse_transfer_budget=None):
     from dustphysics.imaging import admit_polarized_renderer
     native_wheel=admit_polarized_renderer(variant,wheel=wheel,wheel_sha256=wheel_sha256)
     import mitsuba as mi
@@ -298,6 +312,12 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
         raise ValueError("Native temperature rendering requires the reviewed source-built thermal kernel")
     validate_confirmation_identity(controls,snapshot=snapshot,mode=mode,wavelength_nm=wavelength_nm,
                                    variant=variant,wheel=native_wheel)
+    sparse=sparse_transfer_budget is not None
+    if sparse and (native_wheel is None or "confirmation" in controls):
+        raise ValueError("Sparse replay requires reviewed native wheel and a diagnostic profile")
+    if sparse:
+        sparse_replay_budget(0,sparse_transfer_budget,native_temperature=native_temperature,
+                             tracking=controls.get("tracking"))
     output.mkdir()
     selected={s.wavelength_m:s for s in samples}
     # Match configured decimal nanometre nodes to already loaded material
@@ -375,6 +395,9 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
             "packages":{
             name:version(name) for name in ("eradiate-mitsuba","drjit","miepython","numpy")},
             "objective":"cloud" if cloud else "target","complete":False,"views":[]}
+    report["optical_storage"]="exact_level_zero_sparse" if sparse else "dense"
+    report["sparse_transfer_budget_bytes"]=sparse_transfer_budget
+    report["model_preparation"]=[]
     if native_temperature:
         report["temperature_source"]="native parcel T; no isothermal substitution"
     from dustphysics.stokes_archive import StokesArchive
@@ -385,7 +408,26 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
     tr=mi.ScalarTransform4f
     for wi,wavelength in enumerate(wavelengths):
         sample=selected[wavelength]
-        dusty=spatial_phase_medium(parcels,grid,sample,preparation=preparation,**settings["phase"])
+        start=perf_counter()
+        phase_options=dict(settings["phase"])
+        optical_transfer=None
+        if sparse:
+            from dustphysics.coupling import cell_diameter_counts
+            counts={(0,cell):row for cell,row in cell_diameter_counts(parcels,grid).items()}
+            optical_transfer,phase_budget=sparse_replay_budget(len(counts),sparse_transfer_budget,
+                native_temperature=native_temperature,tracking=controls.get("tracking"))
+            phase_options["max_weight_bytes"]=phase_budget
+            dusty=spatial_phase_medium(counts,grid,sample,preparation=preparation,
+                                        hierarchical=True,**phase_options)
+        else:
+            dusty=spatial_phase_medium(parcels,grid,sample,preparation=preparation,**phase_options)
+        report["model_preparation"].append({
+            "wavelength_m":wavelength,"seconds":perf_counter()-start,
+            "coefficient_array_bytes":dusty.volume.extinction.nbytes+dusty.volume.albedo.nbytes,
+            "packed_index_bytes":dusty.volume.index.nbytes if sparse else 0,
+            "phase_weight_bytes":dusty.weight_bytes,
+            "phase_weight_byte_scope":"transfer" if sparse else "dense_field",
+            "optical_transfer_bytes":optical_transfer})
         clean=spatial_phase_medium([],grid,sample,**settings["phase"])
         if native_temperature:
             from dustphysics.thermal import parcel_thermal_optics,planck_wavelength
@@ -395,6 +437,9 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                 raise ValueError("Ambient radiance must be representable")
             normalized_sources={i:{w:j/ambient for w,j in values.items()}
                                 for i,values in native_sources.items()}
+            if sparse:
+                native_cells={(0,cell):row for cell,row in native_cells.items()}
+                normalized_sources={(0,cell):row for cell,row in normalized_sources.items()}
         for vi,view in enumerate(config["views"]):
             camera=np.asarray(view["camera_m"],dtype=float)
             target=np.asarray(view["target_m"],dtype=float)
@@ -466,9 +511,13 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                 if native_source:
                     objects["environment"]={"type":"constant","radiance":0.}
                     return polarized_scene(model,sensor=sensor,objects=objects,max_depth=-1,
-                                          thermal_cells=native_cells,thermal_emissivity=normalized_sources)
+                                          thermal_cells=native_cells,thermal_emissivity=normalized_sources,
+                                          max_sparse_transfer_bytes=optical_transfer)
+                from dustphysics.transport import PackedOpticalVolume
                 return polarized_scene(model,sensor=sensor,objects=objects,max_depth=-1,
-                                      hide_emitters=bool(diffuse),tracking=controls.get("tracking"))
+                                      hide_emitters=bool(diffuse),tracking=controls.get("tracking"),
+                                      max_sparse_transfer_bytes=optical_transfer
+                                      if isinstance(model.volume,PackedOpticalVolume) else None)
             prefix=f"wave{wi}_view{vi}"
             if not cloud:
                 clean_sum=None

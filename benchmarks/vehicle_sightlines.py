@@ -238,7 +238,8 @@ def _run_audited(args,moving,series,reference_moving,*,resource_budget=None,prep
                                    "mass_audit_sha256":report["mass_audit_sha256"]},rays,
                                   mode=args.imaging_mode,wavelength_nm=wavelength,
                                   profile=args.imaging_profile,reference_rays=reference_rays,variant=args.imaging_variant,
-                                  wheel=args.imaging_wheel,wheel_sha256=args.imaging_wheel_sha256,preparation=preparation)
+                                  wheel=args.imaging_wheel,wheel_sha256=args.imaging_wheel_sha256,preparation=preparation,
+                                  sparse_transfer_budget=getattr(args,"imaging_sparse_transfer_bytes",None))
         print(json.dumps({"optical_cache":preparation.diagnostics()}),flush=True)
     return usage
 
@@ -268,7 +269,13 @@ if __name__=="__main__":
     p.add_argument("--imaging-variant",choices=(CPU_VARIANT,CUDA_VARIANT),default=CPU_VARIANT)
     p.add_argument("--imaging-wheel",type=Path)
     p.add_argument("--imaging-wheel-sha256")
+    p.add_argument("--imaging-sparse-transfer-bytes",type=int,
+                   help="Experimental exact level-zero sparse replay; total per-model native optical and phase transfer budget")
     args=p.parse_args()
+    if args.imaging_sparse_transfer_bytes is not None and (args.imaging_output is None
+            or args.imaging_wheel is None or args.imaging_wheel_sha256 is None
+            or args.imaging_sparse_transfer_bytes<1):
+        p.error("Sparse replay requires imaging output, reviewed wheel and positive transfer budget")
     if args.imaging_output is not None and (args.imaging_mode is None or (args.imaging_wavelength_nm is None and not getattr(args,"imaging_all_wavelengths",False)) or args.imaging_profile is None):
         p.error("Specify imaging mode, profile and one wavelength or all wavelengths for imaging output")
     run(args)
