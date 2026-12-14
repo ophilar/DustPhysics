@@ -56,6 +56,11 @@ def run(args):
                "raw_array_bytes":args.max_raw_array_bytes}
     reports=[]
     timings=[]
+    # Exact sphere/phase keys include material, wavelength, radius and
+    # angular settings. Reuse the bounded host cache across modes/frames;
+    # native scene objects remain local to an acquisition.
+    from dustphysics.scattering import MiePreparation
+    preparation=MiePreparation(max_entries=4096)
     if labels=={series[-1]["snapshot_label_s"]}:
         stream=iter([(reference_moving,series[-1])])
     else:
@@ -81,7 +86,7 @@ def run(args):
                 imaging_wheel_sha256=args.wheel_sha256)
             t=perf_counter()
             usage=_run_audited(acquisition,moving,series,reference_moving,
-                                resource_budget=remaining)
+                                resource_budget=remaining,preparation=preparation)
             for key,value in usage.items():
                 remaining[key]-=value
             band=root/"band"
@@ -102,7 +107,7 @@ def run(args):
     receipt={"scope":"native coarse preview, not converged or calibrated",
              "variant":args.variant,"profile":PROFILE,"camera_frames":len(labels),
              "acquisition":timings,"remaining_estimated_budget":remaining,
-             "elapsed_seconds":perf_counter()-start,**result}
+             "elapsed_seconds":perf_counter()-start,"optical_cache":preparation.diagnostics(),**result}
     (args.output/"preview-report.json").write_text(json.dumps(receipt,indent=2,allow_nan=False))
     return receipt
 

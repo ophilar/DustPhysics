@@ -233,16 +233,30 @@ def validated_optical_spectrum(volume_m3,spectrum):
     return spectrum
 
 
-def _bulk_from_counts(counts,volume_m3,spectrum,solve):
+def _cross_section_lookup(solve):
+    """Scope exact cross sections to one spectrum/population operation.
+
+    Cache the area conversion as well as the upstream solve: repeated cells
+    with identical sizes need neither a new SphereCase nor a conversion.
+    """
+    @cache
+    def cross_section(diameter,sample):
+        case=SphereCase(diameter/2,sample.wavelength_m,sample.n,sample.k)
+        return sphere_cross_sections(case,solve(case))
+    return cross_section
+
+
+def _bulk_from_counts(counts,volume_m3,spectrum,solve,*,cross_section=None):
     if any(not isfinite(d) or d<=0 or not isfinite(n) or n<0 for d,n in counts.items()):
         raise ValueError("Invalid diameter population")
+    if cross_section is None:
+        cross_section=_cross_section_lookup(solve)
     result = []
     for sample in spectrum:
         cross={}
         for diameter,number in counts.items():
             if number:
-                case=SphereCase(diameter/2,sample.wavelength_m,sample.n,sample.k)
-                cross[diameter]=sphere_cross_sections(case,solve(case))
+                cross[diameter]=cross_section(diameter,sample)
         coefficients=tuple(v/volume_m3 for v in population_cross_sections(counts,cross))
         if not all(isfinite(v) for v in coefficients):
             raise ValueError("Nonfinite optical coefficient")
@@ -339,9 +353,13 @@ def cell_diameter_counts(parcels,grid,*,max_parcels=MAX_PHASE_PARCELS):
     return ParcelBins(parcels,grid,max_parcels=max_parcels).diameter_counts
 
 
+def _parcel_solid_volume(p):
+    return p.multiplicity*pi/6*p.diameter_m**3
+
+
 def cell_solid_volumes(bins):
     """Represented solid material volume per existing occupied cell, in m³."""
-    return {cell:fsum(p.multiplicity*pi/6*p.diameter_m**3 for p in items)
+    return {cell:fsum(_parcel_solid_volume(p) for p in items)
             for cell,items in bins.items()}
 
 
@@ -352,14 +370,29 @@ def parcel_sampling_summary(bins, grid):
     not optical cross section or an inferred microscopic correlation length.
     """
     from math import prod
-    counts = [len(items) for items in bins.values()]
-    volumes = list(cell_solid_volumes(bins).values())
+    from statistics import median
+    counts = []
+    volumes = []
+    effective = []
+    for items in bins.values():
+        weights=[_parcel_solid_volume(p) for p in items]
+        counts.append(len(weights))
+        volumes.append(fsum(weights))
+        peak=max(weights,default=0.)
+        if peak>0:
+            scaled=[w/peak for w in weights]
+            effective.append(fsum(scaled)**2/fsum(w*w for w in scaled))
+        else:
+            effective.append(0.)
     total = fsum(volumes)
     singleton = sum(n == 1 for n in counts)
     return {"grid_cells":prod(grid.shape), "occupied_cells":len(counts),
             "nonzero_parcels":sum(counts), "singleton_cells":singleton,
             "occupied_fraction":len(counts)/prod(grid.shape),
             "mean_parcels_per_occupied_cell":sum(counts)/len(counts) if counts else None,
+            "median_solid_volume_effective_parcels":median(effective) if effective else None,
+            "solid_volume_weighted_effective_parcels":
+                fsum((v/total)*n for v,n in zip(volumes,effective)) if total>0 else None,
             "represented_solid_volume_m3":total,
             "max_cell_solid_fraction":max(volumes,default=0.)/grid.cell_volume_m3,
             "solid_volume_fraction_in_singleton_cells":
@@ -380,5 +413,6 @@ def spatial_optics(parcels, grid, spectrum, *, solve=None):
     # Exact parameter keys only; one run owns the cache, without quantization.
     if solve is None:
         solve = cache(mie_sphere)
-    return {cell:_bulk_from_counts(row,volume_m3,spectrum,solve)
+    cross_section=_cross_section_lookup(solve)
+    return {cell:_bulk_from_counts(row,volume_m3,spectrum,solve,cross_section=cross_section)
             for cell,row in counts.items()}

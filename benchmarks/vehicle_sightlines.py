@@ -114,7 +114,7 @@ def run(args):
     return _run_audited(args,*load_audited_vehicle(args,include_reference=True))
 
 
-def _run_audited(args,moving,series,reference_moving,*,resource_budget=None):
+def _run_audited(args,moving,series,reference_moving,*,resource_budget=None,preparation=None):
     """Reuse an already audited state from the same native-series workflow."""
     reference=series[-1]
     selected, = (item for item in series if item["snapshot_label_s"]==args.snapshot_label_s
@@ -170,7 +170,8 @@ def _run_audited(args,moving,series,reference_moving,*,resource_budget=None):
     # A 256-entry cache thrashes across cells for the broad visible population.
     diameters={parcel.diameter_m for parcel in reference_moving}
     diameters.update(parcel.diameter_m for parcel in moving)
-    preparation=MiePreparation.for_spectrum(len(diameters),len(samples))
+    if preparation is None:
+        preparation=MiePreparation.for_spectrum(len(diameters),len(samples))
     def sightlines(parcels, grid, views):
         cells=spatial_optics(parcels,grid,samples,solve=preparation.sphere)
         rays=[]

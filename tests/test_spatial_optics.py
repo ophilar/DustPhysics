@@ -120,3 +120,24 @@ class SpatialTests(unittest.TestCase):
         self.assertEqual({cell:tuple(rows) for cell,rows in fields.items()},expected)
         self.assertEqual(population_cross_sections({1:1e16,2:1,3:1},{1:(1.,1.,0.),2:(1.,1.,0.),3:(1.,1.,0.)}),
                          (1e16+2,1e16+2,0.))
+
+    def test_cross_sections_prepared_once_per_exact_spectral_case(self):
+        from unittest.mock import patch
+        from dustphysics.scattering import sphere_cross_sections
+        with patch("dustphysics.coupling.sphere_cross_sections",wraps=sphere_cross_sections) as cross:
+            actual=spatial_optics(self.parcels,self.grid,self.spectrum)
+            self.assertEqual(cross.call_count,4)
+        for cell,rows in actual.items():
+            expected=bulk_optics([p for p in self.parcels if self.grid.cell(p.position_m)==cell],
+                                 self.grid.cell_volume_m3,self.spectrum)
+            self.assertEqual(rows,expected)
+
+    def test_weighted_parcel_support(self):
+        from dustphysics.coupling import ParcelBins,parcel_sampling_summary
+        p=[Parcel((.1,.1,.1),(0,0,0),1e-6,n) for n in (1.,1.,8.)]
+        summary=parcel_sampling_summary(ParcelBins(p,self.grid).cells,self.grid)
+        self.assertEqual(summary["mean_parcels_per_occupied_cell"],3.)
+        self.assertAlmostEqual(summary["median_solid_volume_effective_parcels"],100/66)
+        self.assertAlmostEqual(summary["solid_volume_weighted_effective_parcels"],100/66)
+        empty=parcel_sampling_summary({},self.grid)
+        self.assertIsNone(empty["median_solid_volume_effective_parcels"])
