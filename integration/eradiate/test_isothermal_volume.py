@@ -68,3 +68,26 @@ class IsothermalVolumeTests(unittest.TestCase):
         print("Isothermal boundary complement:",{"pure_absorption":emitted.tolist(),
             "analytic_absorption":expected,"conservative_residual":zero.tolist(),
             "mixed_thermal":thermal.tolist()})
+
+    def test_opaque_diffuse_surface_kirchhoff_balance(self):
+        from dustphysics.imaging import native_polarized_scene
+        from dustphysics.thermal import diffuse_thermal_boundary
+        tr=mi.ScalarTransform4f
+        sensor={"type":"orthographic",
+                "to_world":tr.look_at(origin=[0,0,-2],target=[0,0,0],up=[0,1,0])
+                           @ tr.scale([.025,.025,1]),
+                "film":{"type":"hdrfilm","width":1,"height":1,"rfilter":{"type":"box"}},
+                "sampler":{"type":"independent","sample_count":8192}}
+        # A convex opaque cube under unit isotropic illumination. The
+        # outgoing radiance is eps*B + (1-eps)*L_env in every direction.
+        # All quantities here are normalized to the environmental radiance.
+        for eps,blackbody in ((0.,1.),(.4,1.),(1.,1.),(.4,.5),(.4,1.5)):
+            with self.subTest(emissivity=eps,blackbody=blackbody):
+                objects={"environment":{"type":"constant","radiance":1.},
+                         "surface":{"type":"cube",
+                                    "to_world":tr.scale([.5,.5,.5]),
+                                    **diffuse_thermal_boundary(eps,blackbody)}}
+                scene=native_polarized_scene(sensor=sensor,objects=objects,max_depth=-1)
+                value=render_stokes(scene,seed=53,spp=8192)[0,0]
+                expected=eps*blackbody+(1-eps)
+                np.testing.assert_allclose(value,[expected,0,0,0],rtol=0,atol=.025)

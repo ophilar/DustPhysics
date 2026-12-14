@@ -66,3 +66,22 @@ class ThermalSourceTests(unittest.TestCase):
         np.testing.assert_allclose(clean[:,0],planck_wavelength(w,350.))
         with self.assertRaises(ValueError):
             isothermal_cloud_acquisition(w,dust_k=300.,environment_k=350.,unit_boundary=[1.,2.])
+
+    def test_thermal_sources_share_passive_optical_contract(self):
+        grid=UniformGrid((0,0,0),(1,1,1),(1,1,1))
+        index=(0,0,0)
+        w=10e-6
+        for row in (BulkOptics(w,1.,.4,.4),BulkOptics(w,1.,2.,-1.)):
+            with self.assertRaises(ValueError):
+                thermal_sources(grid,{index:[row]},{index:300.})
+
+    def test_opaque_thermal_boundary(self):
+        from dustphysics.thermal import diffuse_thermal_boundary
+        for emissivity in (0.,.25,1.):
+            boundary=diffuse_thermal_boundary(emissivity,4.)
+            self.assertEqual(boundary["bsdf"]["reflectance"],1-emissivity)
+            self.assertEqual(boundary.get("emitter",{}).get("radiance",0.),4*emissivity)
+        self.assertNotIn("emitter",diffuse_thermal_boundary(.5,0.))
+        for emissivity,radiance in ((-.1,1.),(1.1,1.),(.5,-1.),(.5,float("inf"))):
+            with self.assertRaises(ValueError):
+                diffuse_thermal_boundary(emissivity,radiance)

@@ -58,6 +58,7 @@ def thermal_sources(grid, cells, temperatures_k):
     populated optical cell, even if its absorption is zero.
     """
     from .coupling import BulkOptics
+    from .transport import optical_coefficients
     if set(cells)!=set(temperatures_k):
         raise ValueError("Temperature field must match optical cells exactly")
     result = {}
@@ -72,9 +73,9 @@ def thermal_sources(grid, cells, temperatures_k):
             if not isinstance(row,BulkOptics):
                 raise TypeError("Require BulkOptics coefficients")
             w=row.wavelength_m
-            a=row.absorption_m_inv
-            if w in values or not isfinite(a) or a<0:
-                raise ValueError("Duplicate wavelength or invalid absorption")
+            if w in values:
+                raise ValueError("Duplicate thermal wavelength")
+            _,a,_=optical_coefficients([row],w)
             value=a*planck_wavelength(w,t)
             if not isfinite(value):
                 raise ArithmeticError("Thermal source outside representable range")
@@ -83,6 +84,23 @@ def thermal_sources(grid, cells, temperatures_k):
             raise ValueError("Require nonempty optical spectrum")
         result[index]=values
     return result
+
+
+def diffuse_thermal_boundary(emissivity, blackbody_radiance):
+    """Native opaque Lambertian boundary with Kirchhoff-consistent emission.
+
+    Supply spectral blackbody radiance (SI), or unit radiance for an
+    equilibrium response. Reflectance is 1 - emissivity. This is a
+    depolarizing diffuse surface model, not a general polarized BRDF.
+    """
+    if not isfinite(emissivity) or not 0<=emissivity<=1:
+        raise ValueError("Require emissivity in [0, 1]")
+    if not isfinite(blackbody_radiance) or blackbody_radiance<0:
+        raise ValueError("Require finite nonnegative blackbody radiance")
+    boundary={"bsdf":{"type":"diffuse","reflectance":1-emissivity}}
+    if emissivity and blackbody_radiance:
+        boundary["emitter"]={"type":"area","radiance":emissivity*blackbody_radiance}
+    return boundary
 
 
 def native_source_volume(grid, sources, wavelength_m):

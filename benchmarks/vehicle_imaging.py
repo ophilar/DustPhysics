@@ -401,10 +401,14 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
             if all(a<=x<a+h*n for x,a,h,n in zip(camera,grid.origin_m,grid.spacing_m,grid.shape)):
                 sensor["medium"]={"type":"ref","id":"dust_medium"}
             def build_scene(model, *, illumination, emit, equilibrium=False):
-                rectangle={"type":"cube" if thermal else "rectangle","to_world":plane,
-                           "bsdf":{"type":"diffuse","reflectance":0.}}
-                if emit:
-                    rectangle["emitter"]={"type":"area","radiance":1. if thermal else band["target_radiance"]}
+                rectangle={"type":"cube" if thermal else "rectangle","to_world":plane}
+                if thermal:
+                    from dustphysics.thermal import diffuse_thermal_boundary
+                    rectangle.update(diffuse_thermal_boundary(1.,1. if emit else 0.))
+                else:
+                    rectangle["bsdf"]={"type":"diffuse","reflectance":0.}
+                    if emit:
+                        rectangle["emitter"]={"type":"area","radiance":band["target_radiance"]}
                 objects={} if cloud else {"target":rectangle}
                 if equilibrium:
                     objects["environment"]={"type":"constant","radiance":1.}
