@@ -63,3 +63,42 @@ class SightlineTests(unittest.TestCase):
                 make_volume(self.grid,self.w[0],cells)
             with self.assertRaises(ValueError):
                 direct_spectral_sightline(self.grid,cells,[self.w[0]],(0.,.5,.5),(1.,.5,.5))
+
+    def test_nonuniform_thermal_layers_and_reversal(self):
+        from dustphysics.thermal import planck_wavelength
+        w=10e-6
+        grid=UniformGrid((0.,0.,0.),(1.,1.,1.),(2,1,1))
+        cells={(0,0,0):[BulkOptics(w,.4,.4,0.)],
+               (1,0,0):[BulkOptics(w,1.2,1.2,0.)]}
+        temps={(0,0,0):270.,(1,0,0):340.}
+        p,q=(0.,.5,.5),(2.,.5,.5)
+        a,b=math.exp(-.4),math.exp(-1.2)
+        cold,hot=(planck_wavelength(w,t) for t in (270.,340.))
+        for start,end,expected in ((p,q,(1-a)*cold+a*(1-b)*hot),
+                                   (q,p,(1-b)*hot+b*(1-a)*cold)):
+            row=direct_spectral_sightline(grid,cells,[w],start,end,temperatures_k=temps)["spectrum"][0]
+            self.assertAlmostEqual(row["direct_transmittance"],a*b)
+            self.assertAlmostEqual(row["uncollided_dust_emission_w_m3_sr"]/expected,1.,places=13)
+        uniform={index:300. for index in cells}
+        row=direct_spectral_sightline(grid,cells,[w],p,q,temperatures_k=uniform)["spectrum"][0]
+        B=planck_wavelength(w,300.)
+        self.assertAlmostEqual((row["uncollided_dust_emission_w_m3_sr"]+a*b*B)/B,1.,places=13)
+
+    def test_thermal_mixed_and_lossless_limits(self):
+        from dustphysics.thermal import planck_wavelength
+        w=10e-6
+        grid=UniformGrid((0.,0.,0.),(1.,1.,1.),(1,1,1))
+        p,q=(0.,.5,.5),(1.,.5,.5)
+        temps={(0,0,0):300.}
+        B=planck_wavelength(w,300.)
+        for tau,absorption_fraction in ((0.,0.),(1e-12,1.),(10.,.4),(10.,0.)):
+            cells={(0,0,0):[BulkOptics(w,tau,tau*absorption_fraction,tau*(1-absorption_fraction))]}
+            row=direct_spectral_sightline(grid,cells,[w],p,q,temperatures_k=temps)["spectrum"][0]
+            expected=absorption_fraction*(-math.expm1(-tau))
+            self.assertAlmostEqual(row["uncollided_dust_emission_w_m3_sr"]/B,expected,delta=max(expected*1e-13,1e-30))
+            self.assertAlmostEqual(row["direct_transmittance"],math.exp(-tau))
+        with self.assertRaisesRegex(ValueError,"match"):
+            direct_spectral_sightline(grid,cells,[w],p,q,temperatures_k={})
+        with self.assertRaisesRegex(ValueError,"temperature"):
+            direct_spectral_sightline(grid,cells,[w],p,q,temperatures_k={(0,0,0):float("nan")})
+        self.assertNotIn("uncollided_dust_emission_w_m3_sr",direct_spectral_sightline(grid,cells,[w],p,q)["spectrum"][0])

@@ -57,6 +57,11 @@ class IsothermalVolumeTests(unittest.TestCase):
         mixed=np.mean([acquire(.6,(.4,1.2),seed,131072)
                        for seed in (42,43,44,45)],axis=0)
         thermal=isothermal_emission_from_boundary_response(wavelength,temperature,mixed)/blackbody
+        # Every uncollided thermal photon contributes positive intensity;
+        # scattering adds further paths. Analytic direct-emission lower
+        # bound for this uniform-temperature, constant-albedo sightline.
+        direct_lower_bound=(1-.6)*(1-exp(-.5*(.4+1.2)))
+        self.assertGreaterEqual(thermal[0]+.008,direct_lower_bound)
         self.assertGreater(thermal[0],0.)
         self.assertLess(thermal[0],1.)
         self.assertLess(np.linalg.norm(thermal[1:]),thermal[0])

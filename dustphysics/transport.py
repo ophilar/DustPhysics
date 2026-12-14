@@ -162,23 +162,54 @@ def sightline_segments(grid, occupied_indices, start_m, end_m):
     return tuple(segments)
 
 
-def direct_spectral_sightline(grid, cells, wavelengths_m, start_m, end_m):
-    """Uncollided scene throughput; no scattered or thermal path radiance."""
-    from math import exp, fsum, dist
+def direct_spectral_sightline(grid, cells, wavelengths_m, start_m, end_m, *,
+                              temperatures_k=None):
+    """Uncollided throughput and optional uncollided LTE dust emission.
+
+    With temperatures, start_m is the observer and end_m the background.
+    Cells have prescribed uniform temperature and scalar optical coefficients.
+    Emission includes only photons reaching the observer without scattering;
+    it is the exact piecewise-constant direct term, not total emitted radiance
+    in a scattering medium. Spectral radiance is W m^-3 sr^-1.
+    """
+    from math import exp, expm1, fsum, dist
     wavelengths=tuple(wavelengths_m)
     if not wavelengths or len(set(wavelengths))!=len(wavelengths) or any(not isfinite(w) or w<=0 for w in wavelengths):
         raise ValueError("Require distinct positive spectral nodes")
+    if temperatures_k is not None:
+        from .thermal import planck_wavelength
+        if set(cells)!=set(temperatures_k):
+            raise ValueError("Temperature field must match optical cells exactly")
+        if any(not isfinite(t) or t<=0 for t in temperatures_k.values()):
+            raise ValueError("Require positive finite cell temperature")
     segments=sightline_segments(grid,cells,start_m,end_m)
     rows=[]
     for w in wavelengths:
         tau_terms=[]
-        for _,_,index,length in segments:
-            e,_,_=optical_coefficients(cells[index],w)
-            tau_terms.append(e*length)
+        emitted=0.
+        # Integrate far-to-near to attenuate background-side sources in
+        # every intervening cell, using the same native intersections.
+        if temperatures_k is not None:
+            ordered=reversed(segments)
+        else:
+            ordered=iter(segments)
+        for _,_,index,length in ordered:
+            e,a,_=optical_coefficients(cells[index],w)
+            depth=e*length
+            tau_terms.append(depth)
+            if temperatures_k is not None:
+                if e:
+                    source=(a/e)*(-expm1(-depth))*planck_wavelength(w,temperatures_k[index]) if a else 0.
+                    emitted=exp(-depth)*emitted+source
         tau=fsum(tau_terms)
         if not isfinite(tau):
             raise ArithmeticError("Optical depth outside representable range")
-        rows.append({"wavelength_m":w,"optical_depth":tau,"direct_transmittance":exp(-tau)})
+        row={"wavelength_m":w,"optical_depth":tau,"direct_transmittance":exp(-tau)}
+        if temperatures_k is not None:
+            if not isfinite(emitted):
+                raise ArithmeticError("Direct thermal radiance outside representable range")
+            row["uncollided_dust_emission_w_m3_sr"]=emitted
+        rows.append(row)
     return {"distance_m":dist(start_m,end_m),
             "occupied_path_m":fsum(s[3] for s in segments),
             "crossed_cells":len(segments),"spectrum":rows}
