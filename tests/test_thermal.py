@@ -85,3 +85,21 @@ class ThermalSourceTests(unittest.TestCase):
         for emissivity,radiance in ((-.1,1.),(1.1,1.),(.5,-1.),(.5,float("inf"))):
             with self.assertRaises(ValueError):
                 diffuse_thermal_boundary(emissivity,radiance)
+
+    def test_isothermal_signed_cloud_contrast_reversal(self):
+        import numpy as np
+        from dustphysics.thermal import isothermal_cloud_acquisition
+        w=10e-6
+        # Analytic absorbing sightline; no scattered contribution.
+        t=.2
+        unit=np.array([[[t,0.,0.,0.]]])
+        ambient=300.
+        for dust in (260.,300.,340.):
+            observed,clean,emitted=isothermal_cloud_acquisition(
+                w,dust_k=dust,environment_k=ambient,unit_boundary=unit)
+            B=planck_wavelength(w,dust)
+            J=planck_wavelength(w,ambient)
+            self.assertAlmostEqual(observed[0,0,0]/(J*t+B*(1-t)),1.,places=13)
+            self.assertAlmostEqual(emitted[0,0,0]/(B*(1-t)),1.,places=13)
+            self.assertEqual(np.sign(observed[0,0,0]-clean[0,0,0]),np.sign(dust-ambient))
+            np.testing.assert_array_equal(observed[...,1:],0.)

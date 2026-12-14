@@ -135,13 +135,14 @@ def isothermal_emission_from_boundary_response(wavelength_m, temperature_k,
 
     For scalar absorption and reciprocal normalized spherical Mueller
     scattering, isotropic unpolarized blackbody radiation is the LTE
-    equilibrium solution. Set every nontransmitting boundary and the
-    external environment to unit unpolarized blackbody radiance, with
-    volume emission disabled. Let H be the resulting native Stokes image.
+    equilibrium solution. Set the external environment to unit radiance
+    and every opaque surface to its unit-temperature equilibrium source
+    (emissivity times unit radiance, retaining its reflection operator),
+    with volume emission disabled. Let H be the resulting native Stokes image.
     The source-only thermal response is B_lambda(T) * (e_I - H), where
     e_I = (1,0,0,0). The boundary response must include *all* scattering
-    orders and all absorbing boundary faces at unit radiance, with no
-    additional illumination.
+    orders and all boundary equilibrium sources, with no additional
+    illumination.
 
     Valid for uniform medium temperature, not an arbitrary temperature
     field or dichroic/magneto-optical medium. The subtraction retains

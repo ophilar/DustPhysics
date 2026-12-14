@@ -57,6 +57,8 @@ Finish D01, implement D02 and D03 using the existing cloud_acquisition, instrume
 
 ## Physics qualification before product expansion
 
+The maintained [physical theory and model contracts](theory.md) define the equations, source decomposition, limits and native implementation obligations. Update them together with changes in physical closure; keep execution results here.
+
 Scientific modeling takes priority over export development, field data acquisition and collaboration. Preserve D01–D17 and all existing capabilities; D14/D16 remain downstream of qualified physical regimes, and D13/D17 field activities are deferred. Existing licensing review is independent of numerical qualification.
 
 For the current isotropic, reciprocal, independently scattering particle model, solve the vector spectral radiative transfer equation along each ray:

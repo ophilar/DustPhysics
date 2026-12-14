@@ -1,0 +1,187 @@
+# Physical theory and model contracts
+
+This is the maintained mathematical specification for DustPhysics. It covers terrestrial dust, optical/polarimetric acquisition and the particulate interface to planetary scenes. It states equations, assumptions, units and limits; it does not certify any particular simulation. The [research program](research-program.md) owns experimental priorities and changing evidence; [engine ownership](engine-ownership.md) owns native solver selection; [numerical precision](numerical-precision.md) owns arithmetic and error-control policy. Read these together. Physics qualification precedes derived products.
+
+## 1. Scope, conventions and state
+
+Use SI: position x [m], physical time t [s], particle diameter d [m], material density rho_p [kg/m³], vacuum wavelength lambda [m], temperature T [K], propagation direction Omega (unit vector), solid angle [sr]. Spectral radiance I_lambda is W m^-3 sr^-1 (per metre wavelength), not W m^-2 sr^-1 µm^-1; multiply by 10^-6 for the latter. Stokes vector S=(I,Q,U,V)^T uses the same units for every component. I includes both orthogonal polarization states. Define the transverse reference basis, handedness, time convention and direction of propagation for all Mueller matrices. Rotate between local scattering planes and sensor bases before summation. Passive material optical constants are n and k>=0; conversion to the selected solver's complex-index/time convention happens at its adapter.
+
+A physical realization comprises carrier flow and parcel state at a declared time, material/size/shape populations and temperature, surface geometry and optical boundary conditions, external sources and sensor state. The reference model assumes classical incoherent radiative transport, sparse independent scatterers, a nonabsorbing unit-index host for particle Mie calculations, scalar extinction for spherical or suitable randomly oriented populations, elastic scattering and local thermal equilibrium of each emitting population at its prescribed temperature. A particular simulation must justify its applicable subset. Polarized transport does not imply aligned-particle dichroism, coherent fields, heat-transfer prediction or calibrated vehicle wake generation.
+
+## 2. Carrier dynamics and particulate matter
+
+For a continuum carrier, mass and momentum balances are
+
+    partial_t rho_g + div(rho_g u) = s_m
+    partial_t(rho_g u) + div(rho_g u tensor u) =
+        -grad p + div(tau_g) + rho_g g + s_u.
+
+The stress closure, turbulence, compressibility, wall conditions and particle feedback belong to the selected OpenFOAM model, not to a duplicate DustPhysics CFD solver. For an incompressible constant-density carrier with no mass source, div(u)=0. A prescribed-source, frozen RANS wake is a conditional approximation; it does not resolve arbitrary transient entrainment or turbulent fluctuations. Source position, emitted mass/size flux, deposition, escape, boundary conditions and carrier convergence must be specified.
+
+Particle trajectories obey dx_p/dt=v_p, m_p dv_p/dt=sum of physical forces (drag, gravity/buoyancy and other justified forces). For an isolated homogeneous sphere,
+
+    V_p = pi d^3/6, m_p = rho_p V_p
+    Re_p = rho_g d |u-v_p| / mu_g
+    Kn_d = 2 ell/d
+    C_c = 1 + Kn_d [1.257 + 0.4 exp(-1.1/Kn_d)]
+    tau_p = rho_p d^2 C_c/(18 mu_g)
+    D_p = k_B T_g C_c/(3 pi mu_g d)
+    v_settle = (rho_p-rho_g) g d^2 C_c/(18 mu_g).
+
+The last three are isolated low-Reynolds-number Stokes/slip expressions implemented in particles.py, not universal drag laws. Downward settling is signed; Brownian diffusivity uses gas temperature. Confirm continuum/slip and drag regimes before using them; native transport may use different physically justified drag laws.
+
+For particles i,j, R=(d_i+d_j)/2, limiting encounter kernels [m³/s] are K_B=4 pi R(D_i+D_j), K_G=pi R²|v_i-v_j|. They assume diffusion-limited absorbing contact and geometric differential settling respectively; encounter is not necessarily sticking. The closed well-mixed binary-sticking number density n(m) per mass interval satisfies
+
+    partial_t n(m) = (1/2) integral_0^m K(m',m-m') n(m') n(m-m') dm'
+                    - n(m) integral_0^infinity K(m,m') n(m') dm'.
+
+A symmetric kernel and conservative mass remapping preserve total mass integral m n(m) dm, while sticking reduces particle number. population.py is an exact-rational discrete witness, not a promoted vehicle-population solver. Fragmentation, resuspension and collision efficiency require justified closures.
+
+A computational parcel with multiplicity N represents N physical particles. For cell volume V, n_i=N_i/V; particulate mass density rho_d=sum_i n_i m_i and solid volume fraction phi=sum_i n_i V_i. Mass accounting is initial plus injected = airborne plus deposited plus escaped plus remaining modeled inventories; quantify residual. Do not equate parcel count with physical particle count. Changing parcel sampling, size quadrature and voxel size are different refinement axes, and changing source mass to compensate for discretization obscures convergence.
+
+## 3. Single-particle electromagnetic scattering
+
+The upstream Maxwell solver imposes incident-field and outgoing-wave conditions with electromagnetic material properties and geometry. For a homogeneous sphere in a lossless unit-index host, the size parameter is x=pi d/lambda and the area A=pi d²/4. Mie efficiencies give
+
+    C_ext = A Q_ext, C_sca = A Q_sca, C_abs = C_ext-C_sca >= 0
+    C_ext = C_abs+C_sca.
+
+Cross sections [m²] quantify extinguished, scattered and absorbed power per incident irradiance. Extinction includes redirection by scattering and genuine absorption. Mie uses the exact sphere geometry at a given x and index; ADDA/DDSCAT discretize arbitrary shapes into dipoles and require independent lattice/orientation convergence. Spherical agreement does not validate irregular dust morphology. Backscatter depolarization of randomly oriented irregular particles cannot generally be obtained by varying the size distribution of spheres alone.
+
+Material n,k are spectral properties; use traceable original samples, supported interpolation and density/morphology assumptions. An external mixture of independently scattering populations is summed by cross section; an internally mixed particle needs an appropriate effective-medium or explicit morphology model, not an arbitrary average of n,k. Scattering amplitudes must not be coherently added for an incoherent external mixture. Dependent scattering/near-field coupling requires separate qualification against packing fraction, separation, clustering and size/wavelength; high optical depth alone does not establish dense packing.
+
+## 4. From populations to spatial optical properties
+
+For particle populations i in a cell, the independent-scattering closure is
+
+    beta_ext(lambda,x) = sum_i n_i(x) C_ext,i(lambda)
+    beta_abs          = sum_i n_i C_abs,i
+    beta_sca          = sum_i n_i C_sca,i
+    beta_ext          = beta_abs+beta_sca
+    omega_0           = beta_sca/beta_ext.
+
+Coefficients beta are m^-1; omega_0 is undefined for zero extinction (native storage may use zero as an inactive value). For fixed composition/number distribution, mass-specific kappa_a=beta_abs/rho_d, kappa_s=beta_sca/rho_d [m²/kg dust]. For a distribution of number weights w_i, kappa_j=(sum_i w_i C_j,i)/(sum_i w_i m_i). Mass fractions and number fractions differ by particle mass. For radius r, effective radius is sum_i w_i r_i³ / sum_i w_i r_i²; it does not uniquely determine optical properties. Continuous distributions replace sums by integrals with the explicitly declared measure (d, log d, etc.).
+
+Let P_i be a single-particle Mueller phase matrix in sr^-1 with integral_4pi P_i,11 dOmega=1. In the current spherical convention,
+
+    P = sum_i (n_i C_sca,i / beta_sca) P_i
+    g = integral_4pi cos(theta) P_11 dOmega.
+
+Define no phase distribution where beta_sca=0. The differential scattering operator is beta_sca P, not P weighted by mass or number alone. Native spatial mixtures use the same scattering weights, including rotation of Stokes bases in transport. Tabulation and angular interpolation must converge all Mueller entries, normalization and asymmetry, including narrow forward peaks.
+
+For a finite ray, tau_ext(lambda)=integral beta_ext ds, t_lambda=exp(-tau_ext). If kappa_ext is spatially constant, tau_ext=kappa_ext Sigma where Sigma=integral rho_d ds [kg/m²]. Otherwise integrate the local composition-specific coefficient. tau is dimensionless and wavelength-dependent; a visible-reference loading factor is not a LWIR optical depth. t is uncollided throughput, not total scene transmission including scattered photons. Optical depth 10 leaves exp(-10) approximately 4.54e-5 direct transmission; this says nothing by itself about emitted or in-scattered radiance.
+
+## 5. Vector radiative transfer
+
+At a frozen physical time and wavelength, with scalar extinction and isotropic LTE emission,
+
+    Omega dot grad S(x,Omega) =
+        -beta_ext S(x,Omega)
+        + beta_sca integral_4pi P(x;Omega,Omega') S(x,Omega') dOmega'
+        + j_lambda(x) e_I,
+
+where e_I=(1,0,0,0)^T and P includes the necessary basis rotations. Its intensity normalization uses integral P_11 dOmega=1, not 4pi; do not insert a second 1/(4pi). For an evolving medium the time-dependent equation includes (1/c) partial_t S; frozen snapshots assume optical transit and relevant residence times are short compared with evolution. The general equation may have a matrix extinction and polarized emission; this restricted closure does not handle them. For the current dust model j_lambda=sum_i n_i C_abs,i B_lambda(T_i). A single cell temperature yields j_lambda=beta_abs B_lambda(T_cell). All terms have units W m^-4 sr^-1.
+
+A useful intensity energy check for scalar extinction, conservative normalized scattering and suitable reciprocal isotropic populations is
+
+    div F_lambda = 4pi j_lambda - beta_abs integral_4pi I_lambda dOmega,
+    F_lambda = integral_4pi Omega I_lambda dOmega.
+
+Scattering redistributes energy and cancels from the integrated balance. Integrate over the modeled domain to compare boundary flux and net thermal/absorption sources; include direct sources and material interfaces consistently. In passive source-free transport, absorption cannot generate radiant energy.
+
+For fixed coefficients and boundary operators, transport is linear in prescribed sources. Tag a path by its originating source and whether it collided with dust. The observed Stokes image is the sum of external-source paths (including their uncollided and dust-scattered portions) and dust-emission paths (including scattering of emitted photons). Surface reflection is part of boundary transport; define path tags carefully when it occurs. A clean scene is the matched boundary/instrument scene with dust removed. Its difference from the dusty scene is signed contrast, not a Stokes vector describing dust alone. The native renderer handles full-order scattering; source tagging or validated subtraction is required for a general external-scattering-only image.
+
+### 5.1 Thermal radiance and exact direct solution
+
+    B_lambda(T) = 2 h c²/lambda^5 / expm1(h c/(lambda k_B T))
+    pi integral_0^infinity B_lambda(T) d lambda = sigma_SB T^4.
+
+This is spectral blackbody radiance of both polarizations. Kirchhoff emission is proportional to absorption, not extinction. For a ray parameter s measured from observer into the scene, let tau(s)=integral_0^s beta_ext ds'. The exact uncollided term is
+
+    S_direct = exp(-tau(L)) S_boundary
+               + e_I integral_0^L j_lambda(s) exp(-tau(s)) ds.
+
+For a uniform cell with optical depth delta_tau and beta_ext>0, its uncollided outgoing emission before foreground attenuation is (beta_abs/beta_ext) B_lambda(T) [-expm1(-delta_tau)]. Sum these contributions attenuated by foreground cells or evaluate far-to-near recurrence. Vacuum gives identity, conservative scattering gives zero local emission. In a pure absorbing isothermal slab, I=B_bg t+B_dust(1-t); the sign of I-B_bg follows B_dust-B_bg. For unequal temperatures layer order matters. In a scattering medium this is only the uncollided part; total emitted intensity also includes paths scattered into the viewing direction. The existing finite sightline operator provides this exact piecewise-constant reference using native voxel intersections.
+
+### 5.2 Isothermal equilibrium complement
+
+For an isotropic reciprocal medium with constant temperature T, put every boundary in equilibrium with unpolarized B_lambda(T). For an opaque diffuse surface, this means both reflection and emission eps*B, not setting all emitters to B regardless of emissivity. The equilibrium solution is S=B e_I. Define H as the cold-volume native response to unit equilibrium boundary sources, with the identical reflection operators. Then
+
+    S_dust_emitted = B_lambda(T) (e_I-H).
+
+This follows by linearity, includes all scattering orders and surface reflections, and is exact for the declared model. It is not an external-scattering-only image. With unequal environment sources, an independently computed external response can be added to the isothermal dust term. Retain signed Monte Carlo residuals. A single H does not determine emission from spatially varying T: generally one needs an absorption-response kernel over source position or a native volumetric emissive path integral.
+
+### 5.3 Spatial temperature: next native capability
+
+For fixed optical properties and boundary operators, the dust-emission response is a linear functional of j, equivalently of B(x) with absorption weighting. Denote the sensor's adjoint absorption-response vector for cell i by W_i. Then
+
+    S_dust_emitted = sum_i W_i B_lambda(T_i)
+    sum_i W_i = e_I-H.
+
+An admissible native path-tracing implementation can accumulate a thermal source at collision sampling events using the appropriate absorption/majorant weight, current Mueller throughput and local Planck radiance, or expose the equivalent adjoint absorption responses. The exact weight must be derived for the native free-flight/null-collision estimator, including survival bias, Russian roulette, spectral and polarization conventions. Do not add an absorption event on top of an already survival-weighted estimator without deriving its expectation. Do not replace a mixed-temperature field by a mean temperature, partition the scene into independently cold subclouds, or apply the equilibrium complement independently to cells: those operations change transport or lose path information. For mixed species at different temperatures use the absorption-weighted source sum, not number-weighted temperature. Direct integration, isothermal sum rule and independently solved mixed-layer cases are acceptance witnesses; the pinned native kernel does not yet have an admitted spatial-emission path.
+
+## 6. Thermal state and boundary conditions
+
+Temperature is a physical input until a separately qualified energy model is available. A candidate lumped isothermal particle balance (valid only with a small internal thermal Biot number and justified coefficients) is
+
+    m_p c_p dT_p/dt = h_c A_s (T_g-T_p)
+                       + integral C_abs(lambda) [integral I_lambda dOmega
+                                                 - 4pi B_lambda(T_p)] d lambda
+                       + P_other,
+
+where A_s=pi d², h_c is a convective heat-transfer coefficient, c_p specific heat, and P_other represents justified contact/latent or other energy terms. This uses absorption rather than extinction for heating and emission. Assess thermal relaxation time relative to transport and contact, heat capacity, gas temperature, sunlight, ground contact and moisture before imposing a closure. This is a proposed physical balance, not an implemented heat solver.
+
+For an opaque diffuse surface with spectral emissivity eps in [0,1], absorptivity=eps and hemispheric reflectance=1-eps:
+
+    I_out(lambda) = eps B_lambda(T_s)
+                    + (1-eps)/pi integral_hemisphere I_in(lambda,Omega') cos(theta') dOmega'.
+
+A Lambertian depolarizing boundary is a restricted BRDF; specular and polarized reflections require a passive reciprocal Mueller BRDF with corresponding directional Kirchhoff emission. An isothermal surface in an isotropic blackbody field returns the same radiance regardless of eps. A prescribed hemispheric ground/sky radiance is a directional boundary approximation, not an explicit terrain/sky solution. For realistic illumination account for atmosphere, solar direction/spectrum, sky radiance, ground/vehicle emissivity and reflected external radiation without counting ground reflection twice. The current helper builds an opaque native diffuse surface; heterogeneous temperatures, realistic boundaries and atmospheric spectral absorption still need full scene qualification.
+
+## 7. Camera, spectral response and polarization
+
+Native acquisition is monochromatic. For pixel p with calibrated optical weighting/etendue G_p(lambda), spectral energy responsivity w_c(lambda), and a declared exposure/gain convention,
+
+    Y_cp = integral w_c(lambda) G_p(lambda) I_lambda,p d lambda.
+
+For a photon-counting channel, use QE(lambda) lambda/(hc) and the corresponding exposure/area/solid-angle factor; an uncooled thermal detector needs its energy-response calibration. Distinguish linear raw sensor response from brightness temperature, AGC, nonlinear display values and RGB tonemapping. Integrate signed Stokes components on a common basis. Rays must use actual camera pose, FOV, projection, clipping and modeled volume intersections, including viewpoints inside the volume. A perspective pixel integrates over its finite footprint; central-ray tau is a diagnostic, not necessarily pixel-averaged transmission.
+
+For a passive idealized linear diattenuator, intensity transmittances T_parallel,T_perp in [0,1] at angle theta give
+
+    I_f = 1/2 [(T_parallel+T_perp) I
+                +(T_parallel-T_perp)(Q cos(2theta)+U sin(2theta))].
+
+Apply the spectral Mueller response before integrating, including any filter emission/reflection in actual thermal sensor signals. Define DoLP=sqrt(Q²+U²)/I for positive I and AoLP=atan2(U,Q)/2 when linear polarization is nonzero; Stokes physicality I>=sqrt(Q²+U²+V²), I>=0. Signed estimates outside the physical cone may reveal statistical or numerical errors; do not silently project them. For fixed ROI and weights, R(theta)=100(1-Y_f/Y_0) is undefined at zero denominator. For an ideal filter unpolarized attenuation is 50%; the selective increment is R-50 percentage points. The ideal maximum over one common angle is 50[1+sqrt(Q_sum²+U_sum²)/I_sum], using the same linear spectral/pixel weights. Per-pixel maxima are not achievable by one global analyzer in general. Retain unfavorable orientations and use independent conditions for confirmation of selected angles.
+
+Band-effective direct transmission for a declared background spectrum J_lambda and nonnegative weights is
+
+    t_eff = integral w G J_lambda t_lambda d lambda /
+            integral w G J_lambda d lambda.
+
+It is not a universal material property; retain spectral t for reuse and report zero-signal undefined ratios. For no-scattering blackbody slabs, the common scalar composite J t+A(1-t) is a conditional monochromatic limit; broad bands, nonuniform temperature and multiple scattering require the full source decomposition. Lookup tables must declare their state axes and qualified interpolation domain. Dataset products and visualizations never replace radiometric evidence.
+
+## 8. Numerical qualification and uncertainty
+
+Separate (i) arithmetic/storage precision, (ii) discretization/truncation, (iii) Monte Carlo uncertainty, (iv) physical input and model-form uncertainty. A finite refinement difference is not automatically a rigorous error bound; a confidence interval conditional on one model does not quantify material uncertainty. Compare absolute I,Q,U,V, optical coefficients and energy/conservation as well as ratios, with explicitly selected tolerances and resources before runs. Independent replicates or paired comparisons must be distinguished. Use ratios of pooled radiances and propagate their covariance, not an average of percentages. Hold material, source mass, geometry, camera and illumination fixed when independently refining parcel sampling, grid, size, wavelength, angular quadrature and Monte Carlo budget. Escalate only when a specific gate remains unresolved. Record wall time, memory, seed and data/solver hashes. Numerical agreement alone is not field validation.
+
+| Model contract | Canonical implementation | Independent checks / limits |
+|---|---|---|
+| Carrier and parcels | OpenFOAM, coupling.py, mass_history.py | mass inventories, native snapshot and boundary/mesh checks; prescribed entrainment |
+| Particle microphysics | particles.py, certified_particles.py, population.py | analytic limiting kernels and exact conservation; not a general population solver |
+| Cross sections and spectral population | scattering.py, phase.py, aerosol.py, material_data.py, longwave_data.py | Mie/DDA comparison, material provenance, passive balance, size/spectral convergence |
+| Mueller transport | polarization.py, spatial_phase.py, transport.py, imaging.py | normalized phase, signed Stokes basis, native independent slab/volume cases, equilibrium |
+| Thermal | thermal.py, certified_thermal.py, transport.direct_spectral_sightline | Stefan–Boltzmann, nonuniform direct slabs, opaque surface balance, native isothermal complement; full spatial emission unresolved |
+| Instrument and output | instrument.py, cloud_acquisition.py, stokes_archive.py | analyzer limits, spectral cancellation, raw radiance, held-out conditions; calibrated response remains a separate gate |
+| Planetary interfaces | aerosol.py, socrates.py, planetary_scene.py | [aerosol exchange](planetary-aerosols.md), [scene rendering](scene-rendering.md); no duplicated climate solver |
+
+For evidence and remaining work use the research program, not this theory table as a test-pass ledger.
+
+## 9. References and maintenance
+
+- Mishchenko, M. I. (2002), [Vector radiative transfer equation for arbitrarily shaped and arbitrarily oriented particles: a microphysical derivation from statistical electromagnetics](https://www.giss.nasa.gov/pubs/abs/mi05300q.html).
+- [Polarized radiative transfer simulations: tutorial review and upgrades of the vector discrete ordinate radiative transfer computational tool](https://doi.org/10.3389/frsen.2022.880768).
+- [International Polarized Radiative Transfer benchmark](https://www.libradtran.org/iprt/doku.php?id=benchmarks:benchmarks).
+- [Eradiate native integrator documentation](https://eradiate.readthedocs.io/projects/mitsuba/stable/generated/plugins_integrators.html); compare the actual pinned kernel source and locks before implementation.
+- Material-specific, native-solver and empirical references are tracked in [research program](research-program.md), [engine ownership](engine-ownership.md) and reference data metadata.
+
+Maintenance rule: when an equation, convention, physical closure or validity domain changes, update this specification and its linked implementation/independent tests in the same change; identify assumptions and source. Keep experiment results and run IDs in the research program, not duplicated here. New capability requires an explicit physics contract, analytic/independent reference and measured qualification. Preserve the primary polarization objective and all prior supported capabilities.
