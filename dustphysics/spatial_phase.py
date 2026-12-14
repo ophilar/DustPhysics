@@ -9,7 +9,7 @@ from math import fsum, isfinite, pi, prod
 from .coupling import cell_diameter_counts, BulkOptics, MAX_PHASE_PARCELS
 from .scattering import SphereCase, mie_cross_sections, population_cross_sections
 from .phase import phase_from_weights
-from .transport import make_volume, native_grid_volume, medium, native_fraction, MAX_OPTICAL_VOLUME_BYTES
+from .transport import make_volume, native_grid_volume, medium, native_fraction, MAX_OPTICAL_VOLUME_BYTES, make_packed_volume, native_sparse_volume
 
 # Bounds on Python-side preparation, separate from native renderer allocations.
 MAX_PHASE_TABLE_VALUES = 4_000_000
@@ -22,7 +22,7 @@ class SpatialPhaseModel:
     weight_bytes: int
 
 def _prepare(parcels, grid, sample, initial_intervals, max_intervals,
-             tolerance, max_components, max_weight_bytes, *, exact, max_parcels, max_volume_bytes, max_table_values, solve=mie_cross_sections):
+             tolerance, max_components, max_weight_bytes, *, exact, max_parcels, max_volume_bytes, max_table_values, solve=mie_cross_sections, hierarchical=False):
     """Shared physical cross sections and sparse scattering weights."""
     if type(max_components) is not int or max_components < 1:
         raise ValueError("max_components must be a positive integer")
@@ -34,9 +34,23 @@ def _prepare(parcels, grid, sample, initial_intervals, max_intervals,
         raise ValueError("Require valid nested phase resolutions and tolerance")
     if any(type(v) is not int or v <= 0 for v in (max_parcels,max_volume_bytes,max_table_values)):
         raise ValueError("Require positive integer phase resource limits")
-    if prod(grid.shape)*8 > max_volume_bytes:
-        raise ValueError("Dense optical volume budget exceeded")
-    counts=cell_diameter_counts(parcels,grid,max_parcels=max_parcels)
+    if hierarchical:
+        from .reconstruction import dyadic_groups
+        if len(parcels)*16+8 > max_volume_bytes:
+            raise ValueError("Packed optical volume budget exceeded")
+        dyadic_groups(grid,parcels)
+        counts = parcels
+        if sum(map(len,counts.values())) > max_parcels:
+            raise ValueError("Hierarchical population entry budget exceeded")
+        if counts and not isfinite(grid.cell_volume_m3*8**max(key[0] for key in counts)):
+            raise ValueError("Hierarchical leaf volume outside representable range")
+        if any(not isfinite(d) or d<=0 or not isfinite(n) or n<0
+               for row in counts.values() for d,n in row.items()):
+            raise ValueError("Invalid diameter population")
+    else:
+        if prod(grid.shape)*8 > max_volume_bytes:
+            raise ValueError("Dense optical volume budget exceeded")
+        counts=cell_diameter_counts(parcels,grid,max_parcels=max_parcels)
     sizes = sorted({d for row in counts.values() for d in row})
     if exact and len(sizes)>max_components:
         raise ValueError("Exact-size component budget exceeded")
@@ -55,7 +69,7 @@ def _prepare(parcels, grid, sample, initial_intervals, max_intervals,
     for cell,row in counts.items():
         totals=population_cross_sections(row,cross_sections)
         coefficients[cell] = [BulkOptics(sample.wavelength_m,
-                                         *(v/volume for v in totals))]
+                                         *(v/(volume*8**cell[0] if hierarchical else volume) for v in totals))]
         for d,n in row.items():
             if d in weights:
                 weight = n*properties[d][1][2]
@@ -63,7 +77,7 @@ def _prepare(parcels, grid, sample, initial_intervals, max_intervals,
                     weights[d][cell] = weight
     return coefficients, properties, weights
 
-def blend_phases(grid, leaves, *, max_components, max_weight_bytes):
+def blend_phases(grid, leaves, *, max_components, max_weight_bytes, sparse_index=None):
     """Exact conditional mixtures using occupied-support native weight grids.
 
     Outside a node's scattering support its weight is immaterial: the
@@ -87,6 +101,19 @@ def blend_phases(grid, leaves, *, max_components, max_weight_bytes):
         right,rw = build(items[mid:])
         merged = {cell:fsum((lw.get(cell,0.0),rw.get(cell,0.0)))
                   for cell in lw.keys() | rw.keys()}
+        if sparse_index is not None:
+            # The plugin currently stores a separate index per field. Account
+            # for the full transfer rows, rather than claiming shared GPU storage.
+            required = max(1,len(sparse_index.keys))*24
+            if used+required > max_weight_bytes:
+                raise ValueError("Sparse phase weight transfer budget exceeded")
+            used += required
+            field = native_fraction([rw.get(key,0.)/merged[key] if merged.get(key,0.) else 0.
+                                     for key in sparse_index.ordered_leaves()],
+                                    quantity="Phase mixture weight")
+            return {"type":"blendphase","phase_0":left,"phase_1":right,
+                    "weight":native_sparse_volume(grid,sparse_index,field,
+                                                  max_transfer_bytes=required)},merged
         if merged:
             lower = tuple(min(cell[i] for cell in merged) for i in range(3))
             upper = tuple(max(cell[i] for cell in merged) for i in range(3))
@@ -115,20 +142,31 @@ def spatial_phase_medium(parcels, grid, sample, *, initial_intervals,
                          max_intervals, tolerance, max_components,
                          max_weight_bytes, time_convention=None, angular_grid="uniform",
                          max_parcels=MAX_PHASE_PARCELS, max_volume_bytes=MAX_OPTICAL_VOLUME_BYTES,
-                         max_table_values=MAX_PHASE_TABLE_VALUES, preparation=None):
-    """Exact-size native phase tree; explicit convention selects full Stokes."""
+                         max_table_values=MAX_PHASE_TABLE_VALUES, preparation=None,
+                         hierarchical=False):
+    """Exact-size native phase tree; explicit convention selects full Stokes.
+
+    hierarchical=True accepts disjoint leaf diameter counts and explicitly
+    requests the experimental native sparse phase plugin. max_parcels then
+    bounds stored diameter/leaf entries, not original computational parcels.
+    No dense fallback.
+    """
+    if type(hierarchical) is not bool:
+        raise ValueError("Require boolean hierarchical")
     if angular_grid not in ("uniform","adaptive") or (angular_grid=="adaptive" and time_convention is None):
         raise ValueError("Adaptive angular grid requires explicit polarized transport")
     coefficients,properties,weights = _prepare(parcels,grid,sample,initial_intervals,
         max_intervals,tolerance,max_components,max_weight_bytes,exact=True,max_parcels=max_parcels,
         max_volume_bytes=max_volume_bytes,max_table_values=max_table_values,
-        solve=mie_cross_sections if preparation is None else preparation.cross_sections)
+        solve=mie_cross_sections if preparation is None else preparation.cross_sections,
+        hierarchical=hierarchical)
     count = len(weights)
     if count>max_components:
         raise ValueError("Phase component budget exceeded")
     if max_intervals+1 > max_table_values or count*(max_intervals+1)*(1 if time_convention is None else 16) > max_table_values:
         raise ValueError("Phase angular table budget exceeded")
-    volume = make_volume(grid,sample.wavelength_m,coefficients,max_volume_bytes=max_volume_bytes)
+    build_volume = make_packed_volume if hierarchical else make_volume
+    volume = build_volume(grid,sample.wavelength_m,coefficients,max_volume_bytes=max_volume_bytes)
     leaves = []
     for d,local in weights.items():
         case,cross,g = properties[d]
@@ -146,7 +184,8 @@ def spatial_phase_medium(parcels, grid, sample, *, initial_intervals,
                                            initial_intervals,max_intervals,tolerance,
                                            time_convention=time_convention)
         leaves.append((phase,local))
-    phase,required = blend_phases(grid,leaves,max_components=max_components,max_weight_bytes=max_weight_bytes)
+    phase,required = blend_phases(grid,leaves,max_components=max_components,max_weight_bytes=max_weight_bytes,
+                                  sparse_index=volume.index if hierarchical else None)
     return SpatialPhaseModel(volume,phase,count,required)
 
 def _add_table(previous, values, weight):

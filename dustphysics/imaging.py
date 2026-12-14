@@ -64,7 +64,8 @@ def native_polarized_scene(*, sensor, objects, max_depth, hide_emitters=False,
 
 
 def polarized_scene(model, *, sensor, objects, max_depth, hide_emitters=False,
-                    tracking=None, thermal_cells=None, thermal_emissivity=None):
+                    tracking=None, thermal_cells=None, thermal_emissivity=None,
+                    max_sparse_transfer_bytes=None):
     """Build a native scene with one finite grid-aligned dust medium.
 
     Supply native sensor and object dictionaries. Sensor reference is the
@@ -82,26 +83,50 @@ def polarized_scene(model, *, sensor, objects, max_depth, hide_emitters=False,
     transform = mi.ScalarTransform4f
     if {"type","integrator","sensor","dust","dust_medium"} & objects.keys():
         raise ValueError("Object names collide with scene components")
-    volumes=mitsuba_volumes(model.volume)
-    medium={"type":"eoheterogeneous",**volumes,"phase":model.phase}
+    from .transport import PackedOpticalVolume, make_packed_volume, native_sparse_volume
+    packed=isinstance(model.volume,PackedOpticalVolume)
     if (thermal_cells is None)!=(thermal_emissivity is None):
         raise ValueError("Require matched thermal cells and emissivity")
     thermal=thermal_cells is not None
+    if packed and max_sparse_transfer_bytes is not None:
+        required=max(1,len(model.volume.index.keys))*24
+        if type(max_sparse_transfer_bytes) is not int or (3 if thermal else 2)*required>max_sparse_transfer_bytes:
+            raise ValueError("Sparse scene transfer budget exceeded")
+    volumes=mitsuba_volumes(model.volume,max_sparse_transfer_bytes=max_sparse_transfer_bytes)
+    medium={"type":"eoheterogeneous",**volumes,"phase":model.phase}
     if thermal:
         from .transport import make_volume
         from .thermal import native_collision_source_volume
         wavelength=model.volume.wavelength_m
-        reference=make_volume(grid,wavelength,thermal_cells)
+        if packed:
+            from .thermal import collision_source_radiances
+            # Check both topology and optical arrays; equal values in a
+            # different leaf order are not evidence of matched emissivity.
+            reference=make_packed_volume(grid,wavelength,thermal_cells,
+                                         max_volume_bytes=model.volume.nbytes)
+            if any(not np.array_equal(getattr(reference.index,name),getattr(model.volume.index,name))
+                   for name in ("levels","offsets","keys")):
+                raise ValueError("Thermal leaf topology disagrees with native model")
+        else:
+            reference=make_volume(grid,wavelength,thermal_cells)
         if (not np.array_equal(reference.extinction,model.volume.extinction) or
                 not np.array_equal(reference.albedo,model.volume.albedo)):
             raise ValueError("Thermal optical coefficients disagree with native model")
         medium["has_spectral_extinction"]=False
-        medium["collision_source"]=native_collision_source_volume(
-            grid,thermal_cells,thermal_emissivity,wavelength)
+        if packed:
+            sources=collision_source_radiances(thermal_cells,thermal_emissivity,wavelength)
+            values=[sources[key] for key in model.volume.index.ordered_leaves()]
+            medium["collision_source"]=native_sparse_volume(grid,model.volume.index,values,
+                                                            max_transfer_bytes=required)
+        else:
+            medium["collision_source"]=native_collision_source_volume(
+                grid,thermal_cells,thermal_emissivity,wavelength)
     if tracking is not None:
         resolution=tracking["extremum_resolution"]
         if len(resolution)!=3 or any(type(n) is not int or n<1 for n in resolution):
             raise ValueError("Require positive XYZ extremum resolution")
+        if packed and tuple(resolution)!=(1,1,1):
+            raise ValueError("Sparse local extrema are not qualified")
         medium["use_rrt"]=tracking["use_rrt"]
         if tuple(resolution)!=(1,1,1):
             medium["extremum"]={"type":"extremum_grid",

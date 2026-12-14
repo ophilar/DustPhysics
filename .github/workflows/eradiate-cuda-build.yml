@@ -55,6 +55,10 @@ jobs:
         if: inputs.dyadic_volume
         run: |
           DUSTPHYSICS_TEST_DYADIC_VOLUME=1 DUSTPHYSICS_TEST_VARIANT=scalar_mono_polarized python -m unittest discover -s integration/eradiate -p test_dyadic_volume.py -v 2>&1 | tee cuda-build-evidence/dyadic-cpu.log
+      - name: Verify opt-in CPU sparse phase and thermal scene candidate
+        if: inputs.dyadic_volume
+        run: |
+          DUSTPHYSICS_TEST_DYADIC_VOLUME=1 DUSTPHYSICS_TEST_THERMAL_EMISSION=1 DUSTPHYSICS_TEST_VARIANT=scalar_mono_polarized python -m unittest discover -s integration/eradiate -p test_sparse_scene.py -v 2>&1 | tee cuda-build-evidence/sparse-scene-cpu.log
       - name: Sanitize artifact text
         if: always()
         run: node .github/scripts/sanitize-artifact-text.mjs

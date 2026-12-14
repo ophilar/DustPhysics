@@ -174,10 +174,18 @@ def native_grid_volume(grid, array):
     return mi.load_dict({"type":"gridvolume","grid":mi.VolumeGrid(array),
                          "filter_type":"nearest","raw":True,"to_world":native_volume_transform(grid)})
 
-def mitsuba_volumes(volume):
+def mitsuba_volumes(volume, *, max_sparse_transfer_bytes=None):
     """Construct native volume plugins; caller chooses a Mitsuba variant."""
     if isinstance(volume,PackedOpticalVolume):
-        raise TypeError("Packed optical fields require a qualified sparse native backend")
+        if max_sparse_transfer_bytes is None:
+            raise TypeError("Packed optical fields require a qualified sparse native backend")
+        required = max(1,len(volume.index.keys))*24
+        if type(max_sparse_transfer_bytes) is not int or 2*required>max_sparse_transfer_bytes:
+            raise ValueError("Sparse optical transfer budget exceeded")
+        return {name:native_sparse_volume(volume.grid,volume.index,array,max_transfer_bytes=required)
+                for name,array in (("sigma_t",volume.extinction),("albedo",volume.albedo))}
+    if max_sparse_transfer_bytes is not None:
+        raise ValueError("Sparse transfer budget requires a packed optical field")
     return {name:native_grid_volume(volume.grid,array)
             for name,array in (("sigma_t",volume.extinction),("albedo",volume.albedo))}
 
