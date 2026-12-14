@@ -54,7 +54,7 @@ class RerunRecordingTests(unittest.TestCase):
                             np.array([1e-9,2e-9]),alpha_reference=1e-8)
                 self.assertEqual(log_band_report(rr,*loaded[.49][0],
                     max_frame_bytes=2**20,rgb_white=1.),1)
-                rr.flush()
+                rr.get_global_data_recording().flush()
             finally:
                 rr.disconnect()
             self.assertGreater(out.stat().st_size,100)

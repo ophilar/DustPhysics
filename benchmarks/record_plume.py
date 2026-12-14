@@ -302,7 +302,7 @@ def record(args):
             raise ValueError("Camera evidence contains unmatched physical times")
         if not frames:
             raise ValueError("No audited native snapshots")
-        rr.flush()
+        rr.get_global_data_recording().flush()
     finally:
         rr.disconnect()
     partial.replace(args.output)
