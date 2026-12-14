@@ -19,7 +19,7 @@ def tent_integral(left, right):
     return -a*(1+a/2)+b*(1-b/2)
 
 
-def tent_cell_weights(position, grid, bandwidth_m, *, max_cells):
+def tent_cell_weights(position, grid, bandwidth_m, *, max_cells, level=0):
     """Integrate one separable tent over sparse cells of an existing grid.
 
     Bandwidth is a physical half-width, independent of output spacing. The
@@ -30,8 +30,14 @@ def tent_cell_weights(position, grid, bandwidth_m, *, max_cells):
         raise ValueError("Require three-dimensional position and bandwidth")
     if type(max_cells) is not int or max_cells < 1:
         raise ValueError("Require positive kernel cell budget")
+    if type(level) is not int or not 0 <= level < min(grid.shape).bit_length():
+        raise ValueError("Invalid dyadic level")
+    scale = 2**level
+    if any(n % scale for n in grid.shape):
+        raise ValueError("Grid shape must align with dyadic level")
     axes = []
     for x, a, s, n, h in zip(position, grid.origin_m, grid.spacing_m, grid.shape, bandwidth_m):
+        s, n = s*scale, n//scale
         if not isfinite(x) or not isfinite(h) or h <= 0:
             raise ValueError("Require finite position and positive bandwidth")
         q, r = (x-a)/s, h/s
@@ -205,3 +211,139 @@ def adaptive_cells(counts, grid, *, max_level, relative_volume_l1, admit_cell):
             leaves[level+1, parent] = merged
             spent = fsum((spent, error))
     return leaves, spent/total if total else 0.
+
+
+def tent_box_stats(axes, level, cell):
+    """Kernel probability and density-range L1 bound on one dyadic box."""
+    scale = 2**level
+    integrals, lows, highs = [], [], []
+    for (q, r), i in zip(axes, cell):
+        a, b = (i*scale-q)/r, ((i+1)*scale-q)/r
+        integral = tent_integral(a, b)
+        if not integral:
+            return 0., 0.
+        low = max(0., 1-max(abs(a), abs(b)))
+        high = max(0., 1-min(abs(a), abs(b))) if a*b > 0 else 1.
+        integrals.append(integral)
+        lows.append(low*(b-a))
+        highs.append(high*(b-a))
+    mass, low, high = prod(integrals), prod(lows), prod(highs)
+    # The mean absolute deviation of a bounded density is at most half
+    # its range; also bound by twice its excess above the lower density.
+    return mass, min(2*mass, max(0., (high-low)/2), max(0., 2*(mass-low)))
+
+
+def direct_hierarchy(parcels, grid, *, bandwidth, admit_support, admit_cell,
+                     max_level, relative_volume_l1, max_parcels, max_contributions):
+    """Deposit directly onto adaptive dyadic leaves without a fine field.
+
+    Each leaf's per-size solid-volume L1 bound is relative to the exact
+    integrated tent fine-cell averages, not physical truth. Refinement prioritizes
+    geometry and then the largest absolute error contribution; the sum of
+    leaf bounds respects the global budget in exact arithmetic. Bounds are floating-point estimates, not certificates.
+    Count positive root deposits and all attempted child kernel evaluations.
+    """
+    if type(max_level) is not int or not 0 <= max_level < min(grid.shape).bit_length():
+        raise ValueError("Invalid maximum dyadic level")
+    if any(n % (2**max_level) for n in grid.shape):
+        raise ValueError("Grid shape must align with maximum dyadic level")
+    if not isfinite(relative_volume_l1) or not 0 <= relative_volume_l1 <= 2:
+        raise ValueError("Require relative L1 budget in [0, 2]")
+    if any(type(v) is not int or v < 1 for v in (max_parcels, max_contributions)):
+        raise ValueError("Require positive reconstruction budgets")
+    roots = {}
+    used = 0
+    for index, parcel in enumerate(parcels, 1):
+        if index > max_parcels:
+            raise ValueError("Parcel budget exceeded")
+        if not parcel.multiplicity:
+            continue
+        h = bandwidth(parcel)
+        if not admit_support(parcel, h):
+            raise ValueError("Kernel support not admitted by fluid geometry")
+        weights = tent_cell_weights(parcel.position_m, grid, h,
+                                    max_cells=max_contributions-used, level=max_level)
+        used += len(weights)
+        axes = tuple(((x-a)/s, width/s) for x,a,s,width in
+                     zip(parcel.position_m, grid.origin_m, grid.spacing_m, h))
+        for cell, weight in weights.items():
+            n = parcel.multiplicity*weight
+            if not isfinite(n) or n <= 0:
+                raise ArithmeticError("Weighted multiplicity not representable")
+            roots.setdefault(cell, []).append((parcel.diameter_m, axes, n))
+    from heapq import heappop, heappush
+
+    frontier, queue, leaves = {}, [], {}
+    total = fsum(d**3*n for entries in roots.values() for d, _, n in entries)
+    if not isfinite(total) or (roots and total <= 0):
+        raise ArithmeticError("Unrepresentable solid volume")
+    target = relative_volume_l1*total
+    error_sum = 0.
+    forced = 0
+
+    def add(level, cell, entries):
+        nonlocal error_sum, forced
+        admitted = admit_cell(level, cell)
+        if level == 0 and not admitted:
+            raise ValueError("Fine cell not admitted by fluid geometry")
+        if level == 0:
+            groups = {}
+            for d, _, n in entries:
+                groups.setdefault(d, []).append(n)
+            leaves[level, cell] = {d: fsum(values) for d, values in groups.items()}
+            return
+        terms = []
+        for d, axes, n in entries:
+            mass, bound = tent_box_stats(axes, level, cell)
+            if mass <= 0:
+                raise ArithmeticError("Inconsistent kernel support")
+            terms.append(d**3*n*(bound/mass))
+        error = fsum(terms)
+        key = level, cell
+        frontier[key] = entries, error, admitted
+        error_sum = fsum((error_sum, error))
+        forced += not admitted
+        heappush(queue, (admitted, -error, key))
+
+    while roots:
+        cell, entries = roots.popitem()
+        add(max_level, cell, entries)
+    while True:
+        # Reconcile incremental rounding at the acceptance boundary.
+        if not forced and error_sum <= target:
+            error_sum = fsum(item[1] for item in frontier.values())
+            if error_sum <= target:
+                break
+        if not queue:
+            raise ArithmeticError("Hierarchy error budget unresolved")
+        _, _, key = heappop(queue)
+        level, cell = key
+        entries, error, admitted = frontier.pop(key)
+        error_sum = fsum((error_sum, -error))
+        forced -= not admitted
+        if used+8*len(entries) > max_contributions:
+            raise ValueError("Hierarchy contribution budget exceeded")
+        used += 8*len(entries)
+        children = [tuple(2*i+j for i,j in zip(cell, offset))
+                    for offset in product((0,1), repeat=3)]
+        groups = {}
+        for d, axes, n in entries:
+            weights = [tent_box_stats(axes, level-1, child)[0] for child in children]
+            child_total = fsum(weights)
+            parent = tent_box_stats(axes, level, cell)[0]
+            if child_total <= 0 or abs(child_total-parent) > 1e-12*parent:
+                raise ArithmeticError("Child kernel integrals failed conservation")
+            for child, weight in zip(children, weights):
+                if weight:
+                    value = n*(weight/child_total)
+                    if not isfinite(value) or value <= 0:
+                        raise ArithmeticError("Weighted multiplicity not representable")
+                    groups.setdefault(child, []).append((d, axes, value))
+        for child, rows in groups.items():
+            add(level-1, child, rows)
+    for key, (entries, _, _) in frontier.items():
+        groups = {}
+        for d, _, n in entries:
+            groups.setdefault(d, []).append(n)
+        leaves[key] = {d: fsum(values) for d, values in groups.items()}
+    return leaves, error_sum/total if total else 0., used

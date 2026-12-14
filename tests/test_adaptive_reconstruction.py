@@ -88,3 +88,48 @@ class AdaptiveTests(unittest.TestCase):
             admit_support=lambda p, h: True, max_parcels=len(p), max_contributions=10000)
         self.assertEqual(used, sum(map(len, expected.values())))
         self.assertEqual(counts, {cell: {1e-6: fsum(values)} for cell, values in expected.items()})
+
+    def test_direct_hierarchy_against_fine_reference(self):
+        from dustphysics.reconstruction import direct_hierarchy
+        p = [parcel(1.83, n=7.), parcel(2.1, 2e-6, 5.), parcel(2.55, n=19.)]
+        opts = dict(bandwidth=lambda p: (.7, .5, .6), admit_support=lambda p,h: True,
+                    max_parcels=len(p), max_contributions=100000)
+        counts, _ = reconstruct_counts(p, grid(), **opts)
+        for tolerance in (0., .2, 1., 2.):
+            leaves, bound, work = direct_hierarchy(p, grid(), **opts, max_level=3,
+                relative_volume_l1=tolerance, admit_cell=lambda level, cell: True)
+            expanded = {}
+            for (level, cell), row in leaves.items():
+                scale = 2**level
+                for i in range(cell[0]*scale,(cell[0]+1)*scale):
+                    for j in range(cell[1]*scale,(cell[1]+1)*scale):
+                        for k in range(cell[2]*scale,(cell[2]+1)*scale):
+                            self.assertNotIn((i,j,k), expanded)
+                            expanded[i,j,k] = {d: v/scale**3 for d,v in row.items()}
+            total = fsum(d**3*v for row in counts.values() for d,v in row.items())
+            error = fsum(d**3*abs(counts.get(c,{}).get(d,0.)-expanded.get(c,{}).get(d,0.))
+                         for c in counts.keys() | expanded.keys() for d in (1e-6,2e-6))/total
+            self.assertLessEqual(error, bound+1e-13)
+            self.assertLessEqual(bound, tolerance+1e-13)
+            for d, expected in ((1e-6,26.),(2e-6,5.)):
+                self.assertAlmostEqual(fsum(row.get(d,0.) for row in leaves.values()), expected)
+            self.assertLessEqual(work, opts['max_contributions'])
+            if tolerance == 2.:
+                self.assertEqual(len(leaves),1)
+                self.assertEqual(work,len(p))
+
+    def test_direct_hierarchy_geometry_and_budget(self):
+        from dustphysics.reconstruction import direct_hierarchy
+        p = [parcel(2.)]
+        opts = dict(bandwidth=lambda p: (.3,)*3, admit_support=lambda p,h: True,
+                    max_parcels=1, max_contributions=10000, max_level=3,
+                    relative_volume_l1=2.)
+        leaves, bound, _ = direct_hierarchy(p, grid(), **opts,
+                             admit_cell=lambda level,cell: level == 0)
+        self.assertTrue(all(level == 0 for level,cell in leaves))
+        self.assertEqual(bound,0.)
+        with self.assertRaisesRegex(ValueError,'fluid geometry'):
+            direct_hierarchy(p, grid(), **opts, admit_cell=lambda level,cell: False)
+        with self.assertRaisesRegex(ValueError,'budget'):
+            direct_hierarchy(p, grid(), **(opts | {'max_contributions':1}),
+                             admit_cell=lambda level,cell: False)
