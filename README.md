@@ -71,6 +71,35 @@ with np.load("stokes.npz", allow_pickle=False) as data:
 
 The example uses a cloud acquisition archive. Use ParaView separately for native 3D flow and particle evolution.
 
+### Unified plume recording (experimental)
+
+The existing native audit and image archive can be replayed together using
+`python -m benchmarks.record_plume`. This adapter consumes rather than
+recomputes simulation and camera results. It requires a separately reviewed
+Rerun SDK 0.26.2 installation in the optics environment; the SDK and its
+transitive wheel hashes still need platform admission before installation.
+Use `--artifact` for the native dust case, `--mass-audit` for its audit,
+`--config benchmarks/vehicle-sightlines.json`, and repeat `--evidence`
+for completed cloud image directories at actual loading. For example:
+
+```bash
+python -m benchmarks.record_plume --artifact vehicle-wake-evidence-dust \
+  --mass-audit vehicle-wake-evidence-dust/mass-audit.json \
+  --config benchmarks/vehicle-sightlines.json --output plume.rrd \
+  --evidence vehicle-imaging-evidence --max-points 1000000 \
+  --max-archive-bytes 268435456 --max-frame-bytes 16777216 \
+  --parcel-display-radius-m 0.02
+rerun plume.rrd
+```
+
+Particle glyphs show computational parcels, not microscopic grain sizes.
+The recording displays archived monochromatic images and raw Stokes arrays;
+unavailable timestamps are cleared rather than reusing stale images.
+Full RGB/LWIR band integration, vehicle mesh and voxel-density visualization,
+preview acquisition orchestration and native viewer acceptance remain the
+next MVP gates. The adapter does not change physical source loading or
+replace the existing ParaView/HTML tools.
+
 ## Setup with a coding agent
 
 Copy this into a coding agent with terminal access:

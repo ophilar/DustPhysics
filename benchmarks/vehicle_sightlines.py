@@ -77,18 +77,24 @@ def audited_snapshot(path, label, time, state, native_counts):
     return moving,details
 
 
-def load_audited_vehicle(args, *, include_reference=False):
-    """Shared, source-aligned mass/count gate for sightlines and rendering."""
+def iter_audited_vehicle(args):
+    """Stream native states through the single existing mass/count gate."""
     resolve_snapshot(args)
     audit=json.loads(read_bounded_file(args.mass_audit,max_bytes=16*1024**2))
     if not audit["passed"] or audit["scope"]!="vehicle retained-stick inventory, rounded native log counters" or audit["source_sha256"]!=sha256_file(args.native_log):
         raise ValueError("Require passed mass audit for this exact native log")
     states={s["time_s"]:s for s in audit["states"]}
     counts={s["time_s"]:{k:v for k,v in s.items() if k!="time_s"} for s in audit["parcel_counts"]}
+    for label,time,path in args.snapshot_series:
+        yield audited_snapshot(path,label,time,states[time],counts[time])
+
+
+def load_audited_vehicle(args, *, include_reference=False):
+    """Shared, source-aligned mass/count gate for sightlines and rendering."""
     series=[]
     selected=None
-    for label,time,path in args.snapshot_series:
-        moving,details=audited_snapshot(path,label,time,states[time],counts[time])
+    for moving,details in iter_audited_vehicle(args):
+        label,time=details["snapshot_label_s"],details["time_s"]
         series.append(details)
         if label==args.snapshot_label_s and time==args.time_s:
             selected=moving

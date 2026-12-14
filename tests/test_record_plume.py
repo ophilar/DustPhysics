@@ -1,0 +1,31 @@
+import unittest
+import numpy as np
+from benchmarks.record_plume import camera_projection,matching_inventory
+
+
+class PlumeViewerTests(unittest.TestCase):
+    def test_camera_projection_preserves_pose_and_horizontal_fov(self):
+        view={"camera_m":[35,0,1.5],"target_m":[5,0,1.5]}
+        settings={"camera_up":[0,0,1],"film_width":160,"film_height":120,
+                  "horizontal_fov_deg":5}
+        origin,R,focal,shape=camera_projection(view,settings)
+        np.testing.assert_allclose(R.T@R,np.eye(3))
+        self.assertAlmostEqual(np.linalg.det(R),1.)
+        np.testing.assert_allclose(R[:,2],[-1,0,0])
+        np.testing.assert_allclose(R[:,1],[0,0,-1])
+        camera=R.T@(np.asarray(view["target_m"])-origin)
+        np.testing.assert_allclose(camera,[0,0,30])
+        self.assertEqual(shape,(160,120))
+        self.assertAlmostEqual(np.degrees(2*np.arctan(80/focal)),5.)
+        with self.assertRaises(ValueError):
+            camera_projection(view,{**settings,"camera_up":[1,0,0]})
+
+    def test_reject_mismatched_snapshot_or_audit(self):
+        state={"time_s":.49,"snapshot_label_s":.5,"snapshot_sha256":"sha1"}
+        report={"snapshot":{"inventory":state,"mass_audit_sha256":"audit"}}
+        matching_inventory(report,state,"audit")
+        for changed in ({**state,"time_s":.5},{**state,"snapshot_sha256":"sha2"}):
+            with self.assertRaises(ValueError):
+                matching_inventory(report,changed,"audit")
+        with self.assertRaises(ValueError):
+            matching_inventory(report,state,"other")

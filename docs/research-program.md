@@ -30,6 +30,8 @@ User priority: a realistic evolving dust plume, visually explorable in one viewe
 
 2026-12-14 checkpoint: [source-built kernel run 49348529069](https://github.com/ophilar/DustPhysics/actions/runs/49348529069) passed compilation (9m15s) and the CPU thermal physics step (30s including dependency installation and wheel verification). This admits the tested CPU fixture only, not full plume thermal imaging or real-device CUDA equivalence. Released-kernel native and numerical suites also passed. OpenFOAM artifact replay remains failed; acquire a fresh audited wake or use a verified local archived case before generating the MVP. Rerun integration, end-to-end recording and target-GPU performance remain unimplemented/unmeasured. Licensing remains deferred.
 
+MVP source checkpoint: inspected FluxCore, FluxCommon, Fluxions, FluxZenShared, TinyTreks and IrrimPhysics for reusable viewer code. IrrimPhysics already delegates native scene rendering to DustPhysics; no suitable shared Rerun implementation was found. Preserve that boundary. The new record_plume adapter streams the existing audited snapshot iterator, reads bounded existing Stokes archives, matches exact native state and audit hashes, rejects scaled loading, and explicitly clears missing image frames. Source implementation only; SDK pin/hash admission, real recording, density/vehicle geometry, spectral camera channels and target workstation benchmarks remain outstanding.
+
 ## Evidence baseline
 
 - Native vehicle wake and all twelve positive-time parcel snapshots mass/count reconciled. The frozen prescribed-source wake is an exploratory transport baseline, not a validated entrainment model. [Baseline](https://github.com/ophilar/DustPhysics/actions/runs/46858087760).
