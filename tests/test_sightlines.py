@@ -102,3 +102,34 @@ class SightlineTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"temperature"):
             direct_spectral_sightline(grid,cells,[w],p,q,temperatures_k={(0,0,0):float("nan")})
         self.assertNotIn("uncollided_dust_emission_w_m3_sr",direct_spectral_sightline(grid,cells,[w],p,q)["spectrum"][0])
+
+    def test_coupled_population_emissivity_and_direct_transport(self):
+        from dustphysics.thermal import combine_thermal_populations,planck_wavelength
+        w=10e-6
+        grid=UniformGrid((0.,0.,0.),(1.,1.,1.),(1,1,1))
+        index=(0,0,0)
+        cold={index:[BulkOptics(w,.5,.2,.3)]}
+        hot={index:[BulkOptics(w,1.5,1.,.5)]}
+        p,q=(0.,.5,.5),(1.,.5,.5)
+        for cold_k,hot_k in ((260.,340.),(300.,300.)):
+            cells,j=combine_thermal_populations(grid,[(cold,{index:cold_k}),
+                                                        (hot,{index:hot_k})])
+            self.assertEqual(cells[index],[BulkOptics(w,2.,1.2,.8)])
+            expected_j=.2*planck_wavelength(w,cold_k)+planck_wavelength(w,hot_k)
+            self.assertAlmostEqual(j[index][w]/expected_j,1.,places=13)
+            row=direct_spectral_sightline(grid,cells,[w],p,q,thermal_emissivity=j)["spectrum"][0]
+            self.assertAlmostEqual(row["direct_transmittance"],math.exp(-2))
+            self.assertAlmostEqual(row["uncollided_dust_emission_w_m3_sr"]/
+                                   (expected_j*(1-math.exp(-2))/2),1.,places=13)
+            if cold_k==hot_k:
+                uniform=direct_spectral_sightline(grid,cells,[w],p,q,temperatures_k={index:cold_k})["spectrum"][0]
+                self.assertAlmostEqual(row["uncollided_dust_emission_w_m3_sr"]/
+                                       uniform["uncollided_dust_emission_w_m3_sr"],1.,places=13)
+        with self.assertRaisesRegex(ValueError,"matching spectral"):
+            combine_thermal_populations(grid,[(cold,{index:300.}),
+                ({index:[BulkOptics(8e-6,1.,1.,0.)]},{index:300.})])
+        with self.assertRaisesRegex(ValueError,"not both"):
+            direct_spectral_sightline(grid,cells,[w],p,q,thermal_emissivity=j,temperatures_k={index:300.})
+        with self.assertRaisesRegex(ValueError,"Nonabsorbing"):
+            direct_spectral_sightline(grid,{index:[BulkOptics(w,1.,0.,1.)]},
+                                      [w],p,q,thermal_emissivity=j)

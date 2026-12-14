@@ -86,6 +86,45 @@ def thermal_sources(grid, cells, temperatures_k):
     return result
 
 
+def combine_thermal_populations(grid, populations):
+    """Combine independently scattering populations at their own temperatures.
+
+    Each input pair is (cell optical spectra, cell temperatures in K), on
+    the same grid. Coefficients already refer to the full cell volume.
+    Return aggregate cell BulkOptics and summed spectral emissivity j.
+    This is a local LTE source/optical closure, not a phase or heat solver.
+    """
+    from math import fsum
+    from .coupling import BulkOptics
+    from .transport import optical_coefficients
+    terms={}
+    for cells, temperatures in populations:
+        cells={index:tuple(rows) for index,rows in cells.items()}
+        sources=thermal_sources(grid,cells,temperatures)
+        for index,rows in cells.items():
+            cell=terms.setdefault(index,{w:[] for w in sources[index]})
+            if set(cell)!=set(sources[index]):
+                raise ValueError("Overlapping populations require matching spectral nodes")
+            for row in rows:
+                w=row.wavelength_m
+                cell[w].append((row.extinction_m_inv,row.absorption_m_inv,
+                                row.scattering_m_inv,sources[index][w]))
+    combined={}
+    emission={}
+    for index,cell in terms.items():
+        combined[index]=[]
+        emission[index]={}
+        for w, contributions in sorted(cell.items()):
+            e,a,s,j=(fsum(values) for values in zip(*contributions))
+            row=BulkOptics(w,e,a,s)
+            optical_coefficients([row],w)
+            if not isfinite(j):
+                raise ArithmeticError("Mixture emissivity outside representable range")
+            combined[index].append(row)
+            emission[index][w]=j
+    return combined,emission
+
+
 def diffuse_thermal_boundary(emissivity, blackbody_radiance):
     """Native opaque Lambertian boundary with Kirchhoff-consistent emission.
 

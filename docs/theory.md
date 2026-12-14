@@ -15,6 +15,12 @@ For each capability:
 
 Maintain the complete theoretical specification even where implementation is partial. Preserve existing capabilities and record gaps in the research program rather than silently weakening models or acceptance criteria. A passing test suite is not sufficient evidence that the underlying model is correct.
 
+## Coupled model architecture
+
+One physical state drives all capabilities. Let the carrier state be (rho_g,u_g,T_g,composition), and each particle population carry position/velocity, number or multiplicity, size, shape, composition and temperature. The particle state and geometry are the shared inputs to electromagnetic and thermal closures. From the same population derive beta_abs, beta_sca, beta_ext, Mueller scattering and j_lambda. Do not independently fit these coefficients and emissivity for a single physical realization. The radiative field in turn supplies absorption/heating to the particle energy equation when thermal feedback is enabled. Sensor acquisition, transmission, polarization and exports are observations of this same state and transport solution, not independent physical models.
+
+The carrier and particle energy equations must exchange equal and opposite convective heat in two-way coupling. For each species, integrate the spectral absorption-minus-emission term in §6 over particle number density; this is the opposite of the net particulate radiative source in §5. Scattering alone does not heat an elastic-scattering particle. If the gas is radiatively active, include its own absorption/emission consistently in both balances. One-way and frozen-state approximations remain admissible only with explicit assumptions and qualification. This architecture does not require one monolithic numerical solver.
+
 ## 1. Scope, conventions and state
 
 Use SI: position x [m], physical time t [s], particle diameter d [m], material density rho_p [kg/m³], vacuum wavelength lambda [m], temperature T [K], propagation direction Omega (unit vector), solid angle [sr]. Spectral radiance I_lambda is W m^-3 sr^-1 (per metre wavelength), not W m^-2 sr^-1 µm^-1; multiply by 10^-6 for the latter. Stokes vector S=(I,Q,U,V)^T uses the same units for every component. I includes both orthogonal polarization states. Define the transverse reference basis, handedness, time convention and direction of propagation for all Mueller matrices. Rotate between local scattering planes and sensor bases before summation. Passive material optical constants are n and k>=0; conversion to the selected solver's complex-index/time convention happens at its adapter.
@@ -93,7 +99,7 @@ At a frozen physical time and wavelength, with scalar extinction and isotropic L
         + beta_sca integral_4pi P(x;Omega,Omega') S(x,Omega') dOmega'
         + j_lambda(x) e_I,
 
-where e_I=(1,0,0,0)^T and P includes the necessary basis rotations. Its intensity normalization uses integral P_11 dOmega=1, not 4pi; do not insert a second 1/(4pi). For an evolving medium the time-dependent equation includes (1/c) partial_t S; frozen snapshots assume optical transit and relevant residence times are short compared with evolution. The general equation may have a matrix extinction and polarized emission; this restricted closure does not handle them. For the current dust model j_lambda=sum_i n_i C_abs,i B_lambda(T_i). A single cell temperature yields j_lambda=beta_abs B_lambda(T_cell). All terms have units W m^-4 sr^-1.
+where e_I=(1,0,0,0)^T and P includes the necessary basis rotations. Its intensity normalization uses integral P_11 dOmega=1, not 4pi; do not insert a second 1/(4pi). For an evolving medium the time-dependent equation includes (1/c) partial_t S; frozen snapshots assume optical transit and relevant residence times are short compared with evolution. The general equation may have a matrix extinction and polarized emission; this restricted closure does not handle them. For the current dust model j_lambda=sum_i n_i C_abs,i B_lambda(T_i). A single cell temperature yields j_lambda=beta_abs B_lambda(T_cell). For multiple thermal populations on the same grid, thermal.combine_thermal_populations sums the independently computed coefficients and sources on shared wavelength nodes; the existing direct sightline accepts this combined emissivity. The corresponding full Mueller phase must be derived from those same populations; this adapter does not construct it. All terms have units W m^-4 sr^-1.
 
 A useful intensity energy check for scalar extinction, conservative normalized scattering and suitable reciprocal isotropic populations is
 
@@ -190,6 +196,10 @@ Separate (i) arithmetic/storage precision, (ii) discretization/truncation, (iii)
 For evidence and remaining work use the research program, not this theory table as a test-pass ledger.
 
 ## 9. References and maintenance
+
+- Steinacker, Baes & Gordon (2013), [Three-Dimensional Dust Radiative Transfer, §2.2](https://ned.ipac.caltech.edu/level5/March15/Steinacker/Steinacker2.html): independent grain mixtures and thermal source summation. The radiative equilibrium example is not an assumption of terrestrial gas-particle thermal equilibrium.
+- [OpenFOAM modular Lagrangian framework](https://doc.cfd.direct/openfoam/lagrangian/): native coupled carrier-particle heat transfer; evaluate the selected revision and regime before using Ranz–Marshall.
+
 
 - Mishchenko, M. I. (2002), [Vector radiative transfer equation for arbitrarily shaped and arbitrarily oriented particles: a microphysical derivation from statistical electromagnetics](https://www.giss.nasa.gov/pubs/abs/mi05300q.html).
 - [Polarized radiative transfer simulations: tutorial review and upgrades of the vector discrete ordinate radiative transfer computational tool](https://doi.org/10.3389/frsen.2022.880768).
