@@ -1,0 +1,77 @@
+import unittest
+from math import fsum
+from types import SimpleNamespace
+
+from dustphysics.reconstruction import adaptive_cells, neighbor_bandwidths, reconstruct_counts
+
+
+def parcel(x, d=1e-6, n=1.):
+    return SimpleNamespace(position_m=(x, 2., 2.), diameter_m=d, multiplicity=n)
+
+
+def grid():
+    return SimpleNamespace(origin_m=(0.,)*3, spacing_m=(.5,)*3, shape=(8,)*3)
+
+
+class AdaptiveTests(unittest.TestCase):
+    def test_neighbor_widths_distinguish_dense_and_sparse_and_preserve_sizes(self):
+        parcels = [parcel(x) for x in (1., 1.1, 1.2, 2.5, 3.1)]
+        parcels.extend(parcel(x, 2e-6, 10.) for x in (1.4, 1.8, 2.2))
+        widths = neighbor_bandwidths(parcels, neighbors=1, min_width_m=.05,
+                                     max_width_m=.8, max_parcels=8)
+        self.assertAlmostEqual(widths[1e-6, parcels[0].position_m][0], .1)
+        self.assertAlmostEqual(widths[1e-6, parcels[3].position_m][0], .6)
+        self.assertAlmostEqual(widths[2e-6, parcels[5].position_m][0], .4)
+        counts, _ = reconstruct_counts(parcels, grid(),
+            bandwidth=lambda p: widths[p.diameter_m, p.position_m],
+            admit_support=lambda p, h: True, max_parcels=8, max_contributions=10000)
+        for d, target in [(1e-6, 5.), (2e-6, 30.)]:
+            self.assertAlmostEqual(fsum(row.get(d, 0.) for row in counts.values()), target)
+
+    def test_neighbor_support_and_budgets_reject(self):
+        p = [parcel(1.), parcel(2.)]
+        for changes in ({'neighbors': 2}, {'max_width_m': .5}, {'max_parcels': 1}):
+            opts = dict(neighbors=1, min_width_m=.1, max_width_m=2., max_parcels=2)
+            with self.assertRaises(ValueError):
+                neighbor_bandwidths(p, **(opts | changes))
+
+    def test_exact_uniform_block_merges(self):
+        counts = {(i,j,k): {1e-6: 2., 2e-6: 3.}
+                  for i in range(4) for j in range(4) for k in range(4)}
+        leaves, bound = adaptive_cells(counts, grid(), max_level=2,
+                            relative_volume_l1=0., admit_cell=lambda level, cell: True)
+        self.assertEqual(leaves, {(2,(0,0,0)): {1e-6: 128., 2e-6: 192.}})
+        self.assertEqual(bound, 0.)
+
+    def test_sparse_bound_against_independent_expansion(self):
+        counts = {(0,0,0): {1e-6: 2., 2e-6: 3.}, (1,0,0): {1e-6: 6.},
+                  (4,4,4): {2e-6: 20.}, (7,7,7): {1e-6: 100.}}
+        for tolerance in (0., .2, 1., 2.):
+            leaves, bound = adaptive_cells(counts, grid(), max_level=3,
+                relative_volume_l1=tolerance, admit_cell=lambda level, cell: True)
+            expanded = {}
+            for (level, cell), row in leaves.items():
+                scale = 2**level
+                for i in range(cell[0]*scale,(cell[0]+1)*scale):
+                    for j in range(cell[1]*scale,(cell[1]+1)*scale):
+                        for k in range(cell[2]*scale,(cell[2]+1)*scale):
+                            self.assertNotIn((i,j,k), expanded)
+                            expanded[i,j,k] = {d: v/scale**3 for d,v in row.items()}
+            for d in (1e-6, 2e-6):
+                self.assertAlmostEqual(fsum(row.get(d,0.) for row in counts.values()),
+                                       fsum(row.get(d,0.) for row in expanded.values()))
+            total = fsum(v*d**3 for row in counts.values() for d,v in row.items())
+            error = fsum(d**3*abs(counts.get(c,{}).get(d,0.)-expanded.get(c,{}).get(d,0.))
+                         for c in counts.keys() | expanded.keys() for d in (1e-6,2e-6))/total
+            self.assertLessEqual(error, bound+1e-14)
+            self.assertLessEqual(bound, tolerance+1e-14)
+
+    def test_geometry_forbids_merges(self):
+        counts = {(0,0,0): {1e-6: 2.}}
+        leaves, bound = adaptive_cells(counts, grid(), max_level=3,
+            relative_volume_l1=2., admit_cell=lambda level, cell: level == 0)
+        self.assertEqual(leaves, {(0,(0,0,0)): counts[0,0,0]})
+        self.assertEqual(bound, 0.)
+        with self.assertRaisesRegex(ValueError, 'fluid geometry'):
+            adaptive_cells(counts, grid(), max_level=1, relative_volume_l1=2.,
+                           admit_cell=lambda level, cell: False)
