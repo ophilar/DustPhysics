@@ -347,3 +347,30 @@ def direct_hierarchy(parcels, grid, *, bandwidth, admit_support, admit_cell,
             groups.setdefault(d, []).append(n)
         leaves[key] = {d: fsum(values) for d, values in groups.items()}
     return leaves, error_sum/total if total else 0., used
+
+
+def dyadic_groups(grid, leaves):
+    """Validate disjoint dyadic leaf keys and group them by level.
+
+    Each leaf index is in units of its own cell size, with the fine grid's
+    origin. Missing fine cells are vacuum; overlaps are never admitted.
+    """
+    groups = {}
+    for level, cell in leaves:
+        if type(level) is not int or not 0 <= level < min(grid.shape).bit_length():
+            raise ValueError("Invalid dyadic leaf level")
+        scale = 2**level
+        if any(n % scale for n in grid.shape):
+            raise ValueError("Grid shape must align with dyadic level")
+        if len(cell) != 3 or any(type(i) is not int or not 0 <= i < n//scale
+                                 for i, n in zip(cell, grid.shape)):
+            raise ValueError("Invalid dyadic leaf index")
+        groups.setdefault(level, set()).add(cell)
+    levels = sorted(groups)
+    for i, level in enumerate(levels):
+        for parent_level in levels[i+1:]:
+            scale = 2**(parent_level-level)
+            parents = groups[parent_level]
+            if any(tuple(j//scale for j in cell) in parents for cell in groups[level]):
+                raise ValueError("Overlapping dyadic leaves")
+    return groups

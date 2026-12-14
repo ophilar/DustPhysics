@@ -410,9 +410,30 @@ def spatial_optics(parcels, grid, spectrum, *, solve=None):
     volume_m3 = grid.cell_volume_m3
     spectrum = validated_optical_spectrum(volume_m3,spectrum)
     counts = cell_diameter_counts(parcels,grid)
-    # Exact parameter keys only; one run owns the cache, without quantization.
+    return population_field_optics(counts,volume_m3,spectrum,solve)
+
+
+def population_field_optics(counts, volume_m3, spectrum, solve, *, hierarchical=False):
+    """Shared exact-size optical preparation for admitted cell populations."""
     if solve is None:
         solve = cache(mie_sphere)
-    cross_section=_cross_section_lookup(solve)
-    return {cell:_bulk_from_counts(row,volume_m3,spectrum,solve,cross_section=cross_section)
-            for cell,row in counts.items()}
+    cross_section = _cross_section_lookup(solve)
+    return {cell: _bulk_from_counts(row, volume_m3*(8**cell[0] if hierarchical else 1),
+                                   spectrum, solve, cross_section=cross_section)
+            for cell, row in counts.items()}
+
+
+def hierarchical_optics(leaves, grid, spectrum, *, solve=None):
+    """Piecewise-constant independent-sphere coefficients on disjoint leaves.
+
+    Counts are integrated populations, not densities. Each leaf is divided
+    by its physical volume. Geometry and physical reconstruction admission
+    remain the caller's responsibility; this does not reconstruct emission.
+    """
+    from .reconstruction import dyadic_groups
+    groups = dyadic_groups(grid, leaves)
+    volume = grid.cell_volume_m3
+    spectrum = validated_optical_spectrum(volume, spectrum)
+    if groups and not isfinite(volume*8**max(groups)):
+        raise ValueError("Hierarchical leaf volume outside representable range")
+    return population_field_optics(leaves, volume, spectrum, solve, hierarchical=True)

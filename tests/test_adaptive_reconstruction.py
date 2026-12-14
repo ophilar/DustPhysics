@@ -133,3 +133,12 @@ class AdaptiveTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'budget'):
             direct_hierarchy(p, grid(), **(opts | {'max_contributions':1}),
                              admit_cell=lambda level,cell: False)
+
+    def test_dyadic_groups_reject_overlap_and_outside(self):
+        from dustphysics.reconstruction import dyadic_groups
+        self.assertEqual(dyadic_groups(grid(), {(2,(0,0,0)), (0,(7,7,7))}),
+                         {2:{(0,0,0)}, 0:{(7,7,7)}})
+        for invalid in ({(2,(0,0,0)), (0,(3,3,3))}, {(3,(1,0,0))},
+                        {(4,(0,0,0))}, {(0,(-1,0,0))}):
+            with self.assertRaises(ValueError):
+                dyadic_groups(grid(), invalid)

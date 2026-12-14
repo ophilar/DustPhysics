@@ -162,11 +162,32 @@ def sightline_segments(grid, occupied_indices, start_m, end_m):
     return tuple(segments)
 
 
+def hierarchical_sightline_segments(grid, leaves, start_m, end_m):
+    """Use native VTK intersections on disjoint dyadic leaves, without expansion."""
+    from .reconstruction import dyadic_groups
+    groups = dyadic_groups(grid, leaves)
+    if not groups:
+        return sightline_segments(grid, (), start_m, end_m)
+    segments = []
+    for level, cells in groups.items():
+        scale = 2**level
+        subgrid = UniformGrid(tuple(grid.origin_m),
+                              tuple(h*scale for h in grid.spacing_m),
+                              tuple(n//scale for n in grid.shape))
+        segments.extend((a,b,(level,index),length)
+                        for a,b,index,length in sightline_segments(subgrid,cells,start_m,end_m))
+    segments.sort()
+    if any(b>c+1e-12 for (_,b,_,_), (c,_,_,_) in zip(segments,segments[1:])):
+        raise ArithmeticError("Overlapping hierarchical cell intersections")
+    return tuple(segments)
+
+
 def direct_spectral_sightline(grid, cells, wavelengths_m, start_m, end_m, *,
                               temperatures_k=None, thermal_emissivity=None,
-                              first_interaction=False):
+                              first_interaction=False, hierarchical=False):
     """Uncollided throughput and optional uncollided LTE dust emission.
 
+    With hierarchical=True, cell keys are (level,index) dyadic leaves.
     With temperatures or emissivity, start_m is observer and end_m background.
     Supply either a single temperature per cell, or the summed local spectral
     emissivity j (W m^-4 sr^-1) from the same optical populations.
@@ -195,7 +216,10 @@ def direct_spectral_sightline(grid, cells, wavelengths_m, start_m, end_m, *,
             raise ValueError("Require positive finite cell temperature")
     if type(first_interaction) is not bool:
         raise ValueError("Require boolean first_interaction")
-    segments=sightline_segments(grid,cells,start_m,end_m)
+    if type(hierarchical) is not bool:
+        raise ValueError("Require boolean hierarchical")
+    intersect = hierarchical_sightline_segments if hierarchical else sightline_segments
+    segments=intersect(grid,cells,start_m,end_m)
     rows=[]
     for w in wavelengths:
         collision_sources=(collision_source_radiances(cells,thermal_emissivity,w)
