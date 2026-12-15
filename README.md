@@ -154,3 +154,78 @@ Copy this into a coding agent with terminal access:
 CPU numerical, native polarized imaging and vehicle-wake/replay tests have passed. CUDA is experimental; successful compilation and real-device equivalence are required before promotion. The prescribed dust source, illustrative geometry and independent-particle scattering are research assumptions; real-world calibration remains separate.
 
 [Physical theory](docs/theory.md) · [Research program](docs/research-program.md) · [Adaptive arithmetic roadmap](docs/numerical-precision.md) · [Engine ownership and evidence](docs/engine-ownership.md) · [Reference checks](reference/README.md) · [Security review](docs/security-review.md) · [CI results](https://github.com/ophilar/DustPhysics/actions)
+
+### Experimental adaptive plume pipeline
+
+Keep the existing dense acquisition as the reference. Use one reviewed native
+Eradiate wheel for every comparison; the sparse backend and local DDA have
+passed synthetic CPU fixtures, not full plume/device acceptance. All new
+options below are explicit opt-ins to the existing `benchmarks.vehicle_sightlines`
+command, not alternative physics engines.
+
+| Purpose | Additional arguments |
+|---|---|
+| Exact sparse storage | `--imaging-sparse-transfer-bytes BYTES` |
+| Reconstruct once | Above plus `--imaging-reconstruction-config SPEC.json --imaging-fluid-mesh MESH.vtu --imaging-hierarchy-dir FIELDS` |
+| Reuse identical reconstructed populations | Sparse storage plus `--imaging-reuse-hierarchy FIELD.json --imaging-hierarchy-sha256 SHA256 --imaging-max-hierarchy-bytes BYTES` |
+| Experimental sparse local tracking | Sparse storage plus `--imaging-sparse-majorant-config MAJORANT.json` |
+| Progressive acquisition | `--imaging-progressive-config PROGRESSIVE.json` on a cloud pilot profile |
+| Display the archived hierarchy | Existing `benchmarks.record_plume` command plus `--hierarchy-directory FIELDS --max-hierarchy-bytes BYTES --max-hierarchy-updates UPDATES` |
+
+Use the existing reviewed wheel arguments for sparse imaging. Reconstruction
+requires a caller-reviewed conforming native fluid mesh with the exact mesh
+and native log SHA-256 identities. The reconstruction spec supplies these
+keys:
+
+- `native_log_sha256`, `mesh_sha256`, `max_mesh_file_bytes`.
+- `geometry`: `clearance_m`, `max_cells`, `max_points`,
+  `max_boundary_faces`, `max_queries`.
+- `bandwidth`: either `fixed_half_width_m` (three positive half-widths in
+  metres), or `neighbors`, `min_width_m`, `max_width_m`.
+- `method`: `direct`, `posthoc`, or `auto`; `max_level`,
+  `relative_volume_l1`, `max_parcels`, `max_contributions`, `max_leaves`,
+  `max_population_entries`.
+
+Auto measures both feasible algorithms once, choosing fastest under the same
+estimated solid-volume L1 and output/transfer constraints. The contribution
+budget applies per candidate; the geometry query budget is shared. No
+automatic geometry relaxation, temperature substitution or physical accuracy
+claim follows. An independently audited mesh and actual optical convergence
+are required. Output leaf/entry/transfer limits are not peak process RAM or
+device VRAM certificates. A conservative transfer cap counts every distinct
+diameter as potentially scattering, so may reject a field a tighter measured
+optical budget would admit.
+
+The archive is named by the exact snapshot digest and stored create-only.
+Use its receipt's `field_sha256` to pin independent device and tracking runs.
+The viewer uses the same grid and audited frame identity; supply the matching
+resolved grid configuration and an archive for each displayed frame. Camera
+and display evidence must agree on the hierarchy digest. Existing
+`cloud_band_integration` preserves the same field identity across wavelengths;
+for progressive runs, integrate the confirmation subdirectory separately
+from the pilot. Physical density remains distinct from display opacity.
+
+The majorant spec contains exactly `resolution` (XYZ aligned power-of-two
+subdivisions), `max_bytes` (host envelope), and `max_overlaps` (construction
+work). Ordinary tracking must remain global. Native arbitrary-world-coordinate
+and device qualification is still required.
+
+The progressive spec supplies `rejection_halfwidth_pp`,
+`radiance_relative_halfwidth_percent`, `min_batches`, `max_batches`, `seed`,
+`max_primary_samples` and `max_raw_array_bytes`. Total budgets cover pilot
+and confirmation, including conservative integrated-band array accounting.
+The existing planner selects a fresh fixed confirmation size based on pilot
+variance; it never pools pilot samples or repeatedly checks nominal intervals.
+The terminal receipt is `progressive-result.json`. An unresolved precision
+target is an explicit failed qualification, not a successful convergence
+claim. The intervals are approximate pointwise 95% intervals, not sequential
+or simultaneous image-wide confidence guarantees. For complete spectral
+acquisition include every response node.
+
+Use `benchmarks.compare_native_renderers` with one matched pair:
+`--cpu/--cuda`, `--dense/--sparse`, `--exact/--adaptive`, or
+`--global-majorant/--local-majorant`. Supply the same independent acquisition
+configuration and predeclared absolute/relative margins. Each comparison
+varies exactly one axis; adaptive reconstruction is an approximation screen,
+not a claim of identical physical density. Actual device, viewer, fresh
+plume and performance gates remain required before promotion.
