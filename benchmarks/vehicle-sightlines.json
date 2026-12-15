@@ -79,7 +79,7 @@
       10
     ],
     "visible": {
-      "scope": "Visible spectral and directional screening on one audited prescribed-source wake, normalized monochromatic target and solar inputs, not calibrated vehicle radiometry or LWIR thermal transport.",
+      "scope": "Visible spectral and directional screening on one audited prescribed-source plume, normalized monochromatic target and solar inputs, not calibrated vehicle radiometry or LWIR thermal transport.",
       "wavelengths_nm": [
         470,
         520,
@@ -579,7 +579,7 @@
       },
       "cloud_broad_mvp_preview": {
         "refines": "cloud_screen",
-        "scope": "Actual-loading prescribed broad wake preview; coarse RGB external-scattered radiance and isothermal LWIR energy channels, two independent 16-spp batches. Not calibrated camera counts or converged imagery.",
+        "scope": "Actual-loading prescribed broad plume preview; coarse RGB external-scattered radiance and isothermal LWIR energy channels, two independent 16-spp batches. Not calibrated camera counts or converged imagery.",
         "loading_selection": [null],
         "film_refinement": 20,
         "spp": 16,
@@ -663,7 +663,7 @@
         "film_refinement": 1,
         "objective": "cloud",
         "radiation_component": "external_scattering",
-        "scope": "Dense cloud only; continuous external hemispheric illumination with direct emitters hidden by native integrator, full multiple scattering, illustrative sky/ground radiances or brightness temperatures; original two-size wake.",
+        "scope": "Dense cloud only; continuous external hemispheric illumination with direct emitters hidden by native integrator, full multiple scattering, illustrative sky/ground radiances or brightness temperatures; original two-size plume.",
         "spp": 8192,
         "diffuse_illuminations": {
           "visible": [

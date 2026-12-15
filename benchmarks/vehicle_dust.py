@@ -1,4 +1,4 @@
-"""Configure an explicit native OpenFOAM dust replay of an existing carrier wake.
+"""Configure an explicit native OpenFOAM dust replay of an existing carrier plume.
 
 Uses the Foundation functions subSolverTime interface, clouds fvModel and
 coneInjection. No flow, particle integrator or emission law is implemented here.

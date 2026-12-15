@@ -1,12 +1,12 @@
 # DustPhysics
 
-**How much can a polarization filter reduce light scattered by a vehicle's dust cloud?**
+**Computational particulate physics, atmospheric aerosols and polarized radiative transport.**
 
-DustPhysics simulates airflow, airborne mineral particles and the light they scatter into a camera. It compares filtered and unfiltered visible and long-wave infrared (LWIR) radiation at diagnostic standoffs of 30 and 50 m.
+DustPhysics combines native fluid and particle simulations with optical properties, spatial reconstruction, and visible/long-wave infrared (LWIR) radiative transport. Applications include mineral dust clouds, planetary aerosols, prescribed atmospheric storm evolution and optical instrument studies.
 
 ## What it does
 
-- **OpenFOAM:** vehicle wake, particle motion, deposition and mass conservation.
+- **OpenFOAM:** carrier flow, particle motion, deposition and mass conservation.
 - **Mie / ADDA / DDSCAT:** particle optical properties and independent scattering checks.
 - **Eradiate (Mitsuba):** 3D multiple-scattering, full-Stokes polarized imaging and isothermal thermal radiation.
 - **Analysis:** optical depth, spectral response, filter rejection and uncertainty.
@@ -34,17 +34,31 @@ python -m unittest discover -s integration/eradiate -v
 
 Use separate environments for the two Python versions and for stock Mitsuba versus Eradiate. For other platforms, review and regenerate platform-specific wheel hashes.
 
-To replay an existing simulation, download a successful vehicle-wake artifact from [GitHub Actions](https://github.com/ophilar/DustPhysics/actions), then follow the optical replay commands in [foam-replay.yml](.github/workflows/foam-replay.yml). To regenerate the flow locally, follow the pinned OpenFOAM package installation and case command in [vehicle-wake.yml](.github/workflows/vehicle-wake.yml). See [engine ownership](docs/engine-ownership.md) for CUDA build and verification.
+To run the preserved native carrier and particle simulation locally, load the reviewed OpenFOAM environment and use `bash scripts/run_carrier_case.sh native-particle-evidence run 2 packaged benchmarks/vehicle-dust-source-broad.json 1` (choose available cores, backend and numerical parcel factor explicitly). The [native particle workflow](.github/workflows/native-particle.yml) is on demand. Optical replay uses either freshly generated local snapshots or an explicit retained successful run selected in [foam-replay.yml](.github/workflows/foam-replay.yml); no historical artifact is a default prerequisite. See [engine ownership](docs/engine-ownership.md) for CUDA qualification.
 
 For a controlled exact-storage comparison, repeat the same `benchmarks.vehicle_sightlines` native imaging command with the same audited snapshot, material, profile, seeds, renderer variant and reviewed source-built wheel. Add `--imaging-sparse-transfer-bytes <positive-byte-budget>` only to the sparse run; choose new evidence output paths for both. Use a diagnostic profile with global tracking (no local extrema) in both runs. The sparse case uses the existing level-zero diameter counts, not smoothed or coarsened populations. The report identifies storage and records model preparation time, coefficient/index array bytes, phase-weight bytes (dense field storage versus sparse transfer rows), optical transfer bytes, and existing scene-build/render timings. These byte counts are not peak RSS or VRAM. Compare the same Stokes observables and independent replicates before drawing performance conclusions. Native temperature sources retain the same cell assignment and exact LTE source. Actual CUDA and archived-plume comparisons remain experimental.
 
 For certified particle collision calculations, use the separately hash-locked Arb profile and the [numerical precision operator example](docs/numerical-precision.md#certified-particle-api).
 
+## Atmospheric storm experiments
+
+Three new example configurations use the same aerosol and native spherical transport engines: **Arrakis-inspired desert world**, **Mars analog**, and **terrestrial mineral aerosol episode**. All planetary dimensions, material indices and time-dependent column masses are illustrative inputs, not measurements or fictional canon.
+
+```bash
+python -m benchmarks.dust_storm --config benchmarks/dust-storm-scenarios.json \
+  --name arrakis --output arrakis-storm
+python -m dustphysics.planetary_scene --scene arrakis-storm/scene_002.json \
+  --optics arrakis-storm/optics.json --output arrakis-peak --variant scalar_mono_polarized \
+  --seed 113 --max-samples 1000000 --max-stokes-bytes 10000000
+```
+
+The preparation command writes a conserved radial density field for each declared time, a shared Mie optics file, and vertical optical-depth/direct-transmission diagnostics. The second command performs native multiple-scattering full-Stokes rendering of one snapshot. Select `mars_analog` or `terrestrial_desert` for the other scenarios. The model prescribes mass-column evolution; it is a global radial approximation, not a prediction of winds or storm formation. Native rendering must be qualified independently.
+
 ## Visualizations
 
 | Output | Where to view it |
 | --- | --- |
-| 3D airflow and vehicle wake | OpenFOAM case in ParaView |
+| 3D airflow and carrier-flow | OpenFOAM case in ParaView |
 | Dust particle clouds over time, diameter and velocity | `VTK/lagrangian/` in ParaView |
 | Visible/LWIR intensity and Stokes I, Q, U, V | `stokes.npz` image arrays |
 | Linear polarization degree and angle, circular components | `stokes.npz` maps |
@@ -82,9 +96,9 @@ runtime (and reviewed optics Python environment):
 bash scripts/run_thermal_particle_case.sh thermal-particle-evidence packaged
 ```
 
-Use `source` for the pinned source build. The native vehicle workflow has a
+Use `source` for the pinned source build. The native particle workflow has a
 `thermal_only` option. The fixture audits actual exported temperature and
-emissivity, not prescribed temperatures from the existing wake. Full
+emissivity, not prescribed temperatures from the existing plume. Full
 thermodynamic plume coupling remains a separate qualification gate.
 
 ### Unified plume recording (experimental)
@@ -100,8 +114,8 @@ Use `--artifact` for the native dust case, `--mass-audit` for its audit,
 for completed cloud image directories at actual loading. For example:
 
 ```bash
-python -m benchmarks.record_plume --artifact vehicle-wake-evidence-dust \
-  --mass-audit vehicle-wake-evidence-dust/mass-audit.json \
+python -m benchmarks.record_plume --artifact native-particle-evidence-dust \
+  --mass-audit native-particle-evidence-dust/mass-audit.json \
   --config benchmarks/vehicle-sightlines.json --output plume.rrd \
   --evidence vehicle-imaging-evidence --max-points 1000000 \
   --max-archive-bytes 268435456 --max-frame-bytes 16777216 \
@@ -121,12 +135,12 @@ well as monochromatic acquisitions. For RGB use an explicit fixed
 physical extinction. Missing camera frames are cleared; empty density
 frames record zero volume.
 Generate a coarse native preview and its recording in one command with the
-same audited broad 24/64-size-class wake and material inputs used by
+same audited broad 24/64-size-class plume and material inputs used by
 `vehicle_sightlines`:
 
 ```bash
-python -m benchmarks.plume_mvp --artifact vehicle-wake-evidence-dust \
-  --mass-audit vehicle-wake-evidence-dust/mass-audit.json \
+python -m benchmarks.plume_mvp --artifact native-particle-evidence-dust \
+  --mass-audit native-particle-evidence-dust/mass-audit.json \
   --config benchmarks/vehicle-sightlines.json \
   --shortwave reference/data/di-biagio-2019-table4.json \
   --longwave longwave-evidence/source.zip --output plume-preview \
@@ -147,11 +161,11 @@ replace the existing ParaView/HTML tools.
 
 Copy this into a coding agent with terminal access:
 
-> Set up https://github.com/ophilar/DustPhysics on this PC. Read README.md, docs/research-program.md, docs/engine-ownership.md and the relevant GitHub workflows. Inspect OS, CPU, RAM, GPU, drivers, disk space and existing installations first. Use one repository checkout on main, pinned native sources and hash-locked dependencies; keep required Python environments isolated. Prefer the GPU where its native physics has been verified; otherwise use the explicit CPU reference. Run numerical and native tests, replay the latest successful vehicle-wake artifact, and produce the existing scientific plots and ParaView views. Compile and test the CUDA variant if supported, preserving CPU/GPU equivalence and provenance. Never fabricate results, weaken tests, silently fall back or overwrite user data. Report exact commands, measured results, evidence paths and genuine blockers. Continue autonomously through safe reversible steps; ask before privileged installation or destructive changes.
+> Set up https://github.com/ophilar/DustPhysics on this PC. Read README.md, docs/research-program.md, docs/engine-ownership.md and the relevant GitHub workflows. Inspect OS, CPU, RAM, GPU, drivers, disk space and existing installations first. Use one repository checkout on main, pinned native sources and hash-locked dependencies; keep required Python environments isolated. Prefer the GPU where its native physics has been verified; otherwise use the explicit CPU reference. Run numerical and native tests, generate or explicitly select audited particle snapshots, and produce the existing scientific plots and ParaView views. Compile and test the CUDA variant if supported, preserving CPU/GPU equivalence and provenance. Never fabricate results, weaken tests, silently fall back or overwrite user data. Report exact commands, measured results, evidence paths and genuine blockers. Continue autonomously through safe reversible steps; ask before privileged installation or destructive changes.
 
 ## Research status
 
-CPU numerical, native polarized imaging and vehicle-wake/replay tests have passed. CUDA is experimental; successful compilation and real-device equivalence are required before promotion. The prescribed dust source, illustrative geometry and independent-particle scattering are research assumptions; real-world calibration remains separate.
+CPU numerical and native polarized imaging tests have passed; native case and optical replay have historical qualification evidence. CUDA is experimental; successful compilation and real-device equivalence are required before promotion. The prescribed dust source, illustrative geometry and independent-particle scattering are research assumptions; real-world calibration remains separate.
 
 [Physical theory](docs/theory.md) · [Research program](docs/research-program.md) · [Adaptive arithmetic roadmap](docs/numerical-precision.md) · [Engine ownership and evidence](docs/engine-ownership.md) · [Reference checks](reference/README.md) · [Security review](docs/security-review.md) · [CI results](https://github.com/ophilar/DustPhysics/actions)
 
@@ -179,7 +193,7 @@ load the same reviewed OpenFOAM environment and export the original internal
 mesh (no carrier fields required):
 
 ```bash
-python -m benchmarks.export_fluid_mesh --case vehicle-wake-evidence-dust \
+python -m benchmarks.export_fluid_mesh --case native-particle-evidence-dust \
   --output fluid-mesh-evidence --max-source-bytes SOURCE_BYTES \
   --max-vtu-bytes VTU_BYTES --max-cells CELLS --max-points POINTS \
   --check-timeout-s SECONDS
@@ -198,7 +212,7 @@ checkMesh log digest and counts, and VTU digest and readback counts.
 A directly supplied VTU remains supported for independently reviewed meshes;
 the reconstruction receipt records whether an export audit was verified. Source topology digests and converted
 coordinate type are retained. Count parity does not certify coordinate
-rounding or the reconstruction geometry gate; actual DrivAer conversion
+rounding or the reconstruction geometry gate; actual native mesh conversion
 and wall admission still require qualification. The reconstruction spec
 supplies these keys:
 

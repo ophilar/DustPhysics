@@ -2,7 +2,7 @@
 
 Reuses existing VTK parcel reader, spatial Mie optical coupling, material
 provenance and native VTK voxel intersections. This is direct transmission
-only, not a polarized image or a verified vehicle-wake measurement.
+only, not a polarized image or a verified carrier-flow measurement.
 """
 import argparse
 from dataclasses import asdict
