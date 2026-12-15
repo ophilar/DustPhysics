@@ -213,24 +213,44 @@ def adaptive_cells(counts, grid, *, max_level, relative_volume_l1, admit_cell):
     return leaves, spent/total if total else 0.
 
 
-def tent_box_stats(axes, level, cell):
-    """Kernel probability and density-range L1 bound on one dyadic box."""
-    scale = 2**level
-    integrals, lows, highs = [], [], []
-    for (q, r), i in zip(axes, cell):
-        a, b = (i*scale-q)/r, ((i+1)*scale-q)/r
-        integral = tent_integral(a, b)
-        if not integral:
-            return 0., 0.
-        low = max(0., 1-max(abs(a), abs(b)))
-        high = max(0., 1-min(abs(a), abs(b))) if a*b > 0 else 1.
-        integrals.append(integral)
-        lows.append(low*(b-a))
-        highs.append(high*(b-a))
-    mass, low, high = prod(integrals), prod(lows), prod(highs)
+def tent_axis_stats(q, r, scale, i):
+    a, b = (i*scale-q)/r, ((i+1)*scale-q)/r
+    integral = tent_integral(a, b)
+    if not integral:
+        return 0., 0., 0.
+    low = max(0., 1-max(abs(a), abs(b)))
+    high = max(0., 1-min(abs(a), abs(b))) if a*b > 0 else 1.
+    return integral, low*(b-a), high*(b-a)
+
+
+def combine_box_stats(x, y, z):
+    mass = prod((x[0], y[0], z[0]))
+    if not mass:
+        return 0., 0.
+    low = prod((x[1], y[1], z[1]))
+    high = prod((x[2], y[2], z[2]))
     # The mean absolute deviation of a bounded density is at most half
     # its range; also bound by twice its excess above the lower density.
     return mass, min(2*mass, max(0., (high-low)/2), max(0., 2*(mass-low)))
+
+
+def tent_box_stats(axes, level, cell):
+    """Kernel probability and density-range L1 bound on one dyadic box."""
+    scale = 2**level
+    return combine_box_stats(*(tent_axis_stats(q, r, scale, i)
+                               for (q, r), i in zip(axes, cell)))
+
+
+def tent_children_stats(axes, level, cell):
+    """Eight child statistics in canonical XYZ product order.
+
+    Evaluate each of six one-dimensional intervals once, rather than
+    evaluating the same axis interval in each of four neighboring boxes.
+    """
+    scale = 2**(level-1)
+    axis_pairs = [tuple(tent_axis_stats(q, r, scale, 2*i+j) for j in (0,1))
+                  for (q,r),i in zip(axes,cell)]
+    return [combine_box_stats(*parts) for parts in product(*axis_pairs)]
 
 
 def direct_hierarchy(parcels, grid, *, bandwidth, admit_support, admit_cell,
@@ -284,14 +304,15 @@ def direct_hierarchy(parcels, grid, *, bandwidth, admit_support, admit_cell,
             n = parcel.multiplicity*weight
             if not isfinite(n) or n <= 0:
                 raise ArithmeticError("Weighted multiplicity not representable")
-            roots.setdefault(cell, []).append((population, axes, n))
+            mass, bound = tent_box_stats(axes, max_level, cell)
+            roots.setdefault(cell, []).append((population, axes, n, mass, bound))
     from heapq import heappop, heappush
 
     frontier, queue, leaves = {}, [], {}
     def solid_weight(population):
         return (population[0] if preserve_temperature else population)**3
 
-    total = fsum(solid_weight(d)*n for entries in roots.values() for d, _, n in entries)
+    total = fsum(solid_weight(d)*n for entries in roots.values() for d, _, n, _, _ in entries)
     if not isfinite(total) or (roots and total <= 0):
         raise ArithmeticError("Unrepresentable solid volume")
     target = relative_volume_l1*total
@@ -305,13 +326,12 @@ def direct_hierarchy(parcels, grid, *, bandwidth, admit_support, admit_cell,
             raise ValueError("Fine cell not admitted by fluid geometry")
         if level == 0:
             groups = {}
-            for d, _, n in entries:
+            for d, _, n, _, _ in entries:
                 groups.setdefault(d, []).append(n)
             leaves[level, cell] = {d: fsum(values) for d, values in groups.items()}
             return
         terms = []
-        for d, axes, n in entries:
-            mass, bound = tent_box_stats(axes, level, cell)
+        for d, _, n, mass, bound in entries:
             if mass <= 0:
                 raise ArithmeticError("Inconsistent kernel support")
             terms.append(solid_weight(d)*n*(bound/mass))
@@ -344,23 +364,22 @@ def direct_hierarchy(parcels, grid, *, bandwidth, admit_support, admit_cell,
         children = [tuple(2*i+j for i,j in zip(cell, offset))
                     for offset in product((0,1), repeat=3)]
         groups = {}
-        for d, axes, n in entries:
-            weights = [tent_box_stats(axes, level-1, child)[0] for child in children]
-            child_total = fsum(weights)
-            parent = tent_box_stats(axes, level, cell)[0]
+        for d, axes, n, parent, _ in entries:
+            stats = tent_children_stats(axes, level, cell)
+            child_total = fsum(mass for mass, _ in stats)
             if child_total <= 0 or abs(child_total-parent) > 1e-12*parent:
                 raise ArithmeticError("Child kernel integrals failed conservation")
-            for child, weight in zip(children, weights):
+            for child, (weight, bound) in zip(children, stats):
                 if weight:
                     value = n*(weight/child_total)
                     if not isfinite(value) or value <= 0:
                         raise ArithmeticError("Weighted multiplicity not representable")
-                    groups.setdefault(child, []).append((d, axes, value))
+                    groups.setdefault(child, []).append((d, axes, value, weight, bound))
         for child, rows in groups.items():
             add(level-1, child, rows)
     for key, (entries, _, _) in frontier.items():
         groups = {}
-        for d, _, n in entries:
+        for d, _, n, _, _ in entries:
             groups.setdefault(d, []).append(n)
         leaves[key] = {d: fsum(values) for d, values in groups.items()}
     return leaves, error_sum/total if total else 0., used
