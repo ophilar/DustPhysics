@@ -1,13 +1,14 @@
 """Independent synthetic density benchmark; not a native plume qualification."""
 import argparse
 import json
+from itertools import product
 from math import fsum, prod
 from pathlib import Path
 from random import Random
 from time import perf_counter
 from types import SimpleNamespace
 
-from dustphysics.reconstruction import adaptive_cells, neighbor_bandwidths, reconstruct_counts
+from dustphysics.reconstruction import adaptive_cells, direct_hierarchy, dyadic_groups, neighbor_bandwidths, reconstruct_counts
 
 
 def triangular_cdf(x):
@@ -27,6 +28,33 @@ def density_error(counts, spacing, total):
                            for i in cell) for cell in actual}
     missing = max(0., 1-fsum(expected.values()))
     return fsum(abs(actual[cell]-expected[cell]) for cell in actual)+missing
+
+
+def hierarchy_errors(leaves, counts, grid, total):
+    """Measure both L1 errors on the same fine cells, without expanding leaves.
+
+    Only the independent, equal-size synthetic ensemble is benchmarked here.
+    The supplied fine field is a numerical reference, not physical truth.
+    Include both fine-reference and analytic mass outside occupied leaves.
+    """
+    dyadic_groups(grid, leaves)
+    reference = {cell: fsum(row.values())/total for cell, row in counts.items()}
+    axes = [[triangular_cdf(a+(i+1)*h)-triangular_cdf(a+i*h)
+             for i in range(n)] for a,h,n in zip(grid.origin_m,grid.spacing_m,grid.shape)]
+    reference_errors, truth_errors, covered_reference, covered_truth = [], [], [], []
+    for (level,cell), row in leaves.items():
+        scale = 2**level
+        ranges = [range(i*scale,(i+1)*scale) for i in cell]
+        uniform = fsum(row.values())/(total*scale**3)
+        reference_errors.append(fsum(abs(uniform-reference.get(key,0.))
+                                     for key in product(*ranges)))
+        truth_errors.append(fsum(abs(uniform-prod(axes[a][i] for a,i in enumerate(key)))
+                                 for key in product(*ranges)))
+        covered_reference.append(fsum(reference.get(key,0.) for key in product(*ranges)))
+        covered_truth.append(prod(fsum(axis[i] for i in indices)
+                                  for axis,indices in zip(axes,ranges)))
+    return (fsum(reference_errors)+max(0.,fsum(reference.values())-fsum(covered_reference)),
+            fsum(truth_errors)+max(0.,1-fsum(covered_truth)))
 
 
 def run(*, parcel_count, seeds, bandwidths_m, max_contributions,
@@ -77,6 +105,24 @@ def run(*, parcel_count, seeds, bandwidths_m, max_contributions,
                                hierarchy_leaves=len(leaves), hierarchy_l1_bound=bound,
                                hierarchy_relative_count_error=abs(fsum(
                                    fsum(v.values()) for v in leaves.values())/parcel_count-1))
+                    reference_error,truth_error=hierarchy_errors(leaves,counts,grid,parcel_count)
+                    row.update(hierarchy_measured_l1=reference_error,hierarchy_density_l1=truth_error)
+                    if reference_error>bound+1e-12:
+                        raise ArithmeticError("Posthoc hierarchy exceeded estimated L1 bound")
+                    start=perf_counter()
+                    direct,direct_bound,work=direct_hierarchy(parcels,grid,bandwidth=bandwidth,
+                        admit_support=lambda p,width: True,admit_cell=lambda level,cell: True,
+                        max_level=level,relative_volume_l1=tolerance,max_parcels=parcel_count,
+                        max_contributions=max_contributions)
+                    direct_seconds=perf_counter()-start
+                    reference_error,truth_error=hierarchy_errors(direct,counts,grid,parcel_count)
+                    if reference_error>direct_bound+1e-12:
+                        raise ArithmeticError("Direct hierarchy exceeded estimated L1 bound")
+                    row.update(direct_seconds=direct_seconds,direct_leaves=len(direct),
+                        direct_contributions=work,direct_l1_bound=direct_bound,
+                        direct_measured_l1=reference_error,direct_density_l1=truth_error,
+                        direct_relative_count_error=abs(fsum(fsum(v.values())
+                            for v in direct.values())/parcel_count-1))
                 rows.append(row)
     summary = []
     for spacing in (.5, .25, .125, .0625):
@@ -87,6 +133,11 @@ def run(*, parcel_count, seeds, bandwidths_m, max_contributions,
                 max_relative_count_error=max(row['relative_count_error'] for row in group),
                 max_contributions=max(row['contributions'] for row in group),
                 mean_reconstruction_seconds=fsum(row['reconstruction_seconds'] for row in group)/len(group)))
+            if hierarchy is not None:
+                summary[-1].update({f"mean_{key}":fsum(row[key] for row in group)/len(group)
+                    for key in ("hierarchy_leaves","hierarchy_measured_l1","hierarchy_density_l1",
+                                "hierarchy_seconds","direct_leaves","direct_measured_l1",
+                                "direct_density_l1","direct_seconds","direct_contributions")})
     return dict(scope="Synthetic independent triangular ensembles in a fully fluid 4 m box; no native wall or optical qualification",
                 parcels_per_ensemble=parcel_count, seeds=seeds,
                 adaptive=adaptive, hierarchy=hierarchy, rows=rows, summary=summary)
