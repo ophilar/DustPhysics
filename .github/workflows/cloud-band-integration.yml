@@ -30,10 +30,10 @@ jobs:
           RUN_ID: ${{ github.event.workflow_run.id || inputs.source_run_id }}
         run: |
           run_id="$RUN_ID"
-          [[ "$run_id" =~ ^[0-9]+$ ]]
+          set -euo pipefail
+          names=$(bash scripts/list_retained_artifacts.sh "$run_id")
+          matrix=$(python -m benchmarks.foam_replay_plan spectral <<< "$names")
           echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
-          set -o pipefail
-          matrix=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts" --jq '.artifacts[].name' | python -m benchmarks.foam_replay_plan spectral)
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
           if [[ "$matrix" != '{"include":[]}' ]]; then
             echo 'cloud=true' >> "$GITHUB_OUTPUT"

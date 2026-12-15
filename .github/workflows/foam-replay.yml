@@ -51,9 +51,11 @@ jobs:
         id: source
         env:
           REQUESTED: ${{ github.event.workflow_run.id || inputs.run_id }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           run_id="$REQUESTED"
-          [[ "$run_id" =~ ^[0-9]+$ ]]
+          names=$(bash scripts/list_retained_artifacts.sh "$run_id")
+          grep -Fxq openfoam-transport-evidence <<< "$names"
           echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -90,8 +92,10 @@ jobs:
         id: source
         env:
           RUN_ID: ${{ github.event.workflow_run.id || inputs.pulse_run_id }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          names=$(bash scripts/list_retained_artifacts.sh "$RUN_ID")
+          grep -Fxq openfoam-transport-evidence <<< "$names"
           echo "run_id=$RUN_ID" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -132,8 +136,7 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]]
-          names=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID/artifacts" --jq '.artifacts[] | select(.expired == false) | .name')
+          names=$(bash scripts/list_retained_artifacts.sh "$SOURCE_RUN_ID")
           if ! grep -Fxq native-particle-evidence <<< "$names"; then
             if [[ "$EVENT" == workflow_run ]] && grep -Fxq native-thermal-particle-evidence <<< "$names"; then
               echo 'available=false' >> "$GITHUB_OUTPUT"
@@ -143,7 +146,6 @@ jobs:
             echo '::error::Explicit source run has no retained native particle evidence.'
             exit 1
           fi
-          [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID" --jq .conclusion)" == success ]]
           if [[ "$KIND" == native ]] && grep -Fxq native-particle-broad-population <<< "$names"; then
             KIND=broad
           fi
@@ -152,9 +154,7 @@ jobs:
           fi
           extra=()
           if [[ -n "$REFERENCE_RUN_ID" ]]; then
-            [[ "$REFERENCE_RUN_ID" =~ ^[0-9]+$ ]]
-            [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$REFERENCE_RUN_ID" --jq .conclusion)" == success ]]
-            names=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$REFERENCE_RUN_ID/artifacts" --jq '.artifacts[] | select(.expired == false) | .name')
+            names=$(bash scripts/list_retained_artifacts.sh "$REFERENCE_RUN_ID")
             grep -Fxq native-particle-evidence <<< "$names"
             extra+=(--reference-run-id "$REFERENCE_RUN_ID")
           fi
