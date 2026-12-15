@@ -296,6 +296,44 @@ def sparse_replay_budget(leaf_count, max_transfer_bytes, *, native_temperature, 
     return optical_bytes, max_transfer_bytes-optical_bytes
 
 
+def prepare_replay_models(parcels, grid, sample, *, cloud, phase_settings, preparation,
+                          sparse_transfer_budget, native_temperature, tracking):
+    """Prepare only models consumed by this acquisition; time their setup.
+
+    Cloud backgrounds are computed directly, so a clean volume is unnecessary.
+    A sparse target acquisition retains its clean model in sparse storage too.
+    The transfer budget applies separately to each model, not to peak VRAM.
+    """
+    start=perf_counter()
+    sparse=sparse_transfer_budget is not None
+    options=dict(phase_settings)
+    optical_transfer=None
+    if sparse:
+        from dustphysics.coupling import cell_diameter_counts
+        counts={(0,cell):row for cell,row in cell_diameter_counts(parcels,grid).items()}
+        optical_transfer,phase_budget=sparse_replay_budget(len(counts),sparse_transfer_budget,
+            native_temperature=native_temperature,tracking=tracking)
+        options["max_weight_bytes"]=phase_budget
+        dusty=spatial_phase_medium(counts,grid,sample,preparation=preparation,
+                                    hierarchical=True,**options)
+    else:
+        dusty=spatial_phase_medium(parcels,grid,sample,preparation=preparation,**options)
+    receipt={"wavelength_m":sample.wavelength_m,"seconds":perf_counter()-start,
+        "coefficient_array_bytes":dusty.volume.extinction.nbytes+dusty.volume.albedo.nbytes,
+        "packed_index_bytes":dusty.volume.index.nbytes if sparse else 0,
+        "phase_weight_bytes":dusty.weight_bytes,
+        "phase_weight_byte_scope":"transfer" if sparse else "dense_field",
+        "optical_transfer_bytes":optical_transfer}
+    clean=None
+    receipt["clean_model_seconds"]=None
+    if not cloud:
+        start=perf_counter()
+        clean=spatial_phase_medium({},grid,sample,hierarchical=True,**options) if sparse else (
+            spatial_phase_medium([],grid,sample,**options))
+        receipt["clean_model_seconds"]=perf_counter()-start
+    return dusty,clean,optical_transfer,receipt
+
+
 def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays, *, mode, wavelength_nm, profile, reference_rays, variant=CPU_VARIANT,
                           wheel=None, wheel_sha256=None, preparation=None, sparse_transfer_budget=None):
     from dustphysics.imaging import admit_polarized_renderer
@@ -408,28 +446,14 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
     tr=mi.ScalarTransform4f
     for wi,wavelength in enumerate(wavelengths):
         sample=selected[wavelength]
-        start=perf_counter()
-        phase_options=dict(settings["phase"])
-        optical_transfer=None
-        if sparse:
-            from dustphysics.coupling import cell_diameter_counts
-            counts={(0,cell):row for cell,row in cell_diameter_counts(parcels,grid).items()}
-            optical_transfer,phase_budget=sparse_replay_budget(len(counts),sparse_transfer_budget,
-                native_temperature=native_temperature,tracking=controls.get("tracking"))
-            phase_options["max_weight_bytes"]=phase_budget
-            dusty=spatial_phase_medium(counts,grid,sample,preparation=preparation,
-                                        hierarchical=True,**phase_options)
-        else:
-            dusty=spatial_phase_medium(parcels,grid,sample,preparation=preparation,**phase_options)
-        report["model_preparation"].append({
-            "wavelength_m":wavelength,"seconds":perf_counter()-start,
-            "coefficient_array_bytes":dusty.volume.extinction.nbytes+dusty.volume.albedo.nbytes,
-            "packed_index_bytes":dusty.volume.index.nbytes if sparse else 0,
-            "phase_weight_bytes":dusty.weight_bytes,
-            "phase_weight_byte_scope":"transfer" if sparse else "dense_field",
-            "optical_transfer_bytes":optical_transfer})
-        clean=spatial_phase_medium([],grid,sample,**settings["phase"])
+        dusty,clean,optical_transfer,receipt=prepare_replay_models(parcels,grid,sample,
+            cloud=cloud,phase_settings=settings["phase"],preparation=preparation,
+            sparse_transfer_budget=sparse_transfer_budget,native_temperature=native_temperature,
+            tracking=controls.get("tracking"))
+        report["model_preparation"].append(receipt)
+        receipt["native_thermal_preparation_seconds"]=None
         if native_temperature:
+            start=perf_counter()
             from dustphysics.thermal import parcel_thermal_optics,planck_wavelength
             native_cells,native_sources=parcel_thermal_optics(parcels,grid,[sample],preparation=preparation)
             ambient=planck_wavelength(wavelength,scenarios[0]["environment_k"])
@@ -440,6 +464,7 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
             if sparse:
                 native_cells={(0,cell):row for cell,row in native_cells.items()}
                 normalized_sources={(0,cell):row for cell,row in normalized_sources.items()}
+            receipt["native_thermal_preparation_seconds"]=perf_counter()-start
         for vi,view in enumerate(config["views"]):
             camera=np.asarray(view["camera_m"],dtype=float)
             target=np.asarray(view["target_m"],dtype=float)
@@ -554,13 +579,16 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                         emission_sum=None
                         build_seconds=perf_counter()-start
                         render_seconds=[]
+                        emission_render_seconds=[]
                         for seed in seeds:
                             start=perf_counter()
                             image=render_stokes(scene,seed=seed,spp=band["spp"])
                             render_seconds.append(perf_counter()-start)
                             arrays[f"{base}_seed{seed}_raw"]=image
                             if native_temperature:
+                                start=perf_counter()
                                 emitted=render_stokes(emission_scene,seed=seed,spp=band["spp"])
+                                emission_render_seconds.append(perf_counter()-start)
                                 arrays[f"{base}_seed{seed}_emission"]=emitted
                                 if emission_sum is None:
                                     emission_sum=emitted.copy()
@@ -573,7 +601,8 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                         ensemble=raw_sum/len(seeds)
                         condition={**result,"illumination":illumination,"cloud_cases":[],
                                    "timing":{"scene_build_seconds":build_seconds,
-                                             "render_seconds":render_seconds}}
+                                             "render_seconds":render_seconds,
+                                             "emission_render_seconds":emission_render_seconds}}
                         cloud_scenarios=scenarios
                         for ci,scenario in enumerate(cloud_scenarios):
                             def observed(image,source=None):
