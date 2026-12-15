@@ -10,6 +10,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 from scripts.source_acquisition import checked_input_file, read_bounded_file, sha256_file
+from benchmarks.foam_mass_history import read_retained_audit
 
 MESH_FILES = ("points", "faces", "owner", "neighbour", "boundary")
 
@@ -129,11 +130,7 @@ def export(case, output, *, max_source_bytes, max_vtu_bytes, max_cells, max_poin
     source_digests = {name: sha256_file(path) for name,path in files.items()}
     log_digest = sha256_file(case/"log.foamRun")
     audit_path = case/"mass-audit.json"
-    audit_digest = sha256_file(audit_path)
-    audit = json.loads(read_bounded_file(audit_path,max_bytes=16*1024**2))
-    if (audit["passed"] is not True or audit["scope"] != "vehicle retained-stick inventory, rounded native log counters"
-            or audit["source_sha256"] != log_digest):
-        raise ValueError("Require matching passed native dust mass audit")
+    _, audit_digest = read_retained_audit(audit_path,native_log_sha256=log_digest)
     with TemporaryDirectory(prefix="dustphysics-mesh-audit-") as tmp:
         scratch = Path(tmp)
         log = scratch/"checkMesh.log"

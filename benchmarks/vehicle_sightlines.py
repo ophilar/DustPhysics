@@ -12,6 +12,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from benchmarks.foam_pulse_optics import spectrum, snapshot_paths
+from benchmarks.foam_mass_history import read_retained_audit
 from dustphysics.coupling import UniformGrid, ParcelBins, read_foam_inventory, spatial_optics
 from scripts.source_acquisition import read_bounded_file, sha256_file
 from dustphysics.transport import direct_spectral_sightline
@@ -80,9 +81,7 @@ def audited_snapshot(path, label, time, state, native_counts, *, require_tempera
 def iter_audited_vehicle(args):
     """Stream native states through the single existing mass/count gate."""
     resolve_snapshot(args)
-    audit=json.loads(read_bounded_file(args.mass_audit,max_bytes=16*1024**2))
-    if not audit["passed"] or audit["scope"]!="vehicle retained-stick inventory, rounded native log counters" or audit["source_sha256"]!=sha256_file(args.native_log):
-        raise ValueError("Require passed mass audit for this exact native log")
+    audit,_=read_retained_audit(args.mass_audit,native_log_sha256=sha256_file(args.native_log))
     states={s["time_s"]:s for s in audit["states"]}
     counts={s["time_s"]:{k:v for k,v in s.items() if k!="time_s"} for s in audit["parcel_counts"]}
     for label,time,path in args.snapshot_series:

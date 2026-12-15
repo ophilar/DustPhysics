@@ -8,6 +8,7 @@ from math import fsum
 from dataclasses import asdict
 
 from dustphysics.mass_history import MassState, audit_mass_history
+from scripts.source_acquisition import read_bounded_file
 
 NUMBER = r"[0-9.eE+-]+"
 TIME = re.compile(r"^Time = ("+NUMBER+r")s\s*$")
@@ -17,6 +18,20 @@ PATCH = re.compile(r"^\s*Parcel fate \(number, mass\)\s*:\s*patch (\S+)\s*$")
 COUNT = re.compile(r"^\s*Current number of parcels\s*=\s*(\d+)\s*$")
 FATE = re.compile(r"^\s*- (escape|stick)\s*=\s*(\d+),\s*("+NUMBER+r")\s*$")
 PATCHES = {"walls", "lowerInlet", "upperInlet", "outlet"}
+
+
+RETAINED_SCOPE = "vehicle retained-stick inventory, rounded native log counters"
+
+
+def read_retained_audit(path, *, native_log_sha256):
+    """Read and authenticate the exact bytes of a passed retained-stick audit."""
+    raw = read_bounded_file(path, max_bytes=16*1024**2)
+    audit = json.loads(raw)
+    if (not isinstance(audit,dict) or audit.get("passed") is not True
+            or audit.get("scope") != RETAINED_SCOPE
+            or audit.get("source_sha256") != native_log_sha256):
+        raise ValueError("Require passed mass audit for this exact native log")
+    return audit, hashlib.sha256(raw).hexdigest()
 
 
 def parse_history(text, *, allow_inlet_escape=False, vehicle_source_count=None, include_counts=False):
@@ -152,7 +167,7 @@ def main(argv=None):
                          vehicle_source_count=vehicle_count,include_counts=vehicle_count is not None)
     states, counts = result if vehicle_count is not None else (result,None)
     report=audit_mass_history(states,absolute_kg=a.absolute_kg,relative=a.relative)
-    report.update(scope=("vehicle retained-stick inventory, rounded native log counters" if vehicle_count is not None else "mineral-pulse injectionChannel, rounded native log counters" if a.allow_inlet_escape
+    report.update(scope=(RETAINED_SCOPE if vehicle_count is not None else "mineral-pulse injectionChannel, rounded native log counters" if a.allow_inlet_escape
                          else "unchanged upstream injectionChannel, rounded native log counters"),
                   source_sha256=hashlib.sha256(raw).hexdigest(),
                   absolute_kg=a.absolute_kg,relative=a.relative,
