@@ -190,33 +190,27 @@ jobs:
           github-token: ${{ github.token }}
           path: vehicle-artifact
       - name: Record archived carrier field and mesh digests for convergence
-        if: matrix.source_run_id || github.event_name == 'workflow_run'
         working-directory: vehicle-artifact/native-particle-evidence
         run: |
           set -euo pipefail
           { find constant/polyMesh -type f -print0; printf '%s\0' constant/physicalProperties constant/momentumTransport; find . -regextype posix-extended -type f -regex '\./[0-9][^/]*/(U|p|k|omega|nut)(\.gz)?' -print0; } | LC_ALL=C sort -z | xargs -0 sha256sum > "$GITHUB_WORKSPACE/carrier-fields.sha256"
           test -s "$GITHUB_WORKSPACE/carrier-fields.sha256"
           sha256sum "$GITHUB_WORKSPACE/carrier-fields.sha256"
-      - name: Identify available particle replay
-        id: replay
+      - name: Require complete particle replay inputs
         run: |
-          if test -f vehicle-artifact/native-particle-evidence-dust/dust-source.json; then
-            echo 'dust=true' >> "$GITHUB_OUTPUT"
-          else
-            echo 'dust=false' >> "$GITHUB_OUTPUT"
-            echo '::notice::Carrier-only artifact: no dust replay to analyze.'
-          fi
-      - if: steps.replay.outputs.dust == 'true'
-        run: python -m pip install --require-hashes --only-binary=':all:' -r locks/eradiate.txt
-      - if: steps.replay.outputs.dust == 'true'
-        run: python -m scripts.fetch_lwir_data --output longwave-evidence --max-download-bytes 20000000 --max-uncompressed-bytes 100000000
-      - if: steps.replay.outputs.dust == 'true'
-        name: Audit actual native dust inventory
+          set -euo pipefail
+          base=vehicle-artifact/native-particle-evidence-dust
+          for file in dust-source.json mass-audit.json log.foamRun log.foamToVTK; do
+            test -s "$base/$file"
+          done
+          [[ -n "$(find "$base/VTK/lagrangian" -type f -name '*.vtk' -print -quit)" ]]
+      - run: python -m pip install --require-hashes --only-binary=':all:' -r locks/eradiate.txt
+      - run: python -m scripts.fetch_lwir_data --output longwave-evidence --max-download-bytes 20000000 --max-uncompressed-bytes 100000000
+      - name: Audit actual native dust inventory
         run: |
           base=vehicle-artifact/native-particle-evidence-dust
           python -m benchmarks.foam_mass_history --source "$base/log.foamRun" --vehicle-source "$base/dust-source.json" --output vehicle-mass-audit.json --absolute-kg 5e-12 --relative 1e-5
-      - if: steps.replay.outputs.dust == 'true'
-        name: Evaluate the diagnostic sightlines on the selected native snapshot
+      - name: Evaluate the diagnostic sightlines on the selected native snapshot
         timeout-minutes: ${{ matrix.wavelength_nm == 'all' && 345 || 85 }}
         env:
           SNAPSHOT_LABEL: ${{ matrix.snapshot_label_s }}
@@ -238,8 +232,7 @@ jobs:
             physical_args+=(--ground-solar-reference reference/data/astm-g173-visible.json --ground-albedo 0.2)
           fi
           python -m benchmarks.vehicle_sightlines --artifact vehicle-artifact/native-particle-evidence-dust --config benchmarks/vehicle-sightlines.json --shortwave reference/data/di-biagio-2019-table4.json --longwave longwave-evidence/source.zip --mass-audit vehicle-mass-audit.json --output vehicle-sightlines.json --imaging-output vehicle-imaging-evidence --imaging-mode "${{ matrix.mode }}" "${wave_args[@]}" --imaging-profile "$PROFILE" "${time_args[@]}" "${physical_args[@]}"
-      - if: steps.replay.outputs.dust == 'true'
-        name: Generate offline scientific visualization
+      - name: Generate offline scientific visualization
         run: |
           set -euo pipefail
           if [[ -f vehicle-imaging-evidence/report.json ]]; then
@@ -252,7 +245,7 @@ jobs:
       - name: Sanitize artifact text
         if: always()
         run: node .github/scripts/sanitize-artifact-text.mjs
-      - if: always() && steps.replay.outputs.dust == 'true'
+      - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           retention-days: 1

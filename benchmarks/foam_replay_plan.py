@@ -131,7 +131,6 @@ def spectral_matrix(names, scene, replay):
         groups[key].update(nodes)
     complete=[]
     diagnostics=[]
-    responses=scene["imaging"]["cloud"]["spectral_responses"]
     plan=replay["particle_replay"]
     partial=set(plan["physical_profiles"]+plan["dense_profiles"]+plan["camera_profiles"]+[plan["time_profile"],"cloud_broad_dense","cloud_broad_ground_solar"])
     for (mode,profile,suffix),actual in sorted(groups.items()):

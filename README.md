@@ -71,7 +71,7 @@ For a complete cloud replay, generate an offline interactive HTML viewer and ope
 python -m benchmarks.view_cloud --evidence vehicle-imaging-evidence --output viewer.html --max-archive-bytes 268435456
 ```
 
-Each condition expands into full-Stokes and filter images with common intensity scales and rejection tables. The optical replay workflow also creates this viewer. For individual image arrays, use NumPy and Matplotlib:
+Each condition expands into full-Stokes and filter images with common intensity scales and rejection tables. The optical replay workflow also creates this viewer from complete particle evidence. For individual image arrays, use NumPy and Matplotlib:
 
 ```python
 import numpy as np
