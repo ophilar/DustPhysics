@@ -22,7 +22,7 @@ from benchmarks.vehicle_sightlines import iter_audited_vehicle
 from dustphysics.coupling import UniformGrid, ParcelBins, cell_solid_volumes
 from dustphysics.stokes_archive import load_stokes_frame
 from dustphysics.volume_preview import density_preview, display_level
-from scripts.source_acquisition import inspect_archive_file, read_bounded_file, sha256_file
+from scripts.source_acquisition import inspect_archive_file, read_bounded_file
 
 RERUN_VERSION="0.46.1"
 
@@ -262,7 +262,6 @@ def record(args):
     if not isfinite(args.parcel_display_radius_m) or args.parcel_display_radius_m<=0:
         raise ValueError("Require explicit positive parcel glyph radius")
     reports=load_camera_reports(args.evidence,max_archive_bytes=args.max_archive_bytes)
-    digest=sha256_file(args.mass_audit)
     config=json.loads(read_bounded_file(args.config,max_bytes=16*1024**2))
     grid=UniformGrid(**config["grid"])
     level=display_level(grid,max_voxels=args.max_voxels)
@@ -274,7 +273,6 @@ def record(args):
                            native_log=None,mass_audit=args.mass_audit,
                            require_temperature=getattr(args,"require_temperature",False))
     frames=images=0
-    native_log_digest=None
     with recording_file(rr,args.output):
         rr.log("world",rr.ViewCoordinates.RIGHT_HAND_Z_UP,static=True)
         rr.log("world/description",rr.TextDocument(
@@ -284,6 +282,10 @@ def record(args):
         for index,view in enumerate(config["views"]):
             log_camera_geometry(rr,f"world/configured_cameras/{index}",view,config["imaging"])
         for parcels,details in iter_audited_vehicle(source):
+            digest,native_log_digest=source.audit_identity
+            expected=getattr(args,"expected_audit_identity",None)
+            if expected is not None and source.audit_identity!=expected:
+                raise ValueError("Native evidence differs from the audited preview")
             if len(parcels)>args.max_points:
                 raise ValueError("Parcel display budget exceeded; no silent decimation")
             time=details["time_s"]
@@ -302,8 +304,6 @@ def record(args):
             if getattr(args,"hierarchy_directory",None) is not None:
                 from benchmarks.hierarchy_replay import read_audited_field
                 path=args.hierarchy_directory/(details["snapshot_sha256"]+".json")
-                if native_log_digest is None:
-                    native_log_digest=sha256_file(source.native_log)
                 field=read_audited_field(path,grid,details,digest,parcels=parcels,
                     native_log_sha256=native_log_digest,max_bytes=args.max_hierarchy_bytes)
                 volumes=field["volumes"]

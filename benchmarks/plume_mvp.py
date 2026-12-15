@@ -61,11 +61,15 @@ def run(args):
     # native scene objects remain local to an acquisition.
     from dustphysics.scattering import MiePreparation
     preparation=MiePreparation(max_entries=4096)
+    replay_source=source
     if labels=={series[-1]["snapshot_label_s"]}:
         stream=iter([(reference_moving,series[-1])])
     else:
-        stream=iter_audited_vehicle(native_args())
+        replay_source=native_args()
+        stream=iter_audited_vehicle(replay_source)
     for moving,details in stream:
+        if replay_source.audit_identity!=source.audit_identity:
+            raise ValueError("Native mass/count evidence changed since series audit")
         label=details["snapshot_label_s"]
         if label not in labels:
             continue
@@ -79,7 +83,8 @@ def run(args):
             native=root/"wavelengths"
             acquisition=SimpleNamespace(
                 artifact=args.artifact, snapshot_label_s=label,time_s=details["time_s"],
-                mass_audit=args.mass_audit,config=args.config,shortwave=args.shortwave,
+                mass_audit=args.mass_audit,audit_identity=source.audit_identity,
+                config=args.config,shortwave=args.shortwave,
                 longwave=args.longwave,output=root/"sightlines.json",imaging_output=native,
                 imaging_mode=mode,imaging_profile=PROFILE,imaging_all_wavelengths=True,
                 imaging_variant=args.variant,imaging_wheel=args.wheel,
@@ -99,6 +104,7 @@ def run(args):
         raise ValueError("Incomplete requested camera timeline")
     viewer=SimpleNamespace(artifact=args.artifact,mass_audit=args.mass_audit,
         config=args.config,output=args.output/"plume.rrd",evidence=reports,
+        expected_audit_identity=source.audit_identity,
         max_archive_bytes=args.max_archive_bytes,max_frame_bytes=args.max_frame_bytes,
         max_points=args.max_points,max_voxels=args.max_voxels,
         parcel_display_radius_m=args.parcel_display_radius_m,

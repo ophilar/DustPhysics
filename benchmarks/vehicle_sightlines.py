@@ -81,10 +81,17 @@ def audited_snapshot(path, label, time, state, native_counts, *, require_tempera
 def iter_audited_vehicle(args):
     """Stream native states through the single existing mass/count gate."""
     resolve_snapshot(args)
-    audit,_=read_retained_audit(args.mass_audit,native_log_sha256=sha256_file(args.native_log))
+    native_log_sha256=sha256_file(args.native_log)
+    audit,mass_audit_sha256=read_retained_audit(args.mass_audit,native_log_sha256=native_log_sha256)
     states={s["time_s"]:s for s in audit["states"]}
     counts={s["time_s"]:{k:v for k,v in s.items() if k!="time_s"} for s in audit["parcel_counts"]}
+    if (len(states)!=len(audit["states"]) or len(counts)!=len(audit["parcel_counts"])
+            or states.keys()!=counts.keys()):
+        raise ValueError("Require unique matching native mass and count times")
+    args.audit_identity=(mass_audit_sha256,native_log_sha256)
     for label,time,path in args.snapshot_series:
+        if time not in states:
+            raise ValueError("Snapshot time missing from native mass/count audit")
         if getattr(args,"require_temperature",False):
             yield audited_snapshot(path,label,time,states[time],counts[time],require_temperature=True)
         else:
@@ -115,6 +122,7 @@ def run(args):
 
 def _run_audited(args,moving,series,reference_moving,*,resource_budget=None,preparation=None):
     """Reuse an already audited state from the same native-series workflow."""
+    mass_audit_sha256,native_log_sha256=args.audit_identity
     reference=series[-1]
     selected, = (item for item in series if item["snapshot_label_s"]==args.snapshot_label_s
                   and item["time_s"]==args.time_s)
@@ -218,17 +226,17 @@ def _run_audited(args,moving,series,reference_moving,*,resource_budget=None,prep
     reuse_path=getattr(args,"imaging_reuse_hierarchy",None)
     if reuse_path is not None:
         from benchmarks.hierarchy_replay import read_audited_field
-        reconstruction=read_audited_field(reuse_path,grid,selected,sha256_file(args.mass_audit),
+        reconstruction=read_audited_field(reuse_path,grid,selected,mass_audit_sha256,
             parcels=(p for row in bins.cells.values() for p in row),
-            native_log_sha256=sha256_file(args.native_log),
+            native_log_sha256=native_log_sha256,
             max_bytes=args.imaging_max_hierarchy_bytes,expected_sha256=args.imaging_hierarchy_sha256,
             thermal=bool(controls.get("native_temperature")))
     elif reconstruction_path is not None:
         from benchmarks.hierarchy_replay import prepare_audited_field,persist_field
         spec=json.loads(read_bounded_file(reconstruction_path,max_bytes=1024**2))
         reconstruction=prepare_audited_field(bins,grid,spec,args.imaging_fluid_mesh,
-            inventory=selected,mass_audit_sha256=sha256_file(args.mass_audit),
-            native_log_sha256=sha256_file(args.native_log),
+            inventory=selected,mass_audit_sha256=mass_audit_sha256,
+            native_log_sha256=native_log_sha256,
             thermal=bool(controls.get("native_temperature")),
             transfer_budget=args.imaging_sparse_transfer_bytes)
         persist_field(reconstruction,args.imaging_hierarchy_dir)
@@ -242,7 +250,7 @@ def _run_audited(args,moving,series,reference_moving,*,resource_budget=None,prep
             "exported_mass_kg":selected["inventory"]["total"]["export_kg"],
             "airborne_mass_kg":selected["inventory"]["airborne"]["export_kg"],
             "deposited_mass_kg":selected["inventory"]["deposited"]["export_kg"],"time_s":args.time_s,
-            "mass_audit_sha256":sha256_file(args.mass_audit),
+            "mass_audit_sha256":mass_audit_sha256,
             "occupied_cells":occupied_cells,"views":rays}
     if reconstruction is not None:
         report["reconstruction"]=reconstruction["receipt"]
