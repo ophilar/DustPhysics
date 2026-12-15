@@ -121,10 +121,12 @@ def prepare_audited_field(bins, grid, spec, mesh_path, *, inventory, mass_audit_
     mesh_audit=None
     mesh_audit_digest=None
     if mesh_path.is_dir():
-        from benchmarks.export_fluid_mesh import verify_exported_mesh
+        from benchmarks.export_fluid_mesh import check_mesh_count_budget, verify_exported_mesh
         mesh_path,mesh_audit,mesh_audit_digest=verify_exported_mesh(
             mesh_path,mesh_sha256=spec['mesh_sha256'],native_log_sha256=native_log_sha256,
             mass_audit_sha256=mass_audit_sha256,max_mesh_file_bytes=limit)
+        check_mesh_count_budget(mesh_audit['counts'],
+            max_cells=spec['geometry']['max_cells'],max_points=spec['geometry']['max_points'])
     if type(limit) is not int or not 0<mesh_path.stat().st_size<=limit:
         raise ValueError("Native mesh file budget exceeded")
     if (spec['native_log_sha256']!=native_log_sha256 or
@@ -170,16 +172,12 @@ def persist_field(field, directory):
         raise ValueError("Invalid audited snapshot digest")
     path=directory/(snapshot+'.json')
     partial=path.with_suffix('.partial')
-    with partial.open('x') as stream:
-        try:
+    stream=partial.open('x')
+    try:
+        with stream:
             json.dump(payload,stream,allow_nan=False,separators=(',',':'))
             stream.flush()
             os.fsync(stream.fileno())
-        except BaseException:
-            stream.close()
-            partial.unlink()
-            raise
-    try:
         os.link(partial,path)
     finally:
         partial.unlink()

@@ -51,6 +51,15 @@ def checked_mesh_counts(log):
     return counts
 
 
+def check_mesh_count_budget(counts, *, max_cells, max_points):
+    """Apply the same audited count limits before either native mesh read."""
+    if any(type(n) is not int or n < 1 for n in (max_cells,max_points)):
+        raise ValueError("Require positive mesh resource budgets")
+    if any(type(counts.get(name)) is not int or not 0 < counts[name] <= limit
+           for name,limit in (("cells",max_cells),("points",max_points))):
+        raise ValueError("Audited mesh count budget exceeded")
+
+
 def read_static_mesh(files, counts, *, max_source_bytes, max_cells, max_points):
     """Stage only original topology files; read a single internal VTK block.
 
@@ -59,10 +68,9 @@ def read_static_mesh(files, counts, *, max_source_bytes, max_cells, max_points):
     check, not a proof that VTK coordinates exactly equal native scalars.
     """
     import vtk
-    if any(type(n) is not int or n < 1 for n in (max_source_bytes,max_cells,max_points)):
+    if type(max_source_bytes) is not int or max_source_bytes < 1:
         raise ValueError("Require positive mesh resource budgets")
-    if not 0 < counts["cells"] <= max_cells or not 0 < counts["points"] <= max_points:
-        raise ValueError("Audited mesh count budget exceeded")
+    check_mesh_count_budget(counts,max_cells=max_cells,max_points=max_points)
     if set(files) != set(MESH_FILES):
         raise ValueError("Require complete native mesh topology")
     if sum(p.stat().st_size for p in files.values()) > max_source_bytes:
