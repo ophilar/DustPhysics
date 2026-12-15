@@ -174,8 +174,29 @@ command, not alternative physics engines.
 
 Use the existing reviewed wheel arguments for sparse imaging. Reconstruction
 requires a caller-reviewed conforming native fluid mesh with the exact mesh
-and native log SHA-256 identities. The reconstruction spec supplies these
-keys:
+and native log SHA-256 identities. For a fresh completed static dust case,
+load the same reviewed OpenFOAM environment and export the original internal
+mesh (no carrier fields required):
+
+```bash
+python -m benchmarks.export_fluid_mesh --case vehicle-wake-evidence-dust \
+  --output fluid-mesh-evidence --max-source-bytes SOURCE_BYTES \
+  --max-vtu-bytes VTU_BYTES --max-cells CELLS --max-points POINTS \
+  --check-timeout-s SECONDS
+```
+
+Replace the uppercase resource limits with explicit available budgets.
+The command runs native `checkMesh -latestTime -allTopology -allGeometry`
+on the static case, requires its successful audit and the matching passed
+mass audit, and checks VTK cell and point counts against the native log.
+It writes `fluid-mesh.vtu`, `checkMesh.log` and `mesh-audit.json` in a new
+directory. Use the reviewed receipt's `mesh_sha256` and
+`native_log_sha256` in the reconstruction specification and supply the
+VTU via `--imaging-fluid-mesh`. Source topology digests and converted
+coordinate type are retained. Count parity does not certify coordinate
+rounding or the reconstruction geometry gate; actual DrivAer conversion
+and wall admission still require qualification. The reconstruction spec
+supplies these keys:
 
 - `native_log_sha256`, `mesh_sha256`, `max_mesh_file_bytes`.
 - `geometry`: `clearance_m`, `max_cells`, `max_points`,
