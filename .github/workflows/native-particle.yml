@@ -96,7 +96,7 @@ jobs:
             thermal-particle-evidence/VTK/lagrangian/**
             thermal-particle-evidence/thermal-audit.json
       - name: Run broad prescribed population on the selected native carrier
-        if: ${{ inputs.thermal_only != true }}
+        if: ${{ github.event.inputs.thermal_only != 'true' }}
         # Independent sampling refinement: same 64 size classes and source mass,
         # 32x nominal parcel rate versus the admitted 8x population. Keep
         # actual exported counts and native carrier identity in the audit.
@@ -105,7 +105,7 @@ jobs:
         if: always()
         run: node .github/scripts/sanitize-artifact-text.mjs
       - name: Identify broad source for the downstream admission matrix
-        if: ${{ inputs.thermal_only != true }}
+        if: ${{ github.event.inputs.thermal_only != 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           retention-days: 1
@@ -113,7 +113,7 @@ jobs:
           name: native-particle-broad-population
           path: native-particle-evidence-dust/dust-source.json
           if-no-files-found: error
-      - if: ${{ always() && inputs.thermal_only != true }}
+      - if: ${{ always() && github.event.inputs.thermal_only != 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           retention-days: 1
