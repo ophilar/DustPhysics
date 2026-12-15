@@ -18,7 +18,7 @@ import numpy as np
 from scipy.stats import t
 
 from dustphysics.imaging import CPU_VARIANT, CUDA_VARIANT
-from benchmarks.vehicle_imaging import acquisition_conditions, acquisition_profile
+from benchmarks.vehicle_imaging import acquisition_conditions, acquisition_profile, acquisition_backend
 from scripts.source_acquisition import read_bounded_file, inspect_archive_file, sha256_file
 
 RAW = re.compile(r"(.+)_seed([0-9]+)_(raw|target|background|clean|emission)$")
@@ -27,9 +27,13 @@ MATCH_FIELDS = ("loading_model","loading_cases","scope","mode","profile",
                 "snapshot","grid","configuration","packages","objective","wavelength_nm")
 
 
-def condition_identity(report):
-    """Match geometry, source, loading and exact acquisition profile."""
-    return {key:report[key] for key in MATCH_FIELDS}
+def condition_identity(report,axis="device"):
+    """Match source, geometry and controls, excluding only varied diagnostics."""
+    identity={key:report[key] for key in MATCH_FIELDS}
+    if axis=="reconstruction":
+        identity["loading_cases"]=[{k:v for k,v in case.items() if k!="max_cell_solid_fraction"}
+                                   for case in identity["loading_cases"]]
+    return identity
 
 
 def raw_groups(names):
@@ -142,20 +146,42 @@ def open_evidence(path,max_archive_bytes):
 
 def comparison_identity(reference, candidate, axis):
     """Vary exactly one backend axis; preserve every other physical control."""
-    a,b=(report.get("optical_storage","dense") for report in (reference,candidate))
+    ra,rb=(acquisition_backend(report) for report in (reference,candidate))
+    a,b=ra["optical_storage"],rb["optical_storage"]
     va,vb=(report.get("native_variant") for report in (reference,candidate))
+    sparse_modes=("exact_level_zero_sparse","adaptive_hierarchy_sparse")
+    for backend in (ra,rb):
+        storage=backend["optical_storage"]
+        digest=backend["hierarchy_sha256"]
+        if storage=="adaptive_hierarchy_sparse":
+            if not isinstance(digest,str) or not re.fullmatch(r"[a-f0-9]{64}",digest):
+                raise ValueError("Adaptive comparison requires pinned hierarchy evidence")
+        elif digest is not None:
+            raise ValueError("Unexpected adaptive hierarchy evidence")
+        if storage=="dense" and backend["sparse_majorant"] is not None:
+            raise ValueError("Dense reference cannot have a sparse majorant")
     if axis=="device":
         if (va,vb)!=(CPU_VARIANT,CUDA_VARIANT):
             raise ValueError("Require explicit CPU reference and CUDA candidate")
-        if a!=b or a not in ("dense","exact_level_zero_sparse"):
-            raise ValueError("Device comparison requires matched optical storage")
+        if ra!=rb or a not in ("dense",*sparse_modes):
+            raise ValueError("Device comparison requires matched optical storage, hierarchy and tracking")
         return "cpu","cuda"
+    if va!=vb or va not in (CPU_VARIANT,CUDA_VARIANT):
+        raise ValueError("Backend comparison requires the same native variant")
     if axis=="storage":
-        if va!=vb or va not in (CPU_VARIANT,CUDA_VARIANT):
-            raise ValueError("Storage comparison requires the same native variant")
-        if (a,b)!=("dense","exact_level_zero_sparse"):
-            raise ValueError("Require dense reference and exact level-zero sparse candidate")
+        if (a,b)!=("dense","exact_level_zero_sparse") or rb["sparse_majorant"] is not None:
+            raise ValueError("Require dense reference and exact level-zero sparse candidate with matched global tracking")
         return "dense","sparse"
+    if axis=="reconstruction":
+        if (a,b)!=sparse_modes or ra["sparse_majorant"] is not None or rb["sparse_majorant"] is not None:
+            raise ValueError("Require exact sparse reference and adaptive sparse candidate with global tracking")
+        return "exact","adaptive"
+    if axis=="majorant":
+        if a!=b or a not in sparse_modes or ra["hierarchy_sha256"]!=rb["hierarchy_sha256"]:
+            raise ValueError("Majorant comparison requires matched sparse storage and hierarchy")
+        if ra["sparse_majorant"] is not None or rb["sparse_majorant"] is None:
+            raise ValueError("Require global reference and local sparse majorant candidate")
+        return "global_majorant","local_majorant"
     raise ValueError("Unknown native comparison axis")
 
 
@@ -174,7 +200,7 @@ def compare(cpu_dir,gpu_dir,*,planned_config,mode,profile,wavelength_nm,
             raise ValueError("Native report differs from independently supplied acquisition plan")
     if not cpu.get("native_wheel") or cpu["native_wheel"]!=gpu.get("native_wheel"):
         raise ValueError("Native acquisitions must use the same verified native wheel")
-    if condition_identity(cpu)!=condition_identity(gpu):
+    if condition_identity(cpu,axis)!=condition_identity(gpu,axis):
         raise ValueError("Native acquisitions differ in physical or numerical configuration")
     with ZipFile(raw_a) as a, ZipFile(raw_b) as b:
         groups_a,groups_b=(raw_groups(name.removesuffix(".npy") for name in archive.namelist())
@@ -201,10 +227,10 @@ def compare(cpu_dir,gpu_dir,*,planned_config,mode,profile,wavelength_nm,
                    for name in keys)
             results[key]={"seed_count":len(keys),"critical_t":critical,
                           **paired_bound_stream(pairs,absolute=absolute,relative=relative,critical=critical)}
-    if axis=="storage":
+    if axis!="device":
         for row in results.values():
-            row["mean_dense_I"]=row.pop("mean_cpu_I")
-            row["mean_sparse_I"]=row.pop("mean_cuda_I")
+            row[f"mean_{reference_label}_I"]=row.pop("mean_cpu_I")
+            row[f"mean_{candidate_label}_I"]=row.pop("mean_cuda_I")
     receipt={"scope":"paired-seed simultaneous raw Stokes equivalence screen",
             "comparison_axis":axis,
             "passed":all(row["passed"] for row in results.values()),
@@ -214,14 +240,15 @@ def compare(cpu_dir,gpu_dir,*,planned_config,mode,profile,wavelength_nm,
             "radiance_units":cpu["radiance_units"],"absolute_margin":absolute,
             "relative_margin":relative,"confidence":confidence,"comparisons":n_tests,
             "acquisitions":results}
-    if axis=="storage":
+    receipt["backends"]={reference_label:acquisition_backend(cpu),candidate_label:acquisition_backend(gpu)}
+    if axis!="device":
         receipt["native_variant"]=cpu["native_variant"]
         receipt["recorded_model_preparation"]={
-            "dense":cpu.get("model_preparation"),
-            "sparse":gpu.get("model_preparation")}
+            reference_label:cpu.get("model_preparation"),
+            candidate_label:gpu.get("model_preparation")}
         receipt["recorded_cloud_timings"]={
             label:[view.get("timing") for view in report["views"]]
-            for label,report in (("dense",cpu),("sparse",gpu))}
+            for label,report in ((reference_label,cpu),(candidate_label,gpu))}
         receipt["performance_scope"]="Recorded per-run observations; not peak memory or repeated timing qualification"
     return receipt
 
@@ -231,9 +258,13 @@ def main():
     reference=p.add_mutually_exclusive_group(required=True)
     reference.add_argument("--cpu",type=Path)
     reference.add_argument("--dense",type=Path)
+    reference.add_argument("--exact",type=Path)
+    reference.add_argument("--global-majorant",type=Path)
     candidate=p.add_mutually_exclusive_group(required=True)
     candidate.add_argument("--cuda",type=Path)
     candidate.add_argument("--sparse",type=Path)
+    candidate.add_argument("--adaptive",type=Path)
+    candidate.add_argument("--local-majorant",type=Path)
     for key in ("config","output"):
         p.add_argument("--"+key,type=Path,required=True)
     for key in ("absolute","relative","confidence"):
@@ -243,11 +274,15 @@ def main():
     p.add_argument("--profile",required=True)
     p.add_argument("--wavelength-nm",type=int,required=True)
     args=p.parse_args()
-    if (args.cpu is None)!=(args.cuda is None):
-        p.error("Use --cpu with --cuda, or --dense with --sparse")
-    axis="device" if args.cpu is not None else "storage"
+    pairs=(("device",args.cpu,args.cuda),("storage",args.dense,args.sparse),
+           ("reconstruction",args.exact,args.adaptive),("majorant",args.global_majorant,args.local_majorant))
+    selected=[(axis,reference,candidate) for axis,reference,candidate in pairs
+              if reference is not None and candidate is not None]
+    if len(selected)!=1:
+        p.error("Use a matched CPU/CUDA, dense/sparse, exact/adaptive or global/local majorant pair")
+    axis,reference,candidate=selected[0]
     plan=json.loads(read_bounded_file(args.config,max_bytes=16*1024**2))
-    result=compare(args.cpu or args.dense,args.cuda or args.sparse,planned_config=plan,mode=args.mode,profile=args.profile,
+    result=compare(reference,candidate,planned_config=plan,mode=args.mode,profile=args.profile,
                    wavelength_nm=args.wavelength_nm,absolute=args.absolute,relative=args.relative,
                    confidence=args.confidence,max_archive_bytes=args.max_archive_bytes,axis=axis)
     with args.output.open("x") as stream:

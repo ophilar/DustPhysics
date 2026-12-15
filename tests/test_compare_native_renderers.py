@@ -100,3 +100,26 @@ class NativeRendererComparisonTests(unittest.TestCase):
         result=paired_bound_stream(zip(a,b,strict=True),absolute=.01,relative=.1,critical=3)
         self.assertAlmostEqual(result["maximum_upper_bound_to_margin"],float(expected.max()),places=12)
         self.assertAlmostEqual(result["maximum_paired_standard_error"],float(se.max()),places=12)
+
+    def test_reconstruction_and_majorant_comparison_axes(self):
+        from benchmarks.compare_native_renderers import comparison_identity,condition_identity
+        exact={"native_variant":CPU_VARIANT,"optical_storage":"exact_level_zero_sparse"}
+        adaptive={**exact,"optical_storage":"adaptive_hierarchy_sparse",
+                  "reconstruction":{"field_sha256":"a"*64}}
+        self.assertEqual(comparison_identity(exact,adaptive,"reconstruction"),("exact","adaptive"))
+        self.assertEqual(comparison_identity(adaptive,{**adaptive,"native_variant":CUDA_VARIANT},"device"),("cpu","cuda"))
+        local={**adaptive,"sparse_majorant":{"resolution":[4,4,4],"max_bytes":256,"max_overlaps":1000}}
+        self.assertEqual(comparison_identity(adaptive,local,"majorant"),("global_majorant","local_majorant"))
+        with self.assertRaisesRegex(ValueError,"pinned hierarchy"):
+            comparison_identity(exact,{**adaptive,"reconstruction":{}},"reconstruction")
+        with self.assertRaisesRegex(ValueError,"global tracking"):
+            comparison_identity(exact,local,"reconstruction")
+        with self.assertRaisesRegex(ValueError,"matched sparse storage and hierarchy"):
+            comparison_identity(exact,local,"majorant")
+        with self.assertRaisesRegex(ValueError,"matched optical storage"):
+            comparison_identity(adaptive,{**local,"native_variant":CUDA_VARIANT},"device")
+        report={key:None for key in MATCH_FIELDS}
+        report["loading_cases"]=[{"factor":1.,"max_cell_solid_fraction":.1}]
+        other={**report,"loading_cases":[{"factor":1.,"max_cell_solid_fraction":.2}]}
+        self.assertEqual(condition_identity(report,"reconstruction"),condition_identity(other,"reconstruction"))
+        self.assertNotEqual(condition_identity(report),condition_identity(other))
