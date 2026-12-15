@@ -44,3 +44,31 @@ class HierarchyReplayTests(unittest.TestCase):
             population_fields(Grid(),{(0,(1,1,1)):{1.:1.}},False)
         with self.assertRaisesRegex(ValueError,'temperature'):
             population_fields(Grid(),{(0,(1,1,1)):{(1e-6,0.):1.}},True)
+
+    def test_archive_round_trip_and_digest_guard(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from dataclasses import asdict
+        from benchmarks.hierarchy_replay import persist_field,read_field
+        grid=Grid()
+        inventory={"snapshot_sha256":"a"*64}
+        audit="b"*64
+        leaves={(0,(1,1,1)):{(1e-6,300.):2.}}
+        counts,volumes=population_fields(grid,leaves,True)
+        payload=dict(schema="dustphysics-hierarchy-v1",grid=asdict(grid),inventory=inventory,
+                     mass_audit_sha256=audit,mesh_sha256="c"*64,native_log_sha256="d"*64,
+                     thermal=True,selection={"solid_volume_m3":fsum(volumes.values())},
+                     leaves=[dict(level=0,cell=(1,1,1),populations=[[(1e-6,300.),2.]])])
+        with TemporaryDirectory() as tmp:
+            field=persist_field(dict(payload=payload),tmp)
+            path=Path(tmp)/("a"*64+".json")
+            digest=field["receipt"]["field_sha256"]
+            loaded=read_field(path,grid,inventory,audit,max_bytes=10000,expected_sha256=digest)
+            self.assertEqual(loaded["leaves"],leaves)
+            self.assertEqual(loaded["counts"],counts)
+            self.assertEqual(loaded["volumes"],volumes)
+            with self.assertRaisesRegex(ValueError,"digest mismatch"):
+                read_field(path,grid,inventory,audit,max_bytes=10000,expected_sha256="0"*64)
+            with self.assertRaises(FileExistsError):
+                persist_field(dict(payload=payload),tmp)
+            self.assertFalse(path.with_suffix(".partial").exists())

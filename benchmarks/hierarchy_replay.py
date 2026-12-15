@@ -37,6 +37,20 @@ def population_fields(grid, leaves, thermal):
     return counts,volumes
 
 
+def verify_population_conservation(parcels,leaves,thermal):
+    """Compare every represented population with the audited parcel input."""
+    before,after={},{}
+    for p in parcels:
+        key=population_key(p,thermal)
+        if p.multiplicity:
+            before.setdefault(key,[]).append(p.multiplicity)
+    for row in leaves.values():
+        for key,n in row.items():
+            if n:
+                after.setdefault(key,[]).append(n)
+    if set(before)!=set(after) or any(not isclose(fsum(before[k]),fsum(after[k]),rel_tol=1e-12,abs_tol=0.) for k in before):
+        raise ArithmeticError("Reconstruction population conservation failed")
+
 def prepare_field(parcels, grid, *, geometry, spec, thermal):
     """Select a field once, retain exact population identity, audit conservation."""
     start=perf_counter()
@@ -64,17 +78,7 @@ def prepare_field(parcels, grid, *, geometry, spec, thermal):
         admit_support=geometry.admit_support,admit_cell=geometry.admit_cell,
         preserve_temperature=thermal,**options)
     counts,volumes=population_fields(grid,leaves,thermal)
-    before,after={},{}
-    for p in parcels:
-        key=population_key(p,thermal)
-        if p.multiplicity:
-            before.setdefault(key,[]).append(p.multiplicity)
-    for row in leaves.values():
-        for key,n in row.items():
-            if n:
-                after.setdefault(key,[]).append(n)
-    if set(before)!=set(after) or any(not isclose(fsum(before[k]),fsum(after[k]),rel_tol=1e-12,abs_tol=0.) for k in before):
-        raise ArithmeticError("Reconstruction population conservation failed")
+    verify_population_conservation(parcels,leaves,thermal)
     receipt.update(preparation_seconds=perf_counter()-start,geometry_queries=geometry.queries,
                    solid_volume_m3=fsum(volumes.values()),thermal=thermal)
     return leaves,counts,volumes,receipt
@@ -87,12 +91,12 @@ def prepare_audited_field(bins, grid, spec, mesh_path, *, inventory, mass_audit_
     from scripts.source_acquisition import sha256_file
     import vtk
     mesh_path=Path(mesh_path)
-    if (spec['native_log_sha256']!=native_log_sha256 or
-            spec['mesh_sha256']!=sha256_file(mesh_path)):
-        raise ValueError("Mesh evidence identity differs from reviewed native replay")
     limit=spec['max_mesh_file_bytes']
     if type(limit) is not int or not 0<mesh_path.stat().st_size<=limit:
         raise ValueError("Native mesh file budget exceeded")
+    if (spec['native_log_sha256']!=native_log_sha256 or
+            spec['mesh_sha256']!=sha256_file(mesh_path)):
+        raise ValueError("Mesh evidence identity differs from reviewed native replay")
     if mesh_path.suffix=='.vtu':
         reader=vtk.vtkXMLUnstructuredGridReader()
     elif mesh_path.suffix=='.vtk':
@@ -101,8 +105,8 @@ def prepare_audited_field(bins, grid, spec, mesh_path, *, inventory, mass_audit_
         raise ValueError("Require audited native .vtu or .vtk fluid mesh")
     reader.SetFileName(str(mesh_path))
     reader.Update()
-    if reader.GetErrorCode()!=0:
-        raise ValueError("Native fluid mesh read failed")
+    if reader.GetErrorCode()!=0 or sha256_file(mesh_path)!=spec['mesh_sha256']:
+        raise ValueError("Native fluid mesh read failed or changed")
     geometry=FluidMeshAdmission(reader.GetOutput(),grid,**spec['geometry'])
     leaves,counts,volumes,receipt=prepare_field((p for row in bins.cells.values() for p in row),
                                                grid,geometry=geometry,spec=spec,thermal=thermal)
@@ -120,23 +124,52 @@ def persist_field(field, directory):
     directory=Path(directory)
     directory.mkdir(parents=True,exist_ok=True)
     payload=field['payload']
-    path=directory/(payload['inventory']['snapshot_sha256']+'.json')
-    with path.open('x') as stream:
-        json.dump(payload,stream,allow_nan=False,separators=(',',':'))
-    field['receipt']={k:payload[k] for k in ('schema','mesh_sha256','native_log_sha256','thermal','selection')}
-    field['receipt']['field_sha256']=sha256_file(path)
+    import os
+    import re
+    snapshot=payload['inventory']['snapshot_sha256']
+    if not re.fullmatch(r'[a-f0-9]{64}',snapshot):
+        raise ValueError("Invalid audited snapshot digest")
+    path=directory/(snapshot+'.json')
+    partial=path.with_suffix('.partial')
+    with partial.open('x') as stream:
+        try:
+            json.dump(payload,stream,allow_nan=False,separators=(',',':'))
+            stream.flush()
+            os.fsync(stream.fileno())
+        except BaseException:
+            stream.close()
+            partial.unlink()
+            raise
+    try:
+        os.link(partial,path)
+    finally:
+        partial.unlink()
+    field['receipt']=field_receipt(payload,sha256_file(path))
     return field
 
 
-def read_preview_field(path, grid, inventory, audit_digest, *, max_bytes):
-    """Load the exact replay field for this frame; reject unrelated geometry."""
-    from scripts.source_acquisition import read_bounded_file, sha256_file
-    payload=json.loads(read_bounded_file(path,max_bytes=max_bytes))
+def field_receipt(payload,digest):
+    receipt={k:payload[k] for k in ('schema','mesh_sha256','native_log_sha256','thermal','selection')}
+    receipt['field_sha256']=digest
+    return receipt
+
+
+def read_field(path, grid, inventory, audit_digest, *, max_bytes, expected_sha256=None):
+    """Load the exact replay field, optionally pinned to a reviewed digest."""
+    from hashlib import sha256
+    from scripts.source_acquisition import read_bounded_file
+    raw=read_bounded_file(path,max_bytes=max_bytes)
+    digest=sha256(raw).hexdigest()
+    if expected_sha256 is not None and digest!=expected_sha256:
+        raise ValueError("Reconstruction archive digest mismatch")
+    payload=json.loads(raw)
     expected_grid=json.loads(json.dumps(asdict(grid)))
     if (payload['schema']!='dustphysics-hierarchy-v1' or payload['grid']!=expected_grid
             or payload['inventory']!=inventory or payload['mass_audit_sha256']!=audit_digest):
         raise ValueError("Hierarchy evidence does not match audited frame/grid")
     thermal=payload['thermal']
+    if type(thermal) is not bool:
+        raise ValueError("Invalid archived thermal population mode")
     leaves={}
     for leaf in payload['leaves']:
         key=leaf['level'],tuple(leaf['cell'])
@@ -149,7 +182,13 @@ def read_preview_field(path, grid, inventory, audit_digest, *, max_bytes):
                 raise ValueError("Duplicate hierarchy population")
             row[population]=n
         leaves[key]=row
-    _,volumes=population_fields(grid,leaves,thermal)
+    counts,volumes=population_fields(grid,leaves,thermal)
     if not isclose(fsum(volumes.values()),payload['selection']['solid_volume_m3'],rel_tol=1e-12,abs_tol=0.):
         raise ValueError("Hierarchy preview volume disagrees with replay receipt")
-    return volumes,sha256_file(path)
+    return dict(leaves=leaves,counts=counts,volumes=volumes,payload=payload,
+                receipt=field_receipt(payload,digest))
+
+
+def read_preview_field(path, grid, inventory, audit_digest, *, max_bytes):
+    field=read_field(path,grid,inventory,audit_digest,max_bytes=max_bytes)
+    return field['volumes'],field['receipt']['field_sha256']

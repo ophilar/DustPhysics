@@ -8,7 +8,7 @@ import numpy as np
 from scripts.source_acquisition import read_bounded_file, inspect_archive_file
 from dustphysics.stokes_archive import StokesArchive, load_stokes_frame
 from benchmarks.compare_native_renderers import raw_groups, check_groups
-from benchmarks.vehicle_imaging import cloud_condition_inventory
+from benchmarks.vehicle_imaging import cloud_condition_inventory,acquisition_backend
 
 REPORT_BYTES=16*1024**2
 ARCHIVE_BYTES=256*1024**2
@@ -60,6 +60,7 @@ def run(root,output,mode,profile, *, solar_reference=None,max_archive_bytes=ARCH
     for report,other in shards.values():
         if (report["mode"]!=mode or report["profile"]!=profile
             or any(report[key]!=first[key] for key in provenance_fields)
+            or acquisition_backend(report)!=acquisition_backend(first)
             or set(other)!=set(cases)):
             raise ValueError("Unmatched spectral experiment provenance or conditions")
     waves=np.asarray(nodes,dtype=float)*1e-9
@@ -93,6 +94,9 @@ def run(root,output,mode,profile, *, solar_reference=None,max_archive_bytes=ARCH
             "radiance_units":("W m^-2 sr^-1" if physical_spectrum else "relative spectral integral in metres"),
             "input_provenance":{key:first[key] for key in provenance_fields},
             "conditions":[]}
+    report.update(acquisition_backend(first))
+    if "reconstruction" in first:
+        report["reconstruction"]=first["reconstruction"]
     output.mkdir()
     arrays=StokesArchive(output)
     shape=(first["configuration"]["imaging"]["film_height"],

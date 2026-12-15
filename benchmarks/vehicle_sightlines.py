@@ -216,7 +216,18 @@ def _run_audited(args,moving,series,reference_moving,*,resource_budget=None,prep
                      if sparse_majorant_path is not None else None)
     reconstruction=None
     reconstruction_path=getattr(args,"imaging_reconstruction_config",None)
-    if reconstruction_path is not None:
+    reuse_path=getattr(args,"imaging_reuse_hierarchy",None)
+    if reuse_path is not None:
+        from benchmarks.hierarchy_replay import read_field,verify_population_conservation
+        reconstruction=read_field(reuse_path,grid,selected,sha256_file(args.mass_audit),
+            max_bytes=args.imaging_max_hierarchy_bytes,expected_sha256=args.imaging_hierarchy_sha256)
+        thermal=bool(controls.get("native_temperature"))
+        if (reconstruction["payload"]["native_log_sha256"]!=sha256_file(args.native_log)
+                or reconstruction["payload"]["thermal"]!=thermal):
+            raise ValueError("Reused hierarchy differs from native replay identity")
+        verify_population_conservation((p for row in bins.cells.values() for p in row),
+                                       reconstruction["leaves"],thermal)
+    elif reconstruction_path is not None:
         from benchmarks.hierarchy_replay import prepare_audited_field,persist_field
         spec=json.loads(read_bounded_file(reconstruction_path,max_bytes=1024**2))
         reconstruction=prepare_audited_field(bins,grid,spec,args.imaging_fluid_mesh,
@@ -224,6 +235,7 @@ def _run_audited(args,moving,series,reference_moving,*,resource_budget=None,prep
             native_log_sha256=sha256_file(args.native_log),
             thermal=bool(controls.get("native_temperature")))
         persist_field(reconstruction,args.imaging_hierarchy_dir)
+    if reconstruction is not None:
         occupied_cells,rays=sightlines(reconstruction["counts"],grid,config["views"],hierarchical=True)
     report={"scope":"uncollided scene transmission only; no scattered radiance, thermal emission or polarization claim",
             "snapshot_sha256":selected["snapshot_sha256"],"snapshot_label_s":args.snapshot_label_s,
@@ -313,6 +325,9 @@ if __name__=="__main__":
     p.add_argument("--imaging-progressive-config",type=Path,
                    help="Bounded independent pilot/confirmation precision and total resource budget")
     p.add_argument("--imaging-sparse-majorant-config",type=Path)
+    p.add_argument("--imaging-reuse-hierarchy",type=Path)
+    p.add_argument("--imaging-hierarchy-sha256")
+    p.add_argument("--imaging-max-hierarchy-bytes",type=int)
     p.add_argument("--imaging-reconstruction-config",type=Path)
     p.add_argument("--imaging-fluid-mesh",type=Path)
     p.add_argument("--imaging-hierarchy-dir",type=Path,
@@ -326,6 +341,11 @@ if __name__=="__main__":
     if any(x is not None for x in fields) and (not all(x is not None for x in fields)
             or args.imaging_sparse_transfer_bytes is None or args.imaging_output is None):
         p.error("Adaptive replay requires reconstruction config, audited fluid mesh, hierarchy directory and sparse budget")
+    reuse=(args.imaging_reuse_hierarchy,args.imaging_hierarchy_sha256,args.imaging_max_hierarchy_bytes)
+    if any(x is not None for x in reuse) and (not all(x is not None for x in reuse)
+            or any(x is not None for x in fields) or args.imaging_sparse_transfer_bytes is None
+            or args.imaging_output is None or args.imaging_max_hierarchy_bytes<1):
+        p.error("Reuse requires archive, reviewed digest, positive file budget and sparse imaging; no new reconstruction inputs")
     if args.imaging_sparse_transfer_bytes is not None and (args.imaging_output is None
             or args.imaging_wheel is None or args.imaging_wheel_sha256 is None
             or args.imaging_sparse_transfer_bytes<1):
