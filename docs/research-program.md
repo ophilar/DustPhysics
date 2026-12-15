@@ -670,3 +670,22 @@ Independent inspection of report.json in artifacts 16190703814 (base), 161971858
 [Native wake 48126788670](https://github.com/ophilar/DustPhysics/actions/runs/48126788670) passed at 64 classes and 8x parcel sampling. Artifact 16199491729 SHA-256 f6995fdd2ecdb3fe0a262162f7f08d05fe759756687213e29e54142326dda935; marker 16197864909 SHA-256 4f1d95df4b57429bfa8236ddc344b16e81ad12b37f04b140e533f395a889444b. Final native log count 160944 parcels (not the saved snapshot count). Automatic optical replay 48131368676 passed the visible 520 nm ASTM transverse solar condition; artifact 16199819565 SHA-256 da350fc05e39322b90c157e1c50a6d8f763a87f72a278532c23b4f39125085c9. At 30m tau3/10, 50m tau3/10 ideal global rejection 51.1158/51.5387/50.9698/51.8489%; all four zero nonphysical source pixels, max nominal 95% fixed-angle halfwidth 0.1878 pp. Exact Mie 2240 misses, 2595699 hits; 64 phase tables, 12.23 MB phase cache payload. Differences from 24-class source are joint size-quadrature and spatial parcel sampling changes, not isolated morphology. Visible diffuse and thermal node, previous broadband, and larger ADDA results pending at checkpoint.
 
 Increase only the requested parcel-rate factor from 8 to 32 using the existing native workflow and unchanged canonical 64-class source. Expected final count by linear scaling ~644k, below the 1,000,000 VTK/phase parcel cap; actual counts and mass audit govern. Existing script reconstructs the carrier again with identical settings; compare carrier-field digests before attributing all differences solely to parcel sampling. Do not claim bitwise identical native flow until measured. This intentionally reuses the supported full native workflow instead of constructing a partial carrier from archived fields. Reuse automatic monochromatic optical replay and then run paired grid2 diagnostics against both 64-class wake artifacts before any further size or spatial refinement. No new numerical solver, fallback or approximation. Runtime verification pending.
+
+### Matched hierarchical reconstruction convergence checkpoint
+
+Commit [`926e3bd`](https://github.com/ophilar/DustPhysics/commit/926e3bd885d24c8daaf832b6c126952cdde09c30) extends the existing independent triangular-density benchmark with direct hierarchical traversal and posthoc coarsening. Both are evaluated against the integrated fine-cell kernel reference and separately against the analytic distribution, including omitted support. Two focused tests passed against an independently expanded reference; local reconstruction source prefix and benchmark/test blob hashes match the repository. Reproduce with:
+
+```bash
+python -m benchmarks.reconstruction_convergence --parcels 128 --seeds 113 114 --bandwidths-m .125 --max-contributions 1000000 --hierarchy-level 2 --hierarchy-l1 .25 --output convergence.json
+```
+
+Local synthetic two-seed run (fixed 12.5 cm kernel half-width, equal-size/equal-weight parcels, 4 m fluid box):
+
+| Fine spacing (m) | Mean fine truth L1 | Mean posthoc reference L1 | Mean direct reference L1 | Fine + posthoc (s) | Direct (s) |
+|---:|---:|---:|---:|---:|---:|
+| 0.5 | 0.47286 | 0.22975 | 0.16181 | 0.00199 | 0.00743 |
+| 0.25 | 0.87390 | 0.24459 | 0.15862 | 0.00280 | 0.01033 |
+| 0.125 | 1.21515 | 0.24859 | 0.16455 | 0.01042 | 0.04231 |
+| 0.0625 | 1.36739 | 0.24978 | 0.14292 | 0.04881 | 0.06787 |
+
+All eight paired configurations respected both estimated hierarchy L1 bounds; direct relative count error was zero at reported precision. The finest-resolution direct traversal took about 1.39 times the combined fine/posthoc time; direct measured distortion was lower, so this is not a matched achieved-error speed comparison. The increasing analytic error at fixed small sample count and bandwidth shows that resolution refinement alone is not density-estimator convergence. These timings exclude reference-error measurement, use the local CPU with two seeds, and are illustrative rather than qualified performance or plume evidence. Next: compare at matched achieved error and larger independent populations, profile repeated parent/child kernel evaluations, and preserve geometry admission. Native archived plume and GPU measurements remain separate gates.
