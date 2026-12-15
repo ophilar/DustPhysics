@@ -60,8 +60,24 @@ def tent_cell_weights(position, grid, bandwidth_m, *, max_cells, level=0):
     return {cell: w/total for cell, w in weights.items()}
 
 
+def population_key(parcel, preserve_temperature):
+    diameter = parcel.diameter_m
+    if not isfinite(diameter) or diameter <= 0 or not isfinite(parcel.multiplicity) or parcel.multiplicity < 0:
+        raise ValueError("Invalid parcel population")
+    if preserve_temperature:
+        temperature = getattr(parcel, "temperature_k", None)
+        if temperature is None or not isfinite(temperature) or temperature <= 0:
+            raise ValueError("Require positive finite parcel temperature")
+        return diameter, temperature
+    return diameter
+
+
+def solid_weight(population, preserve_temperature):
+    return (population[0] if preserve_temperature else population)**3
+
+
 def reconstruct_counts(parcels, grid, *, bandwidth, admit_support,
-                       max_parcels, max_contributions):
+                       max_parcels, max_contributions, preserve_temperature=False):
     """Sparse size-resolved multiplicities, preserving every admitted diameter.
 
     bandwidth(parcel) supplies physical half-widths. admit_support(parcel, h)
@@ -72,11 +88,14 @@ def reconstruct_counts(parcels, grid, *, bandwidth, admit_support,
     """
     if any(type(v) is not int or v < 1 for v in (max_parcels, max_contributions)):
         raise ValueError("Require positive reconstruction budgets")
+    if type(preserve_temperature) is not bool:
+        raise ValueError("Require boolean preserve_temperature")
     counts = {}
     used = 0
     for index, parcel in enumerate(parcels, 1):
         if index > max_parcels:
             raise ValueError("Parcel budget exceeded")
+        population = population_key(parcel, preserve_temperature)
         if not parcel.multiplicity:
             continue
         h = bandwidth(parcel)
@@ -90,9 +109,9 @@ def reconstruct_counts(parcels, grid, *, bandwidth, admit_support,
             if not isfinite(value) or value <= 0:
                 raise ArithmeticError("Weighted multiplicity not representable")
             row = counts.setdefault(cell, {})
-            pair = row.get(parcel.diameter_m)
+            pair = row.get(population)
             if pair is None:
-                row[parcel.diameter_m] = [value, 0.]
+                row[population] = [value, 0.]
             else:
                 current, correction = pair
                 combined = current + value
@@ -147,7 +166,7 @@ def neighbor_bandwidths(parcels, *, neighbors, min_width_m, max_width_m, max_par
     return result
 
 
-def adaptive_cells(counts, grid, *, max_level, relative_volume_l1, admit_cell):
+def adaptive_cells(counts, grid, *, max_level, relative_volume_l1, admit_cell, preserve_temperature=False):
     """Conservatively coarsen a sparse fine field into disjoint dyadic leaves.
 
     Keys are (level, cell); the represented side is 2**level fine cells.
@@ -158,19 +177,30 @@ def adaptive_cells(counts, grid, *, max_level, relative_volume_l1, admit_cell):
     admit_cell(level, cell) must certify the entire candidate leaf is fluid.
     This compresses an existing field, not an adaptive kernel traversal.
     """
-    if type(max_level) is not int or max_level < 0:
-        raise ValueError("Require nonnegative integer maximum level")
+    if type(max_level) is not int or not 0 <= max_level < min(grid.shape).bit_length():
+        raise ValueError("Invalid maximum dyadic level")
     if not isfinite(relative_volume_l1) or not 0 <= relative_volume_l1 <= 2:
         raise ValueError("Require relative L1 budget in [0, 2]")
     if any(n % (2**max_level) for n in grid.shape):
         raise ValueError("Grid shape must align with maximum dyadic level")
+    if type(preserve_temperature) is not bool:
+        raise ValueError("Require boolean preserve_temperature")
     leaves = {}
     for cell, row in counts.items():
         if len(cell) != 3 or any(type(i) is not int or not 0 <= i < n
                                  for i, n in zip(cell, grid.shape)):
             raise ValueError("Invalid fine cell index")
-        if any(not isfinite(d) or d <= 0 or not isfinite(v) or v < 0 for d, v in row.items()):
-            raise ValueError("Invalid population")
+        for key, number in row.items():
+            if preserve_temperature:
+                if not isinstance(key, tuple) or len(key) != 2:
+                    raise ValueError("Require diameter and temperature population key")
+                diameter, temperature = key
+                if not isfinite(temperature) or temperature <= 0:
+                    raise ValueError("Invalid thermal population")
+            else:
+                diameter = key
+            if not isfinite(diameter) or diameter <= 0 or not isfinite(number) or number < 0:
+                raise ValueError("Invalid population")
         positive = {d: v for d, v in row.items() if v}
         if positive:
             if not admit_cell(0, cell):
@@ -178,7 +208,7 @@ def adaptive_cells(counts, grid, *, max_level, relative_volume_l1, admit_cell):
             leaves[0, cell] = positive
     # The common pi/6 factor cancels. The ratio weights each exact size by
     # its represented solid volume, not the number of physical particles.
-    total = fsum(v*d**3 for row in leaves.values() for d, v in row.items())
+    total = fsum(v*solid_weight(d,preserve_temperature) for row in leaves.values() for d, v in row.items())
     if not isfinite(total) or (leaves and total <= 0):
         raise ArithmeticError("Unrepresentable solid volume")
     budget = relative_volume_l1*total
@@ -198,7 +228,7 @@ def adaptive_cells(counts, grid, *, max_level, relative_volume_l1, admit_cell):
                 continue
             sizes = {d for row in children.values() for d in row}
             merged = {d: fsum(row.get(d, 0.) for row in children.values()) for d in sizes}
-            error = fsum(d**3*(fsum(abs(row.get(d, 0.)-value/8)
+            error = fsum(solid_weight(d,preserve_temperature)*(fsum(abs(row.get(d, 0.)-value/8)
                                     for row in children.values())
                                +(8-len(children))*value/8)
                          for d, value in merged.items())
@@ -281,15 +311,7 @@ def direct_hierarchy(parcels, grid, *, bandwidth, admit_support, admit_cell,
     for index, parcel in enumerate(parcels, 1):
         if index > max_parcels:
             raise ValueError("Parcel budget exceeded")
-        diameter = parcel.diameter_m
-        if not isfinite(diameter) or diameter <= 0 or not isfinite(parcel.multiplicity) or parcel.multiplicity < 0:
-            raise ValueError("Invalid parcel population")
-        population = diameter
-        if preserve_temperature:
-            temperature = getattr(parcel, "temperature_k", None)
-            if temperature is None or not isfinite(temperature) or temperature <= 0:
-                raise ValueError("Require positive finite parcel temperature")
-            population = (diameter, temperature)
+        population = population_key(parcel, preserve_temperature)
         if not parcel.multiplicity:
             continue
         h = bandwidth(parcel)
@@ -309,10 +331,7 @@ def direct_hierarchy(parcels, grid, *, bandwidth, admit_support, admit_cell,
     from heapq import heappop, heappush
 
     frontier, queue, leaves = {}, [], {}
-    def solid_weight(population):
-        return (population[0] if preserve_temperature else population)**3
-
-    total = fsum(solid_weight(d)*n for entries in roots.values() for d, _, n, _, _ in entries)
+    total = fsum(solid_weight(d,preserve_temperature)*n for entries in roots.values() for d, _, n, _, _ in entries)
     if not isfinite(total) or (roots and total <= 0):
         raise ArithmeticError("Unrepresentable solid volume")
     target = relative_volume_l1*total
@@ -334,7 +353,7 @@ def direct_hierarchy(parcels, grid, *, bandwidth, admit_support, admit_cell,
         for d, _, n, mass, bound in entries:
             if mass <= 0:
                 raise ArithmeticError("Inconsistent kernel support")
-            terms.append(solid_weight(d)*n*(bound/mass))
+            terms.append(solid_weight(d,preserve_temperature)*n*(bound/mass))
         error = fsum(terms)
         key = level, cell
         frontier[key] = entries, error, admitted
@@ -490,3 +509,57 @@ class PackedDyadicIndex:
             result[pending[matches]] = start+indices[matches]
             pending = pending[~matches]
         return result
+
+
+def select_hierarchy(parcels, grid, *, bandwidth, admit_support, admit_cell,
+                     method, max_level, relative_volume_l1, max_parcels,
+                     max_contributions, max_leaves, max_population_entries,
+                     preserve_temperature=False):
+    """Select the fastest feasible measured candidate at a shared L1 budget.
+
+    Auto evaluates both candidates once, with the stated contribution limit
+    per candidate. Geometry and numerical errors remain hard failures. The
+    output leaf/entry limits are storage proxies, not peak RAM certificates.
+    """
+    from time import perf_counter
+    if method not in ("direct", "posthoc", "auto"):
+        raise ValueError("Unknown hierarchy method")
+    if any(type(n) is not int or n < 1 for n in
+           (max_parcels, max_contributions, max_leaves, max_population_entries)):
+        raise ValueError("Require positive hierarchy resource limits")
+    from itertools import islice
+    parcels = tuple(islice(parcels, max_parcels+1))
+    if len(parcels) > max_parcels:
+        raise ValueError("Parcel budget exceeded")
+    common = dict(bandwidth=bandwidth, admit_support=admit_support,
+                  max_parcels=max_parcels, max_contributions=max_contributions,
+                  preserve_temperature=preserve_temperature)
+    hierarchy = dict(max_level=max_level, relative_volume_l1=relative_volume_l1,
+                     admit_cell=admit_cell)
+    trials, best, winner = [], None, None
+    for name in (("posthoc", "direct") if method == "auto" else (method,)):
+        start = perf_counter()
+        if name == "posthoc":
+            counts, work = reconstruct_counts(parcels, grid, **common)
+            leaves, bound = adaptive_cells(counts, grid, **hierarchy,
+                                          preserve_temperature=preserve_temperature)
+            del counts
+        else:
+            leaves, bound, work = direct_hierarchy(parcels, grid, **common, **hierarchy)
+        elapsed = perf_counter()-start
+        entries = sum(map(len, leaves.values()))
+        feasible = (len(leaves) <= max_leaves and entries <= max_population_entries
+                    and isfinite(bound) and bound <= relative_volume_l1+1e-12)
+        trial = dict(method=name, seconds=elapsed, leaves=len(leaves),
+                     population_entries=entries, contributions=work,
+                     estimated_volume_l1=bound, feasible=feasible)
+        trials.append(trial)
+        if feasible and (winner is None or (elapsed, entries, len(leaves), name) <
+                         (winner["seconds"], winner["population_entries"], winner["leaves"], winner["method"])):
+            best, winner = leaves, trial
+        del leaves
+    if winner is None:
+        raise ValueError("No hierarchy meets declared output and L1 budgets")
+    return best, dict(selected_method=winner["method"], trials=trials,
+                      contribution_budget_per_candidate=max_contributions,
+                      output_leaf_budget=max_leaves, output_population_entry_budget=max_population_entries)
