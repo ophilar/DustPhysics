@@ -116,3 +116,19 @@ class FluidGeometryTests(unittest.TestCase):
             admission(mesh)
         with self.assertRaisesRegex(ValueError,'mesh empty'):
             admission(vtk.vtkUnstructuredGrid())
+
+    def test_box_requires_center_inside_bounds_and_current_surface(self):
+        gate=admission(cavity_mesh())
+        for bounds,center in (((1.25,1.75)*3,(3.,)*3),
+                              ((2.5,3.5)*3,(float('nan'),3.,3.)),
+                              ((3.5,2.5)*3,(3.,)*3),
+                              ((2.5,3.5)*2,(3.,)*3),
+                              ((2.5,3.5)*3,(3.,)*2)):
+            with self.assertRaisesRegex(ValueError,'bounds containing the center'):
+                gate.admit_box(bounds,center)
+        self.assertEqual(gate.queries,0)
+        self.assertFalse(gate.admit_box((1.25,1.75)*3,(1.5,)*3))
+        self.assertTrue(gate.admit_box((2.5,3.5)*3,(3.,)*3))
+        gate.surface.GetPoints().Modified()
+        with self.assertRaisesRegex(RuntimeError,'mesh changed'):
+            gate.admit_cell(0,(10,10,10))

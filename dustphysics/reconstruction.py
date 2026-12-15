@@ -17,9 +17,9 @@ def tent_integral(left, right):
     if b <= a:
         return 0.
     if b <= 0:
-        return (b-a)*(1+(a+b)/2)
+        return (b-a)*((a+1)+(b+1))/2
     if a >= 0:
-        return (b-a)*(1-(a+b)/2)
+        return (b-a)*((1-a)+(1-b))/2
     return -a*(1+a/2)+b*(1-b/2)
 
 

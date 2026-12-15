@@ -59,14 +59,22 @@ class FluidMeshAdmission:
         self.mesh, self.surface = mesh, surface
         self.mesh_geometry_mtime = mesh.GetMeshMTime()
         self.mesh_mtime = mesh.GetMTime()
+        self.surface_mtime = surface.GetMTime()
         self.mesh_bounds = mesh.GetBounds()
         self.grid, self.clearance_m = grid, clearance_m
         self.max_queries, self.queries = max_queries, 0
 
     def admit_box(self, bounds, center):
         if (self.mesh.GetMeshMTime() != self.mesh_geometry_mtime
-                or self.mesh.GetMTime() != self.mesh_mtime):
+                or self.mesh.GetMTime() != self.mesh_mtime
+                or self.surface.GetMTime() != self.surface_mtime):
             raise RuntimeError("Native fluid mesh changed; rebuild geometry admission")
+        bounds, center = tuple(bounds), tuple(center)
+        if (len(bounds) != 6 or len(center) != 3
+                or not all(isfinite(v) for v in (*bounds, *center))
+                or any(not bounds[2*i] < x < bounds[2*i+1]
+                       for i,x in enumerate(center))):
+            raise ValueError("Require finite ordered box bounds containing the center")
         if self.queries >= self.max_queries:
             raise ValueError("Geometry query budget exceeded")
         self.queries += 1
