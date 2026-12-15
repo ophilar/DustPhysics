@@ -225,7 +225,10 @@ The archive is named by the exact snapshot digest and stored create-only.
 Use its receipt's `field_sha256` to pin independent device and tracking runs.
 The viewer uses the same grid and audited frame identity; supply the matching
 resolved grid configuration and an archive for each displayed frame. Camera
-and display evidence must agree on the hierarchy digest. Existing
+and display evidence must agree on the hierarchy digest. Both replay and viewer also verify
+population conservation against the audited native parcels and match the
+native log identity. For a temperature-resolved archive, record the native
+parcel temperatures with `--require-temperature`. Existing
 `cloud_band_integration` preserves the same field identity across wavelengths;
 for progressive runs, integrate the confirmation subdirectory separately
 from the pilot. Physical density remains distinct from display opacity.
