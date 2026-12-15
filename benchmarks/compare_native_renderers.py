@@ -140,22 +140,40 @@ def open_evidence(path,max_archive_bytes):
                           "stokes_sha256":sha256_file(source)}
 
 
+def comparison_identity(reference, candidate, axis):
+    """Vary exactly one backend axis; preserve every other physical control."""
+    a,b=(report.get("optical_storage","dense") for report in (reference,candidate))
+    va,vb=(report.get("native_variant") for report in (reference,candidate))
+    if axis=="device":
+        if (va,vb)!=(CPU_VARIANT,CUDA_VARIANT):
+            raise ValueError("Require explicit CPU reference and CUDA candidate")
+        if a!=b or a not in ("dense","exact_level_zero_sparse"):
+            raise ValueError("Device comparison requires matched optical storage")
+        return "cpu","cuda"
+    if axis=="storage":
+        if va!=vb or va not in (CPU_VARIANT,CUDA_VARIANT):
+            raise ValueError("Storage comparison requires the same native variant")
+        if (a,b)!=("dense","exact_level_zero_sparse"):
+            raise ValueError("Require dense reference and exact level-zero sparse candidate")
+        return "dense","sparse"
+    raise ValueError("Unknown native comparison axis")
+
+
 def compare(cpu_dir,gpu_dir,*,planned_config,mode,profile,wavelength_nm,
-            absolute,relative,confidence,max_archive_bytes):
+            absolute,relative,confidence,max_archive_bytes,axis="device"):
     if (not all(isfinite(x) for x in (absolute,relative,confidence))
             or absolute<=0 or relative<0 or not 0<confidence<1):
         raise ValueError("Require explicit positive absolute margin and valid confidence")
     cpu,raw_a,hash_a=open_evidence(Path(cpu_dir),max_archive_bytes)
     gpu,raw_b,hash_b=open_evidence(Path(gpu_dir),max_archive_bytes)
-    if cpu.get("native_variant")!=CPU_VARIANT or gpu.get("native_variant")!=CUDA_VARIANT:
-        raise ValueError("Require explicit CPU reference and CUDA candidate")
+    reference_label,candidate_label=comparison_identity(cpu,gpu,axis)
     resolved,_=acquisition_profile(planned_config,mode,profile)
     for report in (cpu,gpu):
         if (report["configuration"]!=resolved or report["mode"]!=mode
                 or report["profile"]!=profile or report["wavelength_nm"]!=wavelength_nm):
             raise ValueError("Native report differs from independently supplied acquisition plan")
     if not cpu.get("native_wheel") or cpu["native_wheel"]!=gpu.get("native_wheel"):
-        raise ValueError("CPU and CUDA must use the same verified native wheel")
+        raise ValueError("Native acquisitions must use the same verified native wheel")
     if condition_identity(cpu)!=condition_identity(gpu):
         raise ValueError("Native acquisitions differ in physical or numerical configuration")
     with ZipFile(raw_a) as a, ZipFile(raw_b) as b:
@@ -183,19 +201,40 @@ def compare(cpu_dir,gpu_dir,*,planned_config,mode,profile,wavelength_nm,
                    for name in keys)
             results[key]={"seed_count":len(keys),"critical_t":critical,
                           **paired_bound_stream(pairs,absolute=absolute,relative=relative,critical=critical)}
-    return {"scope":"paired-seed simultaneous raw Stokes equivalence screen",
+    if axis=="storage":
+        for row in results.values():
+            row["mean_dense_I"]=row.pop("mean_cpu_I")
+            row["mean_sparse_I"]=row.pop("mean_cuda_I")
+    receipt={"scope":"paired-seed simultaneous raw Stokes equivalence screen",
+            "comparison_axis":axis,
             "passed":all(row["passed"] for row in results.values()),
-            "cpu":hash_a,"cuda":hash_b,"profile":cpu["profile"],"mode":cpu["mode"],
+            reference_label:hash_a,candidate_label:hash_b,"profile":cpu["profile"],"mode":cpu["mode"],
             "wavelength_nm":wavelength_nm,"native_wheel":cpu["native_wheel"],
             "plan_sha256":sha256(json.dumps(planned_config,sort_keys=True).encode()).hexdigest(),
             "radiance_units":cpu["radiance_units"],"absolute_margin":absolute,
             "relative_margin":relative,"confidence":confidence,"comparisons":n_tests,
             "acquisitions":results}
+    if axis=="storage":
+        receipt["native_variant"]=cpu["native_variant"]
+        receipt["recorded_model_preparation"]={
+            "dense":cpu.get("model_preparation"),
+            "sparse":gpu.get("model_preparation")}
+        receipt["recorded_cloud_timings"]={
+            label:[view.get("timing") for view in report["views"]]
+            for label,report in (("dense",cpu),("sparse",gpu))}
+        receipt["performance_scope"]="Recorded per-run observations; not peak memory or repeated timing qualification"
+    return receipt
 
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    for key in ("cpu","cuda","config","output"):
+    reference=p.add_mutually_exclusive_group(required=True)
+    reference.add_argument("--cpu",type=Path)
+    reference.add_argument("--dense",type=Path)
+    candidate=p.add_mutually_exclusive_group(required=True)
+    candidate.add_argument("--cuda",type=Path)
+    candidate.add_argument("--sparse",type=Path)
+    for key in ("config","output"):
         p.add_argument("--"+key,type=Path,required=True)
     for key in ("absolute","relative","confidence"):
         p.add_argument("--"+key,type=float,required=True)
@@ -204,14 +243,17 @@ def main():
     p.add_argument("--profile",required=True)
     p.add_argument("--wavelength-nm",type=int,required=True)
     args=p.parse_args()
+    if (args.cpu is None)!=(args.cuda is None):
+        p.error("Use --cpu with --cuda, or --dense with --sparse")
+    axis="device" if args.cpu is not None else "storage"
     plan=json.loads(read_bounded_file(args.config,max_bytes=16*1024**2))
-    result=compare(args.cpu,args.cuda,planned_config=plan,mode=args.mode,profile=args.profile,
+    result=compare(args.cpu or args.dense,args.cuda or args.sparse,planned_config=plan,mode=args.mode,profile=args.profile,
                    wavelength_nm=args.wavelength_nm,absolute=args.absolute,relative=args.relative,
-                   confidence=args.confidence,max_archive_bytes=args.max_archive_bytes)
+                   confidence=args.confidence,max_archive_bytes=args.max_archive_bytes,axis=axis)
     with args.output.open("x") as stream:
         json.dump(result,stream,indent=2,allow_nan=False)
     if not result["passed"]:
-        raise ArithmeticError("Native CPU/CUDA equivalence not established")
+        raise ArithmeticError("Native backend equivalence not established")
 
 
 if __name__=="__main__":

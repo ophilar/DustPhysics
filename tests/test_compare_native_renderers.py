@@ -48,6 +48,30 @@ class NativeRendererComparisonTests(unittest.TestCase):
             options=dict(planned_config=plan,mode="visible",profile="fixture",wavelength_nm=520,
                          absolute=.01,relative=.01,confidence=.95,max_archive_bytes=100000)
             self.assertTrue(compare(*paths,**options)["passed"])
+            # Isolate storage on the same CPU or CUDA variant, without
+            # changing configuration, acquisition inventory, or raw arrays.
+            for variant in (CPU_VARIANT,CUDA_VARIANT):
+                for path,storage in zip(paths,("dense","exact_level_zero_sparse")):
+                    (path/"report.json").write_text(json.dumps(report|{
+                        "native_variant":variant,"optical_storage":storage}))
+                result=compare(*paths,**options,axis="storage")
+                self.assertTrue(result["passed"])
+                self.assertEqual(result["native_variant"],variant)
+                self.assertEqual(result["comparison_axis"],"storage")
+                self.assertIn("dense",result)
+                self.assertIn("sparse",result)
+                self.assertIn("mean_dense_I",next(iter(result["acquisitions"].values())))
+                with self.assertRaisesRegex(ValueError,"explicit CPU"):
+                    compare(*paths,**options)
+            # Mixed device/storage comparisons must be rejected.
+            (paths[0]/"report.json").write_text(json.dumps(report|{
+                "native_variant":CPU_VARIANT,"optical_storage":"dense"}))
+            with self.assertRaisesRegex(ValueError,"same native variant"):
+                compare(*paths,**options,axis="storage")
+            with self.assertRaisesRegex(ValueError,"matched optical storage"):
+                compare(*paths,**options)
+            for path,variant in zip(paths,(CPU_VARIANT,CUDA_VARIANT)):
+                (path/"report.json").write_text(json.dumps(report|{"native_variant":variant}))
             data.pop("wave0_view0_load0_sun_seed4_raw")
             np.savez_compressed(paths[1]/"stokes.npz",**data)
             with self.assertRaisesRegex(ValueError,"conditions and seeds"):
