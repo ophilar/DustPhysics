@@ -297,7 +297,7 @@ def sparse_replay_budget(leaf_count, max_transfer_bytes, *, native_temperature, 
 
 
 def prepare_replay_models(parcels, grid, sample, *, cloud, phase_settings, preparation,
-                          sparse_transfer_budget, native_temperature, tracking):
+                          sparse_transfer_budget, native_temperature, tracking, hierarchical_counts=None):
     """Prepare only models consumed by this acquisition; time their setup.
 
     Cloud backgrounds are computed directly, so a clean volume is unnecessary.
@@ -310,7 +310,8 @@ def prepare_replay_models(parcels, grid, sample, *, cloud, phase_settings, prepa
     optical_transfer=None
     if sparse:
         from dustphysics.coupling import cell_diameter_counts
-        counts={(0,cell):row for cell,row in cell_diameter_counts(parcels,grid).items()}
+        counts=hierarchical_counts if hierarchical_counts is not None else {
+            (0,cell):row for cell,row in cell_diameter_counts(parcels,grid).items()}
         optical_transfer,phase_budget=sparse_replay_budget(len(counts),sparse_transfer_budget,
             native_temperature=native_temperature,tracking=tracking)
         options["max_weight_bytes"]=phase_budget
@@ -335,7 +336,7 @@ def prepare_replay_models(parcels, grid, sample, *, cloud, phase_settings, prepa
 
 
 def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays, *, mode, wavelength_nm, profile, reference_rays, variant=CPU_VARIANT,
-                          wheel=None, wheel_sha256=None, preparation=None, sparse_transfer_budget=None):
+                          wheel=None, wheel_sha256=None, preparation=None, sparse_transfer_budget=None, reconstruction=None):
     from dustphysics.imaging import admit_polarized_renderer
     native_wheel=admit_polarized_renderer(variant,wheel=wheel,wheel_sha256=wheel_sha256)
     import mitsuba as mi
@@ -351,6 +352,8 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
     validate_confirmation_identity(controls,snapshot=snapshot,mode=mode,wavelength_nm=wavelength_nm,
                                    variant=variant,wheel=native_wheel)
     sparse=sparse_transfer_budget is not None
+    if reconstruction is not None and (not sparse or reconstruction["payload"]["thermal"]!=native_temperature):
+        raise ValueError("Adaptive field requires matching sparse/thermal replay")
     if sparse and (native_wheel is None or "confirmation" in controls):
         raise ValueError("Sparse replay requires reviewed native wheel and a diagnostic profile")
     if sparse:
@@ -374,6 +377,9 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
     sampling=parcel_sampling_summary(cells,grid)
     print(json.dumps({"parcel_sampling":sampling,"grid":asdict(grid)},allow_nan=False),flush=True)
     solid_fraction=sampling["max_cell_solid_fraction"]
+    if reconstruction is not None:
+        solid_fraction=max((v/(grid.cell_volume_m3*8**key[0])
+                            for key,v in reconstruction["volumes"].items()),default=0.)
     if "wavelength_nm" in controls and wavelength_nm!=controls["wavelength_nm"]:
         raise ValueError("Wavelength does not match acquisition profile")
     cloud,thermal,cases,illuminations,seeds=acquisition_conditions(config,mode,profile,reference_rays)
@@ -433,7 +439,10 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
             "packages":{
             name:version(name) for name in ("eradiate-mitsuba","drjit","miepython","numpy")},
             "objective":"cloud" if cloud else "target","complete":False,"views":[]}
-    report["optical_storage"]="exact_level_zero_sparse" if sparse else "dense"
+    report["optical_storage"]=("adaptive_hierarchy_sparse" if reconstruction is not None else
+                               "exact_level_zero_sparse" if sparse else "dense")
+    if reconstruction is not None:
+        report["reconstruction"]=reconstruction["receipt"]
     report["sparse_transfer_budget_bytes"]=sparse_transfer_budget
     report["model_preparation"]=[]
     if native_temperature:
@@ -449,19 +458,25 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
         dusty,clean,optical_transfer,receipt=prepare_replay_models(parcels,grid,sample,
             cloud=cloud,phase_settings=settings["phase"],preparation=preparation,
             sparse_transfer_budget=sparse_transfer_budget,native_temperature=native_temperature,
-            tracking=controls.get("tracking"))
+            tracking=controls.get("tracking"),
+            hierarchical_counts=reconstruction["counts"] if reconstruction is not None else None)
         report["model_preparation"].append(receipt)
         receipt["native_thermal_preparation_seconds"]=None
         if native_temperature:
             start=perf_counter()
             from dustphysics.thermal import parcel_thermal_optics,planck_wavelength
-            native_cells,native_sources=parcel_thermal_optics(parcels,grid,[sample],preparation=preparation)
+            if reconstruction is not None:
+                from dustphysics.thermal import hierarchical_thermal_optics
+                native_cells,native_sources=hierarchical_thermal_optics(
+                    reconstruction["leaves"],grid,[sample],preparation=preparation)
+            else:
+                native_cells,native_sources=parcel_thermal_optics(parcels,grid,[sample],preparation=preparation)
             ambient=planck_wavelength(wavelength,scenarios[0]["environment_k"])
             if ambient<=0:
                 raise ValueError("Ambient radiance must be representable")
             normalized_sources={i:{w:j/ambient for w,j in values.items()}
                                 for i,values in native_sources.items()}
-            if sparse:
+            if sparse and reconstruction is None:
                 native_cells={(0,cell):row for cell,row in native_cells.items()}
                 normalized_sources={(0,cell):row for cell,row in normalized_sources.items()}
             receipt["native_thermal_preparation_seconds"]=perf_counter()-start

@@ -279,16 +279,31 @@ def record(args):
             if getattr(args,"require_temperature",False):
                 rr.log("world/plume/temperature_k",rr.Tensor(np.asarray([p.temperature_k for p in parcels],dtype=float)))
             rr.log("world/plume/inventory",rr.TextDocument(json.dumps(details,indent=2)))
-            volumes=density_cell_volumes(parcels,grid,max_points=args.max_points)
-            log_density(rr,grid,{(0,cell):v for cell,v in volumes.items()},
-                        level=level,max_voxels=args.max_voxels,max_updates=args.max_points,
+            hierarchy_digest=None
+            if getattr(args,"hierarchy_directory",None) is not None:
+                from benchmarks.hierarchy_replay import read_preview_field
+                path=args.hierarchy_directory/(details["snapshot_sha256"]+".json")
+                volumes,hierarchy_digest=read_preview_field(path,grid,details,digest,
+                    max_bytes=args.max_hierarchy_bytes)
+                updates=args.max_hierarchy_updates
+            else:
+                volumes={(0,cell):v for cell,v in density_cell_volumes(
+                    parcels,grid,max_points=args.max_points).items()}
+                updates=args.max_points
+            log_density(rr,grid,volumes,
+                        level=level,max_voxels=args.max_voxels,max_updates=updates,
                         alpha_reference=args.density_alpha_reference)
+            rr.log("world/plume/reconstruction",rr.TextDocument(
+                "Exact audited cell assignment" if hierarchy_digest is None else
+                "Adaptive population archive SHA-256: "+hierarchy_digest))
             # Rerun is latest-at by default: clearing avoids displaying a
             # previous snapshot's imagery alongside this physical state.
             rr.log("world/acquisition",rr.Clear(recursive=True))
             current=reports.pop(time,[])
             for report,archive in current:
                 matching_inventory(report,details,digest)
+                if report.get("reconstruction",{}).get("field_sha256")!=hierarchy_digest:
+                    raise ValueError("Camera and display reconstruction evidence differ")
                 if report["configuration"]["views"]!=config["views"]:
                     raise ValueError("Camera evidence has different configured poses")
                 if "conditions" in report:
@@ -325,7 +340,15 @@ def main():
     p.add_argument("--density-alpha-reference",type=float,default=1e-8)
     p.add_argument("--rgb-white",type=float,help="Fixed linear RGB preview white in archived channel units")
     p.add_argument("--require-temperature",action="store_true",help="Require and replay native parcel T")
-    print(json.dumps(record(p.parse_args())))
+    p.add_argument("--hierarchy-directory",type=Path)
+    p.add_argument("--max-hierarchy-bytes",type=int)
+    p.add_argument("--max-hierarchy-updates",type=int)
+    args=p.parse_args()
+    fields=(args.hierarchy_directory,args.max_hierarchy_bytes,args.max_hierarchy_updates)
+    if any(x is not None for x in fields) and (not all(x is not None for x in fields)
+            or args.max_hierarchy_bytes<1 or args.max_hierarchy_updates<1):
+        p.error("Hierarchy preview requires directory and positive file/update budgets")
+    print(json.dumps(record(args)))
 
 
 if __name__=="__main__":

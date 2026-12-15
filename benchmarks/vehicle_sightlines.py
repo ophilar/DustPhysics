@@ -172,14 +172,18 @@ def _run_audited(args,moving,series,reference_moving,*,resource_budget=None,prep
     diameters.update(parcel.diameter_m for parcel in moving)
     if preparation is None:
         preparation=MiePreparation.for_spectrum(len(diameters),len(samples))
-    def sightlines(parcels, grid, views):
-        cells=spatial_optics(parcels,grid,samples,solve=preparation.sphere)
+    def sightlines(parcels, grid, views, *, hierarchical=False):
+        if hierarchical:
+            from dustphysics.coupling import hierarchical_optics
+            cells=hierarchical_optics(parcels,grid,samples,solve=preparation.sphere)
+        else:
+            cells=spatial_optics(parcels,grid,samples,solve=preparation.sphere)
         rays=[]
         for view in views:
             if any(v["name"]==view["name"] for v in rays):
                 raise ValueError("Duplicate named sightline")
             ray=direct_spectral_sightline(grid,cells,[s.wavelength_m for s in samples],
-                                         view["camera_m"],view["target_m"])
+                                         view["camera_m"],view["target_m"],hierarchical=hierarchical)
             rays.append({**view,**ray})
         if not rays:
             raise ValueError("Require explicit camera/target coordinates")
@@ -206,6 +210,17 @@ def _run_audited(args,moving,series,reference_moving,*,resource_budget=None,prep
         bins=ParcelBins(moving,grid)
         occupied_cells,rays=sightlines(bins,grid,config["views"])
     del reference_bins,reference_moving,moving
+    reconstruction=None
+    reconstruction_path=getattr(args,"imaging_reconstruction_config",None)
+    if reconstruction_path is not None:
+        from benchmarks.hierarchy_replay import prepare_audited_field,persist_field
+        spec=json.loads(read_bounded_file(reconstruction_path,max_bytes=1024**2))
+        reconstruction=prepare_audited_field(bins,grid,spec,args.imaging_fluid_mesh,
+            inventory=selected,mass_audit_sha256=sha256_file(args.mass_audit),
+            native_log_sha256=sha256_file(args.native_log),
+            thermal=bool(controls.get("native_temperature")))
+        persist_field(reconstruction,args.imaging_hierarchy_dir)
+        occupied_cells,rays=sightlines(reconstruction["counts"],grid,config["views"],hierarchical=True)
     report={"scope":"uncollided scene transmission only; no scattered radiance, thermal emission or polarization claim",
             "snapshot_sha256":selected["snapshot_sha256"],"snapshot_label_s":args.snapshot_label_s,
             "snapshot_inventory_series":series,"loading_reference_inventory":reference,
@@ -216,6 +231,8 @@ def _run_audited(args,moving,series,reference_moving,*,resource_budget=None,prep
             "deposited_mass_kg":selected["inventory"]["deposited"]["export_kg"],"time_s":args.time_s,
             "mass_audit_sha256":sha256_file(args.mass_audit),
             "occupied_cells":occupied_cells,"views":rays}
+    if reconstruction is not None:
+        report["reconstruction"]=reconstruction["receipt"]
     with args.output.open("x") as stream:
         json.dump(report,stream,indent=2,allow_nan=False)
     print(json.dumps(rays,indent=2,allow_nan=False))
@@ -239,7 +256,8 @@ def _run_audited(args,moving,series,reference_moving,*,resource_budget=None,prep
                                   mode=args.imaging_mode,wavelength_nm=wavelength,
                                   profile=args.imaging_profile,reference_rays=reference_rays,variant=args.imaging_variant,
                                   wheel=args.imaging_wheel,wheel_sha256=args.imaging_wheel_sha256,preparation=preparation,
-                                  sparse_transfer_budget=getattr(args,"imaging_sparse_transfer_bytes",None))
+                                  sparse_transfer_budget=getattr(args,"imaging_sparse_transfer_bytes",None),
+                                  reconstruction=reconstruction)
         print(json.dumps({"optical_cache":preparation.diagnostics()}),flush=True)
     return usage
 
@@ -271,7 +289,15 @@ if __name__=="__main__":
     p.add_argument("--imaging-wheel-sha256")
     p.add_argument("--imaging-sparse-transfer-bytes",type=int,
                    help="Experimental exact level-zero sparse replay; total per-model native optical and phase transfer budget")
+    p.add_argument("--imaging-reconstruction-config",type=Path)
+    p.add_argument("--imaging-fluid-mesh",type=Path)
+    p.add_argument("--imaging-hierarchy-dir",type=Path,
+                   help="Create-only population archive directory; share with record_plume")
     args=p.parse_args()
+    fields=(args.imaging_reconstruction_config,args.imaging_fluid_mesh,args.imaging_hierarchy_dir)
+    if any(x is not None for x in fields) and (not all(x is not None for x in fields)
+            or args.imaging_sparse_transfer_bytes is None or args.imaging_output is None):
+        p.error("Adaptive replay requires reconstruction config, audited fluid mesh, hierarchy directory and sparse budget")
     if args.imaging_sparse_transfer_bytes is not None and (args.imaging_output is None
             or args.imaging_wheel is None or args.imaging_wheel_sha256 is None
             or args.imaging_sparse_transfer_bytes<1):
