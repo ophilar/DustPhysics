@@ -129,3 +129,27 @@ class NativeDyadicVolumeTests(unittest.TestCase):
                 "light":{"type":"constant","radiance":1.}})
             np.testing.assert_allclose(render_stokes(scene,seed=42,spp=131072)[0,0],
                                        [exp(-.4),0,0,0],rtol=0,atol=.008)
+
+    def test_sparse_majorant_scene_builder(self):
+        from dustphysics.imaging import polarized_scene
+        from dustphysics.spatial_phase import SpatialPhaseModel
+        grid=UniformGrid((0.,)*3,(.125,)*3,(8,)*3)
+        w=550e-9
+        leaves={(1,(0,0,0)):[BulkOptics(w,.4,.4,0.)],
+                (1,(0,0,3)):[BulkOptics(w,1.2,1.2,0.)]}
+        model=SpatialPhaseModel(make_packed_volume(grid,w,leaves),
+                               {"type":"rayleigh_polarized"},1,0)
+        tr=mi.ScalarTransform4f
+        sensor={"type":"orthographic",
+                "to_world":tr.look_at(origin=[.125,.125,-1],target=[.125,.125,0],up=[0,1,0])
+                           @ tr.scale([.025,.025,1]),
+                "film":{"type":"hdrfilm","width":1,"height":1,"rfilter":{"type":"box"}},
+                "sampler":{"type":"independent","sample_count":131072}}
+        options=dict(sensor=sensor,max_depth=-1,objects={"light":{"type":"constant","radiance":1.}},
+                     max_sparse_transfer_bytes=96)
+        spec={"resolution":[4,4,4],"max_bytes":256,"max_overlaps":1000}
+        scene=polarized_scene(model,sparse_majorant=spec,**options)
+        np.testing.assert_allclose(render_stokes(scene,seed=42,spp=131072)[0,0],
+                                   [exp(-.4),0,0,0],rtol=0,atol=.008)
+        with self.assertRaisesRegex(ValueError,"budget"):
+            polarized_scene(model,sparse_majorant={**spec,"max_bytes":255},**options)

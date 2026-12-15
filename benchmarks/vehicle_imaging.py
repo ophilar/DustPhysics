@@ -336,7 +336,7 @@ def prepare_replay_models(parcels, grid, sample, *, cloud, phase_settings, prepa
 
 
 def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays, *, mode, wavelength_nm, profile, reference_rays, variant=CPU_VARIANT,
-                          wheel=None, wheel_sha256=None, preparation=None, sparse_transfer_budget=None, reconstruction=None):
+                          wheel=None, wheel_sha256=None, preparation=None, sparse_transfer_budget=None, reconstruction=None, sparse_majorant=None):
     from dustphysics.imaging import admit_polarized_renderer
     native_wheel=admit_polarized_renderer(variant,wheel=wheel,wheel_sha256=wheel_sha256)
     import mitsuba as mi
@@ -352,6 +352,8 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
     validate_confirmation_identity(controls,snapshot=snapshot,mode=mode,wavelength_nm=wavelength_nm,
                                    variant=variant,wheel=native_wheel)
     sparse=sparse_transfer_budget is not None
+    if sparse_majorant is not None and not sparse:
+        raise ValueError("Local sparse majorants require sparse replay")
     if reconstruction is not None and (not sparse or reconstruction["payload"]["thermal"]!=native_temperature):
         raise ValueError("Adaptive field requires matching sparse/thermal replay")
     if sparse and (native_wheel is None or "confirmation" in controls):
@@ -444,6 +446,7 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
     if reconstruction is not None:
         report["reconstruction"]=reconstruction["receipt"]
     report["sparse_transfer_budget_bytes"]=sparse_transfer_budget
+    report["sparse_majorant"]=sparse_majorant
     report["model_preparation"]=[]
     if native_temperature:
         report["temperature_source"]="native parcel T; no isothermal substitution"
@@ -552,12 +555,14 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                     objects["environment"]={"type":"constant","radiance":0.}
                     return polarized_scene(model,sensor=sensor,objects=objects,max_depth=-1,
                                           thermal_cells=native_cells,thermal_emissivity=normalized_sources,
-                                          max_sparse_transfer_bytes=optical_transfer)
+                                          max_sparse_transfer_bytes=optical_transfer,
+                                          sparse_majorant=sparse_majorant)
                 from dustphysics.transport import PackedOpticalVolume
                 return polarized_scene(model,sensor=sensor,objects=objects,max_depth=-1,
                                       hide_emitters=bool(diffuse),tracking=controls.get("tracking"),
                                       max_sparse_transfer_bytes=optical_transfer
-                                      if isinstance(model.volume,PackedOpticalVolume) else None)
+                                      if isinstance(model.volume,PackedOpticalVolume) else None,
+                                      sparse_majorant=sparse_majorant)
             prefix=f"wave{wi}_view{vi}"
             if not cloud:
                 clean_sum=None

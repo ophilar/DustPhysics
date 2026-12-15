@@ -65,7 +65,7 @@ def native_polarized_scene(*, sensor, objects, max_depth, hide_emitters=False,
 
 def polarized_scene(model, *, sensor, objects, max_depth, hide_emitters=False,
                     tracking=None, thermal_cells=None, thermal_emissivity=None,
-                    max_sparse_transfer_bytes=None):
+                    max_sparse_transfer_bytes=None, sparse_majorant=None):
     """Build a native scene with one finite grid-aligned dust medium.
 
     Supply native sensor and object dictionaries. Sensor reference is the
@@ -85,6 +85,13 @@ def polarized_scene(model, *, sensor, objects, max_depth, hide_emitters=False,
         raise ValueError("Object names collide with scene components")
     from .transport import PackedOpticalVolume, make_packed_volume, native_sparse_volume
     packed=isinstance(model.volume,PackedOpticalVolume)
+    if sparse_majorant is not None:
+        if not packed or max_sparse_transfer_bytes is None:
+            raise ValueError("Precomputed sparse majorants require explicit sparse admission")
+        if set(sparse_majorant)!={"resolution","max_bytes","max_overlaps"}:
+            raise ValueError("Require explicit sparse majorant resolution and budgets")
+        if tracking is not None and tuple(tracking["extremum_resolution"])!=(1,1,1):
+            raise ValueError("Cannot combine precomputed and ordinary local extrema")
     if (thermal_cells is None)!=(thermal_emissivity is None):
         raise ValueError("Require matched thermal cells and emissivity")
     thermal=thermal_cells is not None
@@ -132,6 +139,11 @@ def polarized_scene(model, *, sensor, objects, max_depth, hide_emitters=False,
             medium["extremum"]={"type":"extremum_grid",
                 "volume":volumes["sigma_t"],"resolution":resolution,
                 "to_world":transform.translate(grid.origin_m) @ transform.scale(extent)}
+    if sparse_majorant is not None:
+        from .transport import native_packed_extremum
+        medium["extremum"]=native_packed_extremum(model.volume,volumes["sigma_t"],
+            sparse_majorant["resolution"],max_bytes=sparse_majorant["max_bytes"],
+            max_overlaps=sparse_majorant["max_overlaps"])
     return native_polarized_scene(sensor=sensor, max_depth=max_depth,
         hide_emitters=hide_emitters, thermal_emission=thermal, objects={
             "dust_medium": medium,
