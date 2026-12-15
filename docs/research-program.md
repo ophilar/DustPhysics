@@ -765,3 +765,36 @@ Executed the reviewed two-worker OpenFOAM-dev 20261113 packaged carrier and 32×
 The solved carrier froze at native step 1000. The particle run completed through 6 s and exported 644,679 parcels (515,948 airborne, 128,731 retained on surfaces), with nominal injected mass 0.012000000000000021 kg. The canonical mass audit passed all 600 positive-time rows plus the initial state; largest absolute global residual was 5.00e-10 kg against the unchanged 5e-12 kg absolute and 1e-5 relative criteria. Native execution and particle export took 31 min 04.72 s at 180% aggregate GNU-time CPU and a 957,952 KiB maximum individual-process RSS. The 167 container samples reached 1,713 MiB memory and 200.89% CPU; whole-card GPU peaked at 8% and 1,529 MiB VRAM and was not used by the CPU solver. Sampling does not establish continuous peaks. The native run reported a face/tetrahedron decomposition warning; mass balance does not independently establish local interpolation or mesh convergence.
 
 A separate real OpenFOAM dry-solid thermal fixture passed all five 10–50 ms snapshots, maximum error 0.0009807795 K versus the 0.020 K criterion, in 1.91 s at 149,316 KiB maximum RSS. The prescribed frozen-carrier 32× plume itself does not export evolving particle temperature; do not qualify its LWIR replay as evolving thermal radiation. Historical 8× carrier fields were not retained, so a matched 8× must reuse this new solved carrier before estimating parcel sensitivity. Matched optical/spectral convergence and GPU renderer parity remain open.
+
+
+
+### Matched carrier and 32x camera preview
+
+The 8x and 32x parcel cases reused the same solved carrier at step 1000.
+Mesh topology, stored carrier fields, turbulence configuration, and the
+post-configuration physical properties matched by digest. The 8x particle
+simulation, audit and export took 1 min 46.14 s (99% CPU, 801,308 KiB
+maximum individual-process RSS). At 6 s, suspended mass was 8.07649 g
+(8x) versus 8.08710 g (32x); deposited mass was 1.96642 g versus
+1.96757 g. These are matched mass sensitivities, not spatial convergence.
+
+The 32x camera preview reused the native 5.99 s state (VTK label 6 s,
+515,909 airborne parcels); its two band reports share the identical audited
+snapshot and mass receipt. Used the existing actual-loading
+`cloud_broad_mvp_preview` profile with CPU `scalar_mono_polarized`,
+160 x 120 film and 0.5 m optical voxels. The local profile retained this
+spacing while expanding the grid origin to (-10.25, -5.25, -0.25) m and
+extent to 322 x 42 x 34 cells to admit positive-mass boundary parcels.
+Three visible and four LWIR nodes were integrated with the coarse camera
+responses. The thermal contrast example used prescribed 313.15 K dust and
+293.15 K surroundings. No unmeasured parcel temperature was inferred.
+
+The complete CPU optical replay plus recorder took 4 min 20.27 s (106%
+aggregate GNU-time CPU; 1,591,440 KiB maximum individual-process RSS).
+The visible and thermal acquisitions accounted for 110.08 s and 49.60 s.
+The 139,194,247-byte Rerun recording has 12 native time snapshots and 12
+camera conditions at the final physical time, not a synthesized camera
+movie. Rerun 0.46.1 verified the file without error. These outputs are
+uncalibrated previews, not optical convergence or GPU parity evidence.
+The initial matched optical attempt was rejected by the non-broad
+profile's exact-size component limit; it is not a failed physics result.
