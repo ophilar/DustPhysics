@@ -9,7 +9,10 @@ from importlib.metadata import version
 import json
 from math import isfinite, radians, tan
 import re
+from contextlib import contextmanager
+import os
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from zipfile import ZipFile
 
@@ -228,6 +231,26 @@ def log_band_report(rr, report, archive, *, max_frame_bytes, rgb_white):
     return count
 
 
+@contextmanager
+def recording_file(rr, output):
+    """Publish a completed recording once; discard only our private staging file."""
+    output=Path(output)
+    if output.exists():
+        raise FileExistsError(output)
+    with TemporaryDirectory(prefix='.plume-recording-',dir=output.parent) as directory:
+        partial=Path(directory)/'recording.rrd'
+        rr.init('dustphysics-plume',strict=True)
+        try:
+            rr.save(str(partial),default_blueprint=None)
+            yield
+            rr.get_global_data_recording().flush()
+        finally:
+            rr.disconnect()
+        if not partial.is_file() or not partial.stat().st_size:
+            raise ValueError('Empty native recording')
+        os.link(partial,output)
+
+
 def record(args):
     if version("rerun-sdk")!=RERUN_VERSION:
         raise RuntimeError("Require reviewed rerun-sdk "+RERUN_VERSION)
@@ -250,21 +273,16 @@ def record(args):
     source=SimpleNamespace(artifact=args.artifact,snapshot=None,time_s=None,
                            native_log=None,mass_audit=args.mass_audit,
                            require_temperature=getattr(args,"require_temperature",False))
-    partial=args.output.with_name(args.output.stem+".partial.rrd")
-    if partial.exists():
-        raise ValueError("Existing partial recording; choose a new output")
-    rr.init("dustphysics-plume",strict=True)
-    rr.save(str(partial),default_blueprint=None)
-    rr.log("world",rr.ViewCoordinates.RIGHT_HAND_Z_UP,static=True)
-    rr.log("world/description",rr.TextDocument(
-        "Audited native computational parcels; glyphs are not physical grain sizes. "
-        "Camera panels contain archived monochromatic or integrated-band radiance; RGB is a linear response preview. "
-        "Missing images are explicitly cleared at each frame."),static=True)
-    for index,view in enumerate(config["views"]):
-        log_camera_geometry(rr,f"world/configured_cameras/{index}",view,config["imaging"])
     frames=images=0
     native_log_digest=None
-    try:
+    with recording_file(rr,args.output):
+        rr.log("world",rr.ViewCoordinates.RIGHT_HAND_Z_UP,static=True)
+        rr.log("world/description",rr.TextDocument(
+            "Audited native computational parcels; glyphs are not physical grain sizes. "
+            "Camera panels contain archived monochromatic or integrated-band radiance; RGB is a linear response preview. "
+            "Missing images are explicitly cleared at each frame."),static=True)
+        for index,view in enumerate(config["views"]):
+            log_camera_geometry(rr,f"world/configured_cameras/{index}",view,config["imaging"])
         for parcels,details in iter_audited_vehicle(source):
             if len(parcels)>args.max_points:
                 raise ValueError("Parcel display budget exceeded; no silent decimation")
@@ -325,10 +343,6 @@ def record(args):
             raise ValueError("Camera evidence contains unmatched physical times")
         if not frames:
             raise ValueError("No audited native snapshots")
-        rr.get_global_data_recording().flush()
-    finally:
-        rr.disconnect()
-    partial.replace(args.output)
     return {"frames":frames,"camera_cases":images,"recording_bytes":args.output.stat().st_size}
 
 

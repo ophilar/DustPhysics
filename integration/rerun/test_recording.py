@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 import numpy as np
 import rerun as rr
-from benchmarks.record_plume import log_camera_geometry,log_density,log_band_report,load_camera_reports
+from benchmarks.record_plume import log_camera_geometry,log_density,log_band_report,load_camera_reports,recording_file
 from dustphysics.coupling import UniformGrid
 from dustphysics.stokes_archive import StokesArchive
 
@@ -43,9 +43,7 @@ class RerunRecordingTests(unittest.TestCase):
             (evidence/"report.json").write_text(json.dumps(report))
             loaded=load_camera_reports([evidence],max_archive_bytes=2**20)
             self.assertEqual(len(loaded[.49]),1)
-            rr.init("dustphysics-native-smoke",strict=True)
-            rr.save(str(out))
-            try:
+            with recording_file(rr,out):
                 rr.set_time("physical_time",duration=.49)
                 rr.log("world",rr.ViewCoordinates.RIGHT_HAND_Z_UP,static=True)
                 log_camera_geometry(rr,"world/camera",view,imaging)
@@ -65,7 +63,4 @@ class RerunRecordingTests(unittest.TestCase):
                 rr.set_time("physical_time",duration=.49)
                 self.assertEqual(log_band_report(rr,*loaded[.49][0],
                     max_frame_bytes=2**20,rgb_white=1.),1)
-                rr.get_global_data_recording().flush()
-            finally:
-                rr.disconnect()
             self.assertGreater(out.stat().st_size,100)
