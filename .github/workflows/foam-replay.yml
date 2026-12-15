@@ -1,7 +1,7 @@
 name: OpenFOAM artifact optical replay
 on:
   workflow_run:
-    workflows: [OpenFOAM upstream integration, Native vehicle wake simulation]
+    workflows: [OpenFOAM upstream integration, Native particle simulation]
     types: [completed]
     branches: [main]
   workflow_dispatch:
@@ -18,8 +18,12 @@ on:
         description: Compare archived baseline and eightfold parcel populations at physical loading
         type: boolean
         default: false
-      vehicle_run_id:
-        description: Native vehicle dust workflow run ID (optional)
+      particle_run_id:
+        description: Explicit successful native particle simulation run ID
+        required: false
+        type: string
+      reference_run_id:
+        description: Explicit comparison run ID (full or parcel experiments)
         required: false
         type: string
       pulse_run_id:
@@ -27,41 +31,15 @@ on:
         required: false
         type: string
       run_id:
-        description: Successful upstream OpenFOAM workflow run ID (blank uses reference)
+        description: Explicit successful upstream OpenFOAM workflow run ID
         required: false
         type: string
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/foam-replay.yml'
-      - 'benchmarks/foam_replay*'
-      - '.github/workflows/cloud-band-integration.yml'
-      - 'dustphysics/stokes_archive.py'
-      - 'scripts/source_acquisition.py'
-      - 'benchmarks/foam_mass_history.py'
-      - 'benchmarks/vehicle_sightlines.py'
-      - 'benchmarks/vehicle_imaging.py'
-      - 'benchmarks/view_cloud.py'
-      - 'benchmarks/cloud_band_integration.py'
-      - 'benchmarks/vehicle-sightlines.json'
-      - 'dustphysics/imaging.py'
-      - 'dustphysics/cloud_acquisition.py'
-      - 'dustphysics/coupling.py'
-      - 'dustphysics/thermal.py'
-      - 'dustphysics/instrument.py'
-      - 'dustphysics/polarization.py'
-      - 'benchmarks/foam_pulse_optics.py'
-      - 'dustphysics/mass_history.py'
-      - 'dustphysics/scattering.py'
-      - 'dustphysics/transport.py'
-      - 'dustphysics/phase.py'
-      - 'dustphysics/spatial_phase.py'
 permissions:
   contents: read
   actions: read
 jobs:
   replay:
-    if: github.event_name != 'workflow_run' && !inputs.pulse_run_id && !inputs.vehicle_run_id && !inputs.parcel_convergence
+    if: (github.event_name == 'workflow_run' && github.event.workflow_run.name == 'OpenFOAM upstream integration' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.run_id != '')
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -72,9 +50,9 @@ jobs:
       - name: Resolve reference evidence
         id: source
         env:
-          REQUESTED: ${{ inputs.run_id }}
+          REQUESTED: ${{ github.event.workflow_run.id || inputs.run_id }}
         run: |
-          run_id="${REQUESTED:-$(python -c 'import json; print(json.load(open("benchmarks/foam_replay_config.json"))["baseline_run_id"])')}"
+          run_id="$REQUESTED"
           [[ "$run_id" =~ ^[0-9]+$ ]]
           echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -136,46 +114,60 @@ jobs:
           path: pulse-optics.json
 
 
-  vehicle-plan:
-    if: github.event_name == 'push' || (github.event_name == 'workflow_run' && github.event.workflow_run.name == 'Native vehicle wake simulation' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (inputs.vehicle_run_id != '' || inputs.parcel_convergence || inputs.full_regression || inputs.broad_spectral))
+  particle-plan:
+    if: (github.event_name == 'workflow_run' && github.event.workflow_run.name == 'Native particle simulation' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.particle_run_id != '')
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
+      available: ${{ steps.plan.outputs.available }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - name: Resolve canonical experiment matrix
+      - name: Resolve explicit native evidence
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
-          WAKE_RUN_ID: ${{ github.event.workflow_run.id }}
-          MANUAL_WAKE_RUN_ID: ${{ inputs.vehicle_run_id }}
-          BROAD_SPECTRAL: ${{ inputs.broad_spectral }}
-          KIND: ${{ github.event_name == 'push' && 'push' || inputs.full_regression && 'full' || inputs.parcel_convergence && 'parcel' || github.event_name == 'workflow_run' && 'wake' || 'manual' }}
+          SOURCE_RUN_ID: ${{ github.event.workflow_run.id || inputs.particle_run_id }}
+          REFERENCE_RUN_ID: ${{ inputs.reference_run_id }}
+          KIND: ${{ inputs.full_regression && 'full' || inputs.parcel_convergence && 'parcel' || inputs.broad_spectral && 'broad_spectral' || github.event_name == 'workflow_run' && 'native' || 'manual' }}
+          EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          if [[ "$BROAD_SPECTRAL" == true ]]; then
-            [[ "$KIND" == manual && "$MANUAL_WAKE_RUN_ID" =~ ^[0-9]+$ ]]
-            conclusion=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$MANUAL_WAKE_RUN_ID" --jq .conclusion)
-            [[ "$conclusion" == success ]]
-            names=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$MANUAL_WAKE_RUN_ID/artifacts" --jq '.artifacts[].name')
-            grep -Fxq vehicle-wake-broad-population <<< "$names"
-            KIND=broad_spectral
-          fi
-          if [[ "$KIND" == wake ]]; then
-            [[ "$WAKE_RUN_ID" =~ ^[0-9]+$ ]]
-            names=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$WAKE_RUN_ID/artifacts" --jq '.artifacts[].name')
-            if grep -Fxq vehicle-wake-broad-population <<< "$names"; then
-              KIND=broad
+          [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]]
+          names=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID/artifacts" --jq '.artifacts[] | select(.expired == false) | .name')
+          if ! grep -Fxq native-particle-evidence <<< "$names"; then
+            if [[ "$EVENT" == workflow_run ]] && grep -Fxq native-thermal-particle-evidence <<< "$names"; then
+              echo 'available=false' >> "$GITHUB_OUTPUT"
+              echo 'Thermal reference only; no particle acquisition requested.'
+              exit 0
             fi
+            echo '::error::Explicit source run has no retained native particle evidence.'
+            exit 1
           fi
-          matrix=$(python -m benchmarks.foam_replay_plan "$KIND")
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID" --jq .conclusion)" == success ]]
+          if [[ "$KIND" == native ]] && grep -Fxq native-particle-broad-population <<< "$names"; then
+            KIND=broad
+          fi
+          if [[ "$KIND" == broad_spectral ]]; then
+            grep -Fxq native-particle-broad-population <<< "$names"
+          fi
+          extra=()
+          if [[ -n "$REFERENCE_RUN_ID" ]]; then
+            [[ "$REFERENCE_RUN_ID" =~ ^[0-9]+$ ]]
+            [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$REFERENCE_RUN_ID" --jq .conclusion)" == success ]]
+            names=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$REFERENCE_RUN_ID/artifacts" --jq '.artifacts[] | select(.expired == false) | .name')
+            grep -Fxq native-particle-evidence <<< "$names"
+            extra+=(--reference-run-id "$REFERENCE_RUN_ID")
+          fi
+          matrix=$(python -m benchmarks.foam_replay_plan "$KIND" --source-run-id "$SOURCE_RUN_ID" "${extra[@]}")
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo 'available=true' >> "$GITHUB_OUTPUT"
 
-  vehicle-optics:
-    needs: vehicle-plan
+  particle-optics:
+    needs: particle-plan
+    if: needs.particle-plan.outputs.available == 'true'
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.vehicle-plan.outputs.matrix) }}
+      matrix: ${{ fromJSON(needs.particle-plan.outputs.matrix) }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ matrix.wavelength_nm == 'all' && 360 || 95 }}
     steps:
@@ -183,23 +175,23 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
-      - name: Resolve native vehicle evidence
+      - name: Resolve native particle evidence
         id: source
         env:
-          RUN_ID: ${{ matrix.source_run_id || github.event.workflow_run.id || inputs.vehicle_run_id }}
+          RUN_ID: ${{ matrix.source_run_id }}
         run: |
-          run_id="${RUN_ID:-$(python -c 'import json; print(json.load(open("benchmarks/foam_replay_config.json"))["vehicle_baseline_run_id"])')}"
+          run_id="$RUN_ID"
           [[ "$run_id" =~ ^[0-9]+$ ]]
           echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: vehicle-wake-evidence
+          name: native-particle-evidence
           run-id: ${{ steps.source.outputs.run_id }}
           github-token: ${{ github.token }}
           path: vehicle-artifact
       - name: Record archived carrier field and mesh digests for convergence
         if: matrix.source_run_id || github.event_name == 'workflow_run'
-        working-directory: vehicle-artifact/vehicle-wake-evidence
+        working-directory: vehicle-artifact/native-particle-evidence
         run: |
           set -euo pipefail
           { find constant/polyMesh -type f -print0; printf '%s\0' constant/physicalProperties constant/momentumTransport; find . -regextype posix-extended -type f -regex '\./[0-9][^/]*/(U|p|k|omega|nut)(\.gz)?' -print0; } | LC_ALL=C sort -z | xargs -0 sha256sum > "$GITHUB_WORKSPACE/carrier-fields.sha256"
@@ -208,7 +200,7 @@ jobs:
       - name: Identify available particle replay
         id: replay
         run: |
-          if test -f vehicle-artifact/vehicle-wake-evidence-dust/dust-source.json; then
+          if test -f vehicle-artifact/native-particle-evidence-dust/dust-source.json; then
             echo 'dust=true' >> "$GITHUB_OUTPUT"
           else
             echo 'dust=false' >> "$GITHUB_OUTPUT"
@@ -221,7 +213,7 @@ jobs:
       - if: steps.replay.outputs.dust == 'true'
         name: Audit actual native dust inventory
         run: |
-          base=vehicle-artifact/vehicle-wake-evidence-dust
+          base=vehicle-artifact/native-particle-evidence-dust
           python -m benchmarks.foam_mass_history --source "$base/log.foamRun" --vehicle-source "$base/dust-source.json" --output vehicle-mass-audit.json --absolute-kg 5e-12 --relative 1e-5
       - if: steps.replay.outputs.dust == 'true'
         name: Evaluate the diagnostic sightlines on the selected native snapshot
@@ -245,7 +237,7 @@ jobs:
           if [[ "$ground_solar" == 1 ]]; then
             physical_args+=(--ground-solar-reference reference/data/astm-g173-visible.json --ground-albedo 0.2)
           fi
-          python -m benchmarks.vehicle_sightlines --artifact vehicle-artifact/vehicle-wake-evidence-dust --config benchmarks/vehicle-sightlines.json --shortwave reference/data/di-biagio-2019-table4.json --longwave longwave-evidence/source.zip --mass-audit vehicle-mass-audit.json --output vehicle-sightlines.json --imaging-output vehicle-imaging-evidence --imaging-mode "${{ matrix.mode }}" "${wave_args[@]}" --imaging-profile "$PROFILE" "${time_args[@]}" "${physical_args[@]}"
+          python -m benchmarks.vehicle_sightlines --artifact vehicle-artifact/native-particle-evidence-dust --config benchmarks/vehicle-sightlines.json --shortwave reference/data/di-biagio-2019-table4.json --longwave longwave-evidence/source.zip --mass-audit vehicle-mass-audit.json --output vehicle-sightlines.json --imaging-output vehicle-imaging-evidence --imaging-mode "${{ matrix.mode }}" "${wave_args[@]}" --imaging-profile "$PROFILE" "${time_args[@]}" "${physical_args[@]}"
       - if: steps.replay.outputs.dust == 'true'
         name: Generate offline scientific visualization
         run: |
@@ -265,7 +257,7 @@ jobs:
         with:
           retention-days: 1
           include-hidden-files: false
-          name: vehicle-optical-replay-evidence-${{ matrix.mode }}-${{ matrix.wavelength_nm }}-${{ matrix.profile }}${{ matrix.snapshot_label_s && format('-t{0}', matrix.snapshot_label_s) || '' }}${{ matrix.source_run_id && format('-run{0}', matrix.source_run_id) || '' }}
+          name: particle-optical-evidence-${{ matrix.mode }}-${{ matrix.wavelength_nm }}-${{ matrix.profile }}${{ matrix.snapshot_label_s && format('-t{0}', matrix.snapshot_label_s) || '' }}${{ matrix.source_run_id && format('-run{0}', matrix.source_run_id) || '' }}
           path: |
             vehicle-mass-audit.json
             carrier-fields.sha256

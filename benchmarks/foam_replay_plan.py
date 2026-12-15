@@ -1,4 +1,4 @@
-"""Authoritative vehicle replay and spectral artifact selection."""
+"""Authoritative particle replay and spectral artifact selection."""
 import argparse
 from collections import defaultdict
 import json
@@ -55,8 +55,8 @@ def admit_broad_population(scene, profile, source):
     return count
 
 
-def vehicle_matrix(replay, scene, kind):
-    plan=replay["vehicle_replay"]
+def particle_matrix(replay, scene, kind, *, source_run_id, reference_run_id=None):
+    plan=replay["particle_replay"]
     nodes=plan["diagnostic_nodes"]
     def rows(profiles, source=None):
         return [{"mode":mode,"wavelength_nm":wave,"profile":profile,
@@ -67,21 +67,18 @@ def vehicle_matrix(replay, scene, kind):
         return [{"mode":mode,"wavelength_nm":"all","profile":profile,
                  **({"source_run_id":source} if source is not None else {})}
                 for profile in profiles for mode in responses]
-    if kind=="push":
-        if "broad_smoke_run_id" in plan:
-            source=plan["broad_smoke_run_id"]
-            if type(source) is not int or source<=0:
-                raise ValueError("Require explicit native broad wake run ID")
-            result=[{"mode":"visible","wavelength_nm":nodes["visible"],"profile":profile,"source_run_id":source}
-                    for profile in plan["broad_smoke_profiles"]]
-        else:
-            result=rows(plan["smoke_profiles"],plan["refined_run_id"])
-            result.extend(spectral_rows(plan["spectral_smoke_profiles"],replay["vehicle_baseline_run_id"]))
-    elif kind=="full":
-        result=rows(plan["camera_profiles"]+plan["dense_profiles"],plan["refined_run_id"])
-        result.extend(spectral_rows(plan["spectral_regression_profiles"],replay["vehicle_baseline_run_id"]))
+    if type(source_run_id) is not int or source_run_id<=0:
+        raise ValueError("Require explicit successful native source run ID")
+    if kind in ("full","parcel"):
+        if type(reference_run_id) is not int or reference_run_id<=0 or reference_run_id==source_run_id:
+            raise ValueError("Require distinct explicit reference run ID")
+    elif reference_run_id is not None:
+        raise ValueError("Reference run ID applies only to paired comparisons")
+    if kind=="full":
+        result=rows(plan["camera_profiles"]+plan["dense_profiles"],source_run_id)
+        result.extend(spectral_rows(plan["spectral_regression_profiles"],reference_run_id))
     elif kind=="parcel":
-        result=[row for source in (replay["vehicle_baseline_run_id"],plan["refined_run_id"])
+        result=[row for source in (reference_run_id,source_run_id)
                 for row in rows(plan["physical_profiles"],source)]
     elif kind=="broad":
         result=rows(["cloud_broad_dense"])
@@ -90,7 +87,7 @@ def vehicle_matrix(replay, scene, kind):
         result=[{"mode":mode,"wavelength_nm":"all","profile":profile}
                 for profile in ("cloud_broad_dense","cloud_broad_ground_solar")
                 for mode in (("visible","thermal") if profile=="cloud_broad_dense" else ("visible",))]
-    elif kind=="wake":
+    elif kind=="native":
         result=rows(plan["physical_profiles"]+plan["dense_profiles"])
     elif kind=="manual":
         result=spectral_rows([plan["spectral_profile"]])
@@ -98,6 +95,7 @@ def vehicle_matrix(replay, scene, kind):
                       for label in plan["time_labels_s"] for row in rows([plan["time_profile"]]))
     else:
         raise ValueError("Unknown replay experiment")
+    result=[{"source_run_id":source_run_id,**row} for row in result]
     if not result or any(row["profile"] not in scene["imaging"]["profiles"] for row in result):
         raise ValueError("Invalid acquisition plan")
     if len({json.dumps(row,sort_keys=True) for row in result})!=len(result):
@@ -105,7 +103,7 @@ def vehicle_matrix(replay, scene, kind):
     return {"include":result}
 
 
-ARTIFACT=re.compile(r"vehicle-optical-replay-evidence-(visible|thermal)-(all|[0-9]+)-(cloud_[a-z0-9_]+)((?:-t[0-9]+(?:\.[0-9]+)?)?(?:-run[0-9]+)?)")
+ARTIFACT=re.compile(r"particle-optical-evidence-(visible|thermal)-(all|[0-9]+)-(cloud_[a-z0-9_]+)((?:-t[0-9]+(?:\.[0-9]+)?)?(?:-run[0-9]+)?)")
 
 
 def spectral_matrix(names, scene, replay):
@@ -120,7 +118,7 @@ def spectral_matrix(names, scene, replay):
     for name in names:
         match=ARTIFACT.fullmatch(name.strip())
         if match is None:
-            if name.startswith("vehicle-optical-replay-evidence-") and "-cloud_" in name:
+            if name.startswith("particle-optical-evidence-") and "-cloud_" in name:
                 raise ValueError(f"Unrecognized cloud artifact identity: {name}")
             continue
         mode,wave,profile,suffix=match.groups()
@@ -134,7 +132,7 @@ def spectral_matrix(names, scene, replay):
     complete=[]
     diagnostics=[]
     responses=scene["imaging"]["cloud"]["spectral_responses"]
-    plan=replay["vehicle_replay"]
+    plan=replay["particle_replay"]
     partial=set(plan["physical_profiles"]+plan["dense_profiles"]+plan["camera_profiles"]+[plan["time_profile"],"cloud_broad_dense","cloud_broad_ground_solar"])
     for (mode,profile,suffix),actual in sorted(groups.items()):
         expected=expected_nodes(mode,profile)
@@ -152,9 +150,11 @@ def spectral_matrix(names, scene, replay):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("kind",choices=("push","full","parcel","wake","broad","broad_spectral","manual","spectral"))
+    p.add_argument("kind",choices=("full","parcel","native","broad","broad_spectral","manual","spectral"))
     p.add_argument("--replay",type=Path,default=Path("benchmarks/foam_replay_config.json"))
     p.add_argument("--scene",type=Path,default=Path("benchmarks/vehicle-sightlines.json"))
+    p.add_argument("--source-run-id",type=int)
+    p.add_argument("--reference-run-id",type=int)
     a=p.parse_args()
     replay=json.loads(a.replay.read_text())
     scene=json.loads(a.scene.read_text())
@@ -162,7 +162,7 @@ def main():
         matrix,diagnostics=spectral_matrix(sys.stdin.read().splitlines(),scene,replay)
         print(json.dumps({"monochromatic_diagnostics":diagnostics},sort_keys=True),file=sys.stderr)
     else:
-        matrix=vehicle_matrix(replay,scene,a.kind)
+        matrix=particle_matrix(replay,scene,a.kind,source_run_id=a.source_run_id,reference_run_id=a.reference_run_id)
     print(json.dumps(matrix,separators=(",",":")))
 
 

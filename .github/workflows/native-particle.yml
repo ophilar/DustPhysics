@@ -1,25 +1,15 @@
-name: Native vehicle wake simulation
+name: Native particle simulation
 on:
   workflow_dispatch:
     inputs:
       thermal_only:
-        description: 'Qualify native dry thermal parcel without rerunning the wake'
+        description: 'Qualify native dry thermal parcel without rerunning the carrier case'
         type: boolean
         default: false
-  push:
-    branches: [main]
-    paths:
-      - 'scripts/run_vehicle_wake.sh'
-      - 'scripts/run_thermal_particle_case.sh'
-      - 'benchmarks/thermal_particle_case.py'
-      - 'locks/openfoam-noble-amd64.txt'
-      - 'benchmarks/vehicle_dust.py'
-      - 'benchmarks/vehicle-dust-source-broad.json'
-      - '.github/workflows/vehicle-wake.yml'
 permissions:
   contents: read
 jobs:
-  wake:
+  simulate:
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     steps:
@@ -105,12 +95,12 @@ jobs:
             thermal-particle-evidence/system/controlDict
             thermal-particle-evidence/VTK/lagrangian/**
             thermal-particle-evidence/thermal-audit.json
-      - name: Run broad prescribed population on the native DrivAer carrier
+      - name: Run broad prescribed population on the selected native carrier
         if: ${{ inputs.thermal_only != true }}
         # Independent sampling refinement: same 64 size classes and source mass,
         # 32x nominal parcel rate versus the admitted 8x population. Keep
         # actual exported counts and native carrier identity in the audit.
-        run: bash scripts/run_vehicle_wake.sh vehicle-wake-evidence run 2 packaged benchmarks/vehicle-dust-source-broad.json 32
+        run: bash scripts/run_carrier_case.sh native-particle-evidence run 2 packaged benchmarks/vehicle-dust-source-broad.json 32
       - name: Sanitize artifact text
         if: always()
         run: node .github/scripts/sanitize-artifact-text.mjs
@@ -120,8 +110,8 @@ jobs:
         with:
           retention-days: 1
           include-hidden-files: false
-          name: vehicle-wake-broad-population
-          path: vehicle-wake-evidence-dust/dust-source.json
+          name: native-particle-broad-population
+          path: native-particle-evidence-dust/dust-source.json
           if-no-files-found: error
       - name: Sanitize artifact text
         if: always()
@@ -131,26 +121,26 @@ jobs:
         with:
           retention-days: 1
           include-hidden-files: false
-          name: vehicle-wake-evidence
+          name: native-particle-evidence
           path: |
-            vehicle-wake-evidence/*.txt
-            vehicle-wake-evidence/log.*
-            vehicle-wake-evidence/system/
-            vehicle-wake-evidence/constant/polyMesh/
-            vehicle-wake-evidence/constant/physicalProperties
-            vehicle-wake-evidence/constant/momentumTransport
-            vehicle-wake-evidence/postProcessing/
-            vehicle-wake-evidence-dust/*.txt
-            vehicle-wake-evidence-dust/dust-source.json
-            vehicle-wake-evidence-dust/parcel-refinement.json
-            vehicle-wake-evidence-dust/mass-audit.json
-            vehicle-wake-evidence-dust/log.*
-            vehicle-wake-evidence-dust/constant/cloudProperties
-            vehicle-wake-evidence-dust/constant/g
-            vehicle-wake-evidence-dust/system/controlDict
-            vehicle-wake-evidence-dust/VTK/lagrangian/**
-            vehicle-wake-evidence/[0-9]*/U*
-            vehicle-wake-evidence/[0-9]*/p*
-            vehicle-wake-evidence/[0-9]*/k*
-            vehicle-wake-evidence/[0-9]*/omega*
-            vehicle-wake-evidence/[0-9]*/nut*
+            native-particle-evidence/*.txt
+            native-particle-evidence/log.*
+            native-particle-evidence/system/
+            native-particle-evidence/constant/polyMesh/
+            native-particle-evidence/constant/physicalProperties
+            native-particle-evidence/constant/momentumTransport
+            native-particle-evidence/postProcessing/
+            native-particle-evidence-dust/*.txt
+            native-particle-evidence-dust/dust-source.json
+            native-particle-evidence-dust/parcel-refinement.json
+            native-particle-evidence-dust/mass-audit.json
+            native-particle-evidence-dust/log.*
+            native-particle-evidence-dust/constant/cloudProperties
+            native-particle-evidence-dust/constant/g
+            native-particle-evidence-dust/system/controlDict
+            native-particle-evidence-dust/VTK/lagrangian/**
+            native-particle-evidence/[0-9]*/U*
+            native-particle-evidence/[0-9]*/p*
+            native-particle-evidence/[0-9]*/k*
+            native-particle-evidence/[0-9]*/omega*
+            native-particle-evidence/[0-9]*/nut*

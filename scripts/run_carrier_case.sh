@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Prepare or run the existing native DrivAer vehicle wake case.
+# Prepare or run the existing native carrier-flow case.
 # This is the clean-air carrier-flow prerequisite, not a dust source model.
 set -eo pipefail
 cd "$(dirname "$0")/.."
 if (( $# < 4 || $# > 6 )) || [[ "$2" != prepare && "$2" != run ]] || [[ ! "$3" =~ ^[1-9][0-9]*$ ]] || (( $3 < 2 )); then
-    echo 'Usage: bash scripts/run_vehicle_wake.sh <new-case-directory> <prepare|run> <cores>=2 or greater <source|packaged> [prescribed-dust-source.json [parcel-rate-factor]]' >&2
+    echo 'Usage: bash scripts/run_carrier_case.sh <new-case-directory> <prepare|run> <cores>=2 or greater <source|packaged> [prescribed-dust-source.json [parcel-rate-factor]]' >&2
     exit 2
 fi
 destination=$1
@@ -56,7 +56,7 @@ cd "$case_dir"
 for name in controlDict decomposeParDict snappyHexMeshDict; do
     cp "system/$name.orig" "system/$name"
 done
-# Vehicle-fixed native x axis follows the wake downstream. Extend the
+# Vehicle-fixed native x axis points downstream. Extend the
 # original [-10,30] m domain to [-10,70] m at the original 1 m base spacing.
 # Extend the existing downstream refinement box without inventing a new mesh.
 # 70 m gives downstream margin beyond a 50 m rear-target standoff.
@@ -69,7 +69,7 @@ foamDictionary -entry numberOfSubdomains -set "$cores" system/decomposeParDict
 if [[ "$mode" == prepare ]]; then
     exit 0
 fi
-./Allrun -m S -c "$cores" 2>&1 | tee log.vehicleWake
+./Allrun -m S -c "$cores" 2>&1 | tee log.carrierFlow
 reconstructPar -latestTime 2>&1 | tee log.reconstructPar
 
 # Preserve the exact reconstructed native carrier time, not a guessed step.
