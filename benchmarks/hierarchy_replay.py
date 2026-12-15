@@ -51,7 +51,24 @@ def verify_population_conservation(parcels,leaves,thermal):
     if set(before)!=set(after) or any(not isclose(fsum(before[k]),fsum(after[k]),rel_tol=1e-12,abs_tol=0.) for k in before):
         raise ArithmeticError("Reconstruction population conservation failed")
 
-def prepare_field(parcels, grid, *, geometry, spec, thermal):
+def hierarchy_transfer_limit(parcels, budget, thermal):
+    """Conservative leaf cap using the full separate-field native transfer.
+
+    Every distinct diameter could scatter; a binary blend of N components
+    uses N-1 weight volumes. The optical fields are extinction and albedo,
+    plus collision-source radiance for thermal acquisition.
+    """
+    if type(budget) is not int or budget<1:
+        raise ValueError("Require positive sparse transfer budget")
+    sizes={p.diameter_m for p in parcels if p.multiplicity}
+    bytes_per_leaf=24*(2+int(thermal)+max(0,len(sizes)-1))
+    cap=budget//bytes_per_leaf
+    if cap<1:
+        raise ValueError("Sparse transfer budget cannot hold one conservative leaf")
+    return cap,bytes_per_leaf
+
+
+def prepare_field(parcels, grid, *, geometry, spec, thermal, transfer_budget=None):
     """Select a field once, retain exact population identity, audit conservation."""
     start=perf_counter()
     from itertools import islice
@@ -74,18 +91,27 @@ def prepare_field(parcels, grid, *, geometry, spec, thermal):
         raise ValueError("Specify fixed or neighbor bandwidth, not both")
     options={key:spec[key] for key in ('method','max_level','relative_volume_l1',
         'max_parcels','max_contributions','max_leaves','max_population_entries')}
+    transfer_limit=None
+    if transfer_budget is not None:
+        cap,bytes_per_leaf=hierarchy_transfer_limit(parcels,transfer_budget,thermal)
+        if type(options["max_leaves"]) is not int or options["max_leaves"]<1:
+            raise ValueError("Require positive hierarchy leaf budget")
+        options["max_leaves"]=min(options["max_leaves"],cap)
+        transfer_limit={"budget_bytes":transfer_budget,"conservative_bytes_per_leaf":bytes_per_leaf,
+                        "effective_max_leaves":options["max_leaves"]}
     leaves,receipt=select_hierarchy(parcels,grid,bandwidth=bandwidth,
         admit_support=geometry.admit_support,admit_cell=geometry.admit_cell,
         preserve_temperature=thermal,**options)
     counts,volumes=population_fields(grid,leaves,thermal)
     verify_population_conservation(parcels,leaves,thermal)
     receipt.update(preparation_seconds=perf_counter()-start,geometry_queries=geometry.queries,
-                   solid_volume_m3=fsum(volumes.values()),thermal=thermal)
+                   solid_volume_m3=fsum(volumes.values()),thermal=thermal,
+                   transfer_limit=transfer_limit)
     return leaves,counts,volumes,receipt
 
 
 def prepare_audited_field(bins, grid, spec, mesh_path, *, inventory, mass_audit_sha256,
-                          native_log_sha256, thermal):
+                          native_log_sha256, thermal, transfer_budget=None):
     """Explicit caller-reviewed mesh identity; no inferred fluid geometry."""
     from dustphysics.fluid_geometry import FluidMeshAdmission
     from scripts.source_acquisition import sha256_file
@@ -109,7 +135,8 @@ def prepare_audited_field(bins, grid, spec, mesh_path, *, inventory, mass_audit_
         raise ValueError("Native fluid mesh read failed or changed")
     geometry=FluidMeshAdmission(reader.GetOutput(),grid,**spec['geometry'])
     leaves,counts,volumes,receipt=prepare_field((p for row in bins.cells.values() for p in row),
-                                               grid,geometry=geometry,spec=spec,thermal=thermal)
+                                               grid,geometry=geometry,spec=spec,thermal=thermal,
+                                               transfer_budget=transfer_budget)
     payload=dict(schema='dustphysics-hierarchy-v1',grid=asdict(grid),inventory=inventory,
                  mass_audit_sha256=mass_audit_sha256,mesh_sha256=spec['mesh_sha256'],
                  native_log_sha256=native_log_sha256,thermal=thermal,settings=spec,selection=receipt,

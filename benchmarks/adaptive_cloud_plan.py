@@ -57,8 +57,8 @@ def plan(config,reports,*,mode,profile,rejection_halfwidth_pp,
     if any(type(n) is not int for n in (min_batches,max_batches)) or not 2<=min_batches<=max_batches:
         raise ValueError("Require explicit valid confirmation batch bounds")
     resolved,controls=acquisition_profile(config,mode,profile)
-    if controls.get("objective")!="cloud":
-        raise ValueError("Adaptive confirmation is for cloud acquisition only")
+    if controls.get("objective")!="cloud" or "confirmation" in controls:
+        raise ValueError("Adaptive confirmation requires an independent cloud pilot profile")
     groups,waves,first,spectral=acquisition_groups(resolved,reports,mode=mode,profile=profile)
     pilot_seeds=set(resolved["imaging"][mode]["seeds"])
     resource_limit=confirmation_batch_limit(resolved,mode,profile,first["reference_loading_rays"],len(waves),
@@ -160,6 +160,8 @@ def run_progressive(config, *, mode, profile, wavelengths, reference_rays,
             paths.append(path)
         return records,paths
     pilots,pilot_paths=acquire("pilot",resolved,profile)
+    if any(report["reference_loading_rays"]!=reference_rays for report in pilots):
+        raise ValueError("Pilot loading reference differs from preflight resource plan")
     confirmation_config,decision=plan(config,pilots,mode=mode,profile=profile,
         **(options|{"max_primary_samples":remaining["primary_samples"],
                     "max_raw_array_bytes":remaining["raw_array_bytes"]}))

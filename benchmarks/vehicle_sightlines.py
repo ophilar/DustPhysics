@@ -233,7 +233,8 @@ def _run_audited(args,moving,series,reference_moving,*,resource_budget=None,prep
         reconstruction=prepare_audited_field(bins,grid,spec,args.imaging_fluid_mesh,
             inventory=selected,mass_audit_sha256=sha256_file(args.mass_audit),
             native_log_sha256=sha256_file(args.native_log),
-            thermal=bool(controls.get("native_temperature")))
+            thermal=bool(controls.get("native_temperature")),
+            transfer_budget=args.imaging_sparse_transfer_bytes)
         persist_field(reconstruction,args.imaging_hierarchy_dir)
     if reconstruction is not None:
         occupied_cells,rays=sightlines(reconstruction["counts"],grid,config["views"],hierarchical=True)

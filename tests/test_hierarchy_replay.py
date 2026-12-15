@@ -72,3 +72,11 @@ class HierarchyReplayTests(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 persist_field(dict(payload=payload),tmp)
             self.assertFalse(path.with_suffix(".partial").exists())
+
+    def test_transfer_cap_accounts_for_all_phase_and_thermal_fields(self):
+        from benchmarks.hierarchy_replay import hierarchy_transfer_limit
+        parcels=[SimpleNamespace(diameter_m=d,multiplicity=1.) for d in (1e-6,2e-6,3e-6)]
+        self.assertEqual(hierarchy_transfer_limit(parcels,1000,False),(10,96))
+        self.assertEqual(hierarchy_transfer_limit(parcels,1000,True),(8,120))
+        with self.assertRaisesRegex(ValueError,"one conservative leaf"):
+            hierarchy_transfer_limit(parcels,119,True)
