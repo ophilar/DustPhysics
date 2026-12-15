@@ -192,7 +192,11 @@ mass audit, and checks VTK cell and point counts against the native log.
 It writes `fluid-mesh.vtu`, `checkMesh.log` and `mesh-audit.json` in a new
 directory. Use the reviewed receipt's `mesh_sha256` and
 `native_log_sha256` in the reconstruction specification and supply the
-VTU via `--imaging-fluid-mesh`. Source topology digests and converted
+complete `fluid-mesh-evidence` directory via `--imaging-fluid-mesh`.
+Replay verifies the export audit, native log and mass-audit identities,
+checkMesh log digest and counts, and VTU digest and readback counts.
+A directly supplied VTU remains supported for independently reviewed meshes;
+the reconstruction receipt records whether an export audit was verified. Source topology digests and converted
 coordinate type are retained. Count parity does not certify coordinate
 rounding or the reconstruction geometry gate; actual DrivAer conversion
 and wall admission still require qualification. The reconstruction spec

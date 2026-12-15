@@ -117,3 +117,54 @@ class ExportFluidMeshTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,"successful native checkMesh"):
                     export(case,failed,**opts)
                 self.assertFalse(failed.exists())
+
+    def test_export_receipt_handoff_to_real_geometry_gate(self):
+        import json
+        from types import SimpleNamespace
+        import vtk
+        from benchmarks.export_fluid_mesh import verify_exported_mesh
+        from dustphysics.fluid_geometry import FluidMeshAdmission
+        from scripts.source_acquisition import sha256_file
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cube_case(root)
+            files = mesh_sources(root)
+            counts = {"cells":1,"points":8}
+            mesh = read_static_mesh(files,counts,max_source_bytes=10000,max_cells=1,max_points=8)
+            path = root/"fluid-mesh.vtu"
+            writer = vtk.vtkXMLUnstructuredGridWriter()
+            writer.SetFileName(str(path))
+            writer.SetInputData(mesh)
+            self.assertEqual(writer.Write(),1)
+            log = root/"checkMesh.log"
+            log.write_text("points: 8\ncells: 1\nMesh OK.\n")
+            opts = dict(mesh_sha256=sha256_file(path),native_log_sha256="a"*64,
+                        mass_audit_sha256="b"*64,max_mesh_file_bytes=10000)
+            receipt = {k:v for k,v in opts.items() if k!="max_mesh_file_bytes"}
+            receipt.update(schema="dustphysics-native-mesh-v1",counts=counts,
+                           native_mesh_sha256={k:sha256_file(p) for k,p in files.items()},
+                           check_mesh_sha256=sha256_file(log))
+            audit = root/"mesh-audit.json"
+            audit.write_text(json.dumps(receipt))
+            resolved, verified, digest = verify_exported_mesh(root,**opts)
+            self.assertEqual(resolved,path)
+            self.assertEqual(verified,receipt)
+            self.assertEqual(digest,sha256_file(audit))
+            reader = vtk.vtkXMLUnstructuredGridReader()
+            reader.SetFileName(str(resolved))
+            reader.Update()
+            grid = SimpleNamespace(origin_m=(0.,)*3,spacing_m=(.125,)*3,shape=(8,)*3)
+            gate = FluidMeshAdmission(reader.GetOutput(),grid,clearance_m=1e-8,
+                max_cells=1,max_points=8,max_boundary_faces=6,max_queries=4)
+            self.assertTrue(gate.admit_cell(1,(1,1,1)))
+            self.assertFalse(gate.admit_cell(1,(0,0,0)))
+            with self.assertRaisesRegex(ValueError,"reviewed replay identity"):
+                verify_exported_mesh(root,**(opts|{"mass_audit_sha256":"c"*64}))
+            log.write_text("points: 8\ncells: 1\nFailed 1 mesh checks.\n")
+            with self.assertRaisesRegex(ValueError,"audit log disagrees"):
+                verify_exported_mesh(root,**opts)
+            log.write_text("points: 8\ncells: 1\nMesh OK.\n")
+            with path.open("ab") as stream:
+                stream.write(b"changed")
+            with self.assertRaisesRegex(ValueError,"mesh digest mismatch"):
+                verify_exported_mesh(root,**opts)

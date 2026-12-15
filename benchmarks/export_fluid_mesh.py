@@ -183,6 +183,31 @@ def export(case, output, *, max_source_bytes, max_vtu_bytes, max_cells, max_poin
     return receipt
 
 
+def verify_exported_mesh(directory, *, mesh_sha256, native_log_sha256,
+                         mass_audit_sha256, max_mesh_file_bytes):
+    """Verify the complete exported evidence before replay consumes its VTU."""
+    from hashlib import sha256
+    directory = Path(directory)
+    raw = read_bounded_file(directory/"mesh-audit.json", max_bytes=1024**2)
+    receipt = json.loads(raw)
+    expected = dict(schema="dustphysics-native-mesh-v1", mesh_sha256=mesh_sha256,
+                    native_log_sha256=native_log_sha256, mass_audit_sha256=mass_audit_sha256)
+    if any(receipt.get(k) != v for k,v in expected.items()):
+        raise ValueError("Mesh export audit disagrees with reviewed replay identity")
+    if (set(receipt.get("native_mesh_sha256", {})) != set(MESH_FILES)
+            or any(not isinstance(v,str) or not re.fullmatch(r"[a-f0-9]{64}",v)
+                   for v in receipt["native_mesh_sha256"].values())):
+        raise ValueError("Invalid native topology digest inventory")
+    log = read_bounded_file(directory/"checkMesh.log", max_bytes=16*1024**2)
+    if (sha256(log).hexdigest() != receipt.get("check_mesh_sha256")
+            or checked_mesh_counts(log.decode("utf-8")) != receipt.get("counts")):
+        raise ValueError("Native mesh audit log disagrees with export receipt")
+    mesh = checked_input_file(directory/"fluid-mesh.vtu", max_bytes=max_mesh_file_bytes)
+    if sha256_file(mesh) != mesh_sha256:
+        raise ValueError("Exported mesh digest mismatch")
+    return mesh, receipt, sha256(raw).hexdigest()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("case","output"):

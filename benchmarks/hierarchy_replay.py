@@ -118,6 +118,13 @@ def prepare_audited_field(bins, grid, spec, mesh_path, *, inventory, mass_audit_
     import vtk
     mesh_path=Path(mesh_path)
     limit=spec['max_mesh_file_bytes']
+    mesh_audit=None
+    mesh_audit_digest=None
+    if mesh_path.is_dir():
+        from benchmarks.export_fluid_mesh import verify_exported_mesh
+        mesh_path,mesh_audit,mesh_audit_digest=verify_exported_mesh(
+            mesh_path,mesh_sha256=spec['mesh_sha256'],native_log_sha256=native_log_sha256,
+            mass_audit_sha256=mass_audit_sha256,max_mesh_file_bytes=limit)
     if type(limit) is not int or not 0<mesh_path.stat().st_size<=limit:
         raise ValueError("Native mesh file budget exceeded")
     if (spec['native_log_sha256']!=native_log_sha256 or
@@ -133,10 +140,15 @@ def prepare_audited_field(bins, grid, spec, mesh_path, *, inventory, mass_audit_
     reader.Update()
     if reader.GetErrorCode()!=0 or sha256_file(mesh_path)!=spec['mesh_sha256']:
         raise ValueError("Native fluid mesh read failed or changed")
-    geometry=FluidMeshAdmission(reader.GetOutput(),grid,**spec['geometry'])
+    mesh=reader.GetOutput()
+    if mesh_audit is not None and mesh_audit['counts']!={
+            'cells':mesh.GetNumberOfCells(),'points':mesh.GetNumberOfPoints()}:
+        raise ValueError("Readback mesh counts disagree with native audit")
+    geometry=FluidMeshAdmission(mesh,grid,**spec['geometry'])
     leaves,counts,volumes,receipt=prepare_field((p for row in bins.cells.values() for p in row),
                                                grid,geometry=geometry,spec=spec,thermal=thermal,
                                                transfer_budget=transfer_budget)
+    receipt['mesh_audit_sha256']=mesh_audit_digest
     payload=dict(schema='dustphysics-hierarchy-v1',grid=asdict(grid),inventory=inventory,
                  mass_audit_sha256=mass_audit_sha256,mesh_sha256=spec['mesh_sha256'],
                  native_log_sha256=native_log_sha256,thermal=thermal,settings=spec,selection=receipt,
