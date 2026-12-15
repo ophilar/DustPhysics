@@ -50,6 +50,17 @@ class FluidGeometryTests(unittest.TestCase):
                                  (center,h))
         self.assertTrue(gate.admit_support(SimpleNamespace(position_m=(3.,3.,3.)),(.2,)*3))
 
+    def test_dyadic_cells_match_independent_cavity_reference(self):
+        gate=admission(cavity_mesh())
+        for level in range(4):
+            width=.25*2**level
+            for cell in product(range(16//2**level),repeat=3):
+                bounds=[(i*width,(i+1)*width) for i in cell]
+                outside=any(lo<=0 or hi>=4 for lo,hi in bounds)
+                hits_cavity=all(lo<=2 and hi>=1 for lo,hi in bounds)
+                self.assertEqual(gate.admit_cell(level,cell),not(outside or hits_cavity),
+                                 (level,cell))
+
     def test_hierarchy_refines_around_native_boundary_and_conserves(self):
         gate=admission(cavity_mesh())
         p=SimpleNamespace(position_m=(2.625,1.375,1.375),diameter_m=1e-6,multiplicity=5.)
@@ -77,6 +88,18 @@ class FluidGeometryTests(unittest.TestCase):
             gate.admit_cell(0,(11,11,11))
         gate=admission(mesh)
         mesh.GetPoints().Modified()
+        with self.assertRaisesRegex(RuntimeError,'mesh changed'):
+            gate.admit_cell(0,(10,10,10))
+
+    def test_mesh_data_changes_invalidate_admission(self):
+        import vtk
+        mesh=cavity_mesh()
+        gate=admission(mesh)
+        ghosts=vtk.vtkUnsignedCharArray()
+        ghosts.SetName(vtk.vtkDataSetAttributes.GhostArrayName())
+        ghosts.SetNumberOfTuples(mesh.GetNumberOfCells())
+        ghosts.Fill(1)
+        mesh.GetCellData().AddArray(ghosts)
         with self.assertRaisesRegex(RuntimeError,'mesh changed'):
             gate.admit_cell(0,(10,10,10))
 

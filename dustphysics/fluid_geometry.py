@@ -49,21 +49,23 @@ class FluidMeshAdmission:
             raise ValueError("Native boundary face budget exceeded or boundary empty")
         if not vtk.vtkSelectEnclosedPoints.IsSurfaceClosed(surface):
             raise ValueError("Require a closed manifold native fluid boundary")
-        self._fluid = vtk.vtkStaticCellLocator()
-        self._fluid.SetDataSet(mesh)
-        self._fluid.BuildLocator()
-        self._boundary = vtk.vtkStaticCellLocator()
-        self._boundary.SetDataSet(surface)
-        self._boundary.BuildLocator()
-        self._ids = vtk.vtkIdList()
-        self._mesh, self._surface = mesh, surface
-        self._mesh_mtime = mesh.GetMeshMTime()
-        self._bounds = mesh.GetBounds()
+        self.fluid_locator = vtk.vtkStaticCellLocator()
+        self.fluid_locator.SetDataSet(mesh)
+        self.fluid_locator.BuildLocator()
+        self.surface_locator = vtk.vtkStaticCellLocator()
+        self.surface_locator.SetDataSet(surface)
+        self.surface_locator.BuildLocator()
+        self.query_ids = vtk.vtkIdList()
+        self.mesh, self.surface = mesh, surface
+        self.mesh_geometry_mtime = mesh.GetMeshMTime()
+        self.mesh_mtime = mesh.GetMTime()
+        self.mesh_bounds = mesh.GetBounds()
         self.grid, self.clearance_m = grid, clearance_m
         self.max_queries, self.queries = max_queries, 0
 
-    def _admit(self, bounds, center):
-        if self._mesh.GetMeshMTime() != self._mesh_mtime:
+    def admit_box(self, bounds, center):
+        if (self.mesh.GetMeshMTime() != self.mesh_geometry_mtime
+                or self.mesh.GetMTime() != self.mesh_mtime):
             raise RuntimeError("Native fluid mesh changed; rebuild geometry admission")
         if self.queries >= self.max_queries:
             raise ValueError("Geometry query budget exceeded")
@@ -72,19 +74,19 @@ class FluidMeshAdmission:
                               -inf if i%2==0 else inf) for i,x in enumerate(bounds))
         if not all(isfinite(x) for x in box):
             raise ValueError("Unrepresentable expanded support bounds")
-        if any(box[i] <= self._bounds[i] if i%2==0 else box[i] >= self._bounds[i]
+        if any(box[i] <= self.mesh_bounds[i] if i%2==0 else box[i] >= self.mesh_bounds[i]
                for i in range(6)):
             return False
-        if self._fluid.FindCell(center) < 0:
+        if self.fluid_locator.FindCell(center) < 0:
             return False
         # The native locator returns broad-phase candidates, including faces
         # in overlapping buckets. Retain the closed AABB rejection predicate
         # so that internal fluid boxes need not avoid entire locator buckets.
-        self._ids.Reset()
-        self._boundary.FindCellsWithinBounds(box, self._ids)
+        self.query_ids.Reset()
+        self.surface_locator.FindCellsWithinBounds(box, self.query_ids)
         face = [0.]*6
-        for i in range(self._ids.GetNumberOfIds()):
-            self._surface.GetCellBounds(self._ids.GetId(i), face)
+        for i in range(self.query_ids.GetNumberOfIds()):
+            self.surface.GetCellBounds(self.query_ids.GetId(i), face)
             if all(face[j] <= box[j+1] and face[j+1] >= box[j]
                    for j in (0,2,4)):
                 return False
@@ -100,7 +102,7 @@ class FluidMeshAdmission:
             raise ValueError("Require representable positive three-dimensional support")
         bounds = tuple(v for x,h in zip(center,widths)
                        for v in (nextafter(x-h,-inf),nextafter(x+h,inf)))
-        return self._admit(bounds, center)
+        return self.admit_box(bounds, center)
 
     def admit_cell(self, level, cell):
         """Callback for existing adaptive and direct hierarchy construction."""
@@ -120,4 +122,4 @@ class FluidMeshAdmission:
                 raise ValueError("Unrepresentable dyadic cell geometry")
             bounds.extend((lo,hi))
             center.append(mid)
-        return self._admit(bounds, center)
+        return self.admit_box(bounds, center)

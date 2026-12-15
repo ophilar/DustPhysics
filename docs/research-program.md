@@ -689,3 +689,39 @@ Local synthetic two-seed run (fixed 12.5 cm kernel half-width, equal-size/equal-
 | 0.0625 | 1.36739 | 0.24978 | 0.14292 | 0.04881 | 0.06787 |
 
 All eight paired configurations respected both estimated hierarchy L1 bounds; direct relative count error was zero at reported precision. The finest-resolution direct traversal took about 1.39 times the combined fine/posthoc time; direct measured distortion was lower, so this is not a matched achieved-error speed comparison. The increasing analytic error at fixed small sample count and bandwidth shows that resolution refinement alone is not density-estimator convergence. These timings exclude reference-error measurement, use the local CPU with two seeds, and are illustrative rather than qualified performance or plume evidence. Next: compare at matched achieved error and larger independent populations, profile repeated parent/child kernel evaluations, and preserve geometry admission. Native archived plume and GPU measurements remain separate gates.
+
+### Kernel reuse, matched error, and geometry admission (2026-12-15)
+
+AIRA canonical release 2 engineering-quality and repository-owned evidence contract consulted; the current repository does not contain a root AGENTS.md. Delegated execution is agent work, not an independent user competence demonstration.
+
+- [`848163f`](https://github.com/ophilar/DustPhysics/commit/848163fd6b9b6cc999dc77b3501f144e86895085): reuse six one-dimensional tent interval statistics across eight children and retain parent mass/child bound. In all eight paired configurations (128/1024 equal-weight equal-size triangular parcels, seed 113, half-width 0.125 m, maximum hierarchy level 2, relative solid-volume L1 budget 0.25), leaves, floating-point bounds and charged contributions exactly matched the preceding implementation. Median of three alternating uninstrumented runs per implementation; peak Python allocations measured separately with tracemalloc. Numerical and security CI passed (49495315605, 49495315467).
+- [`caa4fa5`](https://github.com/ophilar/DustPhysics/commit/caa4fa5a84098a5729c257c9bf3ea011347497d1): do not construct unused clean volume for cloud acquisition; retain sparse storage for clean target comparison; time native temperature source preparation and each emission render separately. Two isolated mocked routing tests and numerical, native polarized admission and security CI passed (49495991601, 49495991606, 49495991637). This is not a measured full plume speedup.
+- [`fe66105`](https://github.com/ophilar/DustPhysics/commit/fe6610524831af52fa58bdb985393ebcfa0e58ee) and follow-up: `FluidMeshAdmission` uses native VTK volume and boundary locators, explicit positive clearance and outward-rounded bounds. Reject any box whose center is outside the fluid or that intersects a closed boundary-face AABB. Requires independently audited conforming non-overlapping linear cells, closed manifold boundary, immutable mesh and no ghosts. Boundary AABB rejection is conservative relative to the supplied mesh; this is not a certified native floating-point or wall-kernel model. Actual OpenFOAM mesh has not been qualified. Six local geometry tests passed with VTK 9.6.2, including 1,458 closed-support comparisons and 4,680 dyadic cell comparisons against an independent analytic box-with-cavity reference, conservation and mesh modification/budget guards. Geometry callbacks are exercised by direct reconstruction, not yet wired into archived vehicle production acquisition.
+
+| Parcels | Spacing (m) | Previous direct (s) | Reused kernel (s) | Previous traced peak (B) | Reused traced peak (B) |
+|---:|---:|---:|---:|---:|---:|
+| 128 | .5 | .00729 | .00513 | 58760 | 76408 |
+| 128 | .25 | .01032 | .00675 | 121440 | 151408 |
+| 128 | .125 | .02276 | .01414 | 528448 | 613016 |
+| 128 | .0625 | .06867 | .04021 | 2906160 | 2981816 |
+| 1024 | .5 | .05445 | .04071 | 481860 | 590444 |
+| 1024 | .25 | .08338 | .05397 | 678180 | 1020332 |
+| 1024 | .125 | .18706 | .11523 | 1271988 | 1586492 |
+| 1024 | .0625 | .65629 | .38123 | 7362940 | 8006308 |
+
+This is a 25–42% local direct-path time reduction with increased traced allocation peaks; retain the simpler verified reuse implementation, not the two exploratory record-layout alternatives with no consistent advantage. It does not establish that direct hierarchy beats fine reconstruction plus coarsening.
+
+Matched achieved-error screen: 1,024 parcels, seeds 113/114, same .125 m support and level 2; requested tolerances .1/.15/.2/.25/.35/.5, three local repetitions, mean across seeds of medians. Select the fastest observed common tolerance satisfying the measured relative L1 cap in **both** seeds for each method. This is an exploratory in-sample performance screen, not a promoted automatic selection policy.
+
+| Spacing (m) | Measured L1 cap | Fine + posthoc (s) | Direct (s) | Posthoc selected tolerance | Direct selected tolerance |
+|---:|---:|---:|---:|---:|---:|
+| .125 | .15 | .04970 | .11501 | .15 | .25 |
+| .125 | .25 | .04943 | .10493 | .25 | .5 |
+| .0625 | .15 | .28961 | .37856 | .15 | .35 |
+| .0625 | .25 | .28961 | .35485 | .15 | .5 |
+
+Posthoc is faster in all four measured comparisons; keep the direct candidate for regimes where bounded sparse traversal or geometry make it useful, not as an unconditional replacement. Do not infer rendering speed or calibrated physical convergence from this synthetic density fixture.
+
+Analytic truth check on .0625 m grid (mean normalized density L1, seeds 113/114): at 128/1024/4096 parcels, .125 m half-width gives 1.3674/.6377/.3282, while .25 m half-width gives .7152/.2697/.1444. More representative samples and smoothing materially change truth error; hierarchy approximation bound is relative to a supplied finite-volume kernel reference, not a physical truth bound.
+
+Exact restart: acquire a fresh archived native wake with its matching audited carrier mesh and mass/count evidence; exercise the geometry gate on that mesh, reject unresolved near-wall supports rather than renormalize them, then match reconstructed optics and native Stokes acquisitions against the exact level-zero reference. Run the already compiled sparse CUDA acceptance suite on Storos and measure full replay wall time, RSS and VRAM; measure viewer acceptance separately. Current replay archive downloads fail, and the vehicle-wake workflow reports a failure with no jobs exposed. The local environment lacks OpenFOAM, Mitsuba/Dr.Jit, MiePython, Rerun and an NVIDIA device. No new full plume or GPU result is asserted.
