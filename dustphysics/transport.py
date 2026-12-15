@@ -188,6 +188,10 @@ def sparse_transfer_rows(index, values, *, max_bytes):
     """
     import numpy as np
     count = len(index.keys)
+    # The pinned native VolumeGrid allocates using dr::prod(ScalarVector3u).
+    # Reject before allocation, even when the caller supplies a huge byte budget.
+    if count > ((2**32-1)//6):
+        raise ValueError("Sparse native transfer exceeds uint32 voxel indexing")
     required = max(1,count)*6*np.dtype(np.float32).itemsize
     if type(max_bytes) is not int or max_bytes < required:
         raise ValueError("Sparse transfer byte budget exceeded")
