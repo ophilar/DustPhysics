@@ -1,0 +1,260 @@
+{
+  "scope": "Illustrative prescribed atmosphere experiments, not measured planetary or terrestrial weather.",
+  "material": {
+    "reference": "Synthetic mineral optical constants for numerical screening only",
+    "density_kg_m3": 2650,
+    "spectrum": [
+      {
+        "wavelength_m": 4.7000000000000005e-7,
+        "n": 1.5,
+        "k": 0.01
+      },
+      {
+        "wavelength_m": 5.2e-7,
+        "n": 1.5,
+        "k": 0.01
+      },
+      {
+        "wavelength_m": 6.6e-7,
+        "n": 1.5,
+        "k": 0.01
+      }
+    ]
+  },
+  "population": [
+    {
+      "diameter_m": 0.000001,
+      "number_weight": 0.75
+    },
+    {
+      "diameter_m": 0.000002,
+      "number_weight": 0.2
+    },
+    {
+      "diameter_m": 0.000005,
+      "number_weight": 0.05
+    }
+  ],
+  "scenarios": {
+    "arrakis": {
+      "scope": "Fictional desert-world storm inspired by Dune; assumed dimensions and column history, not canonical planetary facts.",
+      "radius_m": 5000000,
+      "height_m": 80000,
+      "scale_height_m": 12000,
+      "layers": 64,
+      "surface_reflectance": 0.25,
+      "gas_vertical_tau": [
+        0,
+        0,
+        0
+      ],
+      "rayleigh_vertical_tau": [
+        0.1,
+        0.07,
+        0.03
+      ],
+      "stellar_irradiance_w_m2_m": [
+        1400000000,
+        1600000000,
+        1300000000
+      ],
+      "angular": {
+        "initial_intervals": 16,
+        "max_intervals": 8192,
+        "tolerance": 0.005
+      },
+      "camera": {
+        "origin_m": [
+          0,
+          0,
+          15000000
+        ],
+        "target_m": [
+          0,
+          0,
+          0
+        ],
+        "up": [
+          0,
+          1,
+          0
+        ],
+        "width": 96,
+        "height": 96,
+        "spp": 32,
+        "fov_deg": 45
+      },
+      "stellar_direction": [
+        0,
+        0,
+        -1
+      ],
+      "phases": [
+        {
+          "time_s": 0,
+          "column_mass_kg_m2": 0.0001
+        },
+        {
+          "time_s": 3600,
+          "column_mass_kg_m2": 0.002
+        },
+        {
+          "time_s": 14400,
+          "column_mass_kg_m2": 0.02
+        },
+        {
+          "time_s": 28800,
+          "column_mass_kg_m2": 0.005
+        },
+        {
+          "time_s": 86400,
+          "column_mass_kg_m2": 0.0001
+        }
+      ]
+    },
+    "mars_analog": {
+      "scope": "Illustrative thin-atmosphere dusty planet; approximate scale, prescribed rather than observed storm.",
+      "radius_m": 3390000,
+      "height_m": 60000,
+      "scale_height_m": 10000,
+      "layers": 64,
+      "surface_reflectance": 0.2,
+      "gas_vertical_tau": [
+        0,
+        0,
+        0
+      ],
+      "rayleigh_vertical_tau": [
+        0.015,
+        0.01,
+        0.004
+      ],
+      "stellar_irradiance_w_m2_m": [
+        1400000000,
+        1600000000,
+        1300000000
+      ],
+      "angular": {
+        "initial_intervals": 16,
+        "max_intervals": 8192,
+        "tolerance": 0.005
+      },
+      "camera": {
+        "origin_m": [
+          0,
+          0,
+          10170000
+        ],
+        "target_m": [
+          0,
+          0,
+          0
+        ],
+        "up": [
+          0,
+          1,
+          0
+        ],
+        "width": 96,
+        "height": 96,
+        "spp": 32,
+        "fov_deg": 45
+      },
+      "stellar_direction": [
+        0,
+        0,
+        -1
+      ],
+      "phases": [
+        {
+          "time_s": 0,
+          "column_mass_kg_m2": 0.0001
+        },
+        {
+          "time_s": 86400,
+          "column_mass_kg_m2": 0.001
+        },
+        {
+          "time_s": 259200,
+          "column_mass_kg_m2": 0.005
+        },
+        {
+          "time_s": 604800,
+          "column_mass_kg_m2": 0.0005
+        }
+      ]
+    },
+    "terrestrial_desert": {
+      "scope": "Illustrative global-average mineral aerosol episode, not a local windstorm or measured atmosphere.",
+      "radius_m": 6371000,
+      "height_m": 30000,
+      "scale_height_m": 2000,
+      "layers": 64,
+      "surface_reflectance": 0.3,
+      "gas_vertical_tau": [
+        0,
+        0,
+        0
+      ],
+      "rayleigh_vertical_tau": [
+        0.18,
+        0.12,
+        0.045
+      ],
+      "stellar_irradiance_w_m2_m": [
+        1400000000,
+        1600000000,
+        1300000000
+      ],
+      "angular": {
+        "initial_intervals": 16,
+        "max_intervals": 8192,
+        "tolerance": 0.005
+      },
+      "camera": {
+        "origin_m": [
+          0,
+          0,
+          19113000
+        ],
+        "target_m": [
+          0,
+          0,
+          0
+        ],
+        "up": [
+          0,
+          1,
+          0
+        ],
+        "width": 96,
+        "height": 96,
+        "spp": 32,
+        "fov_deg": 45
+      },
+      "stellar_direction": [
+        0,
+        0,
+        -1
+      ],
+      "phases": [
+        {
+          "time_s": 0,
+          "column_mass_kg_m2": 0.00002
+        },
+        {
+          "time_s": 3600,
+          "column_mass_kg_m2": 0.0003
+        },
+        {
+          "time_s": 14400,
+          "column_mass_kg_m2": 0.001
+        },
+        {
+          "time_s": 86400,
+          "column_mass_kg_m2": 0.00005
+        }
+      ]
+    }
+  }
+}
