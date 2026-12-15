@@ -12,6 +12,7 @@ on:
       - 'scripts/run_openfoam_case.sh'
       - 'scripts/fetch_ddscat.py'
       - 'tests/**'
+      - '.github/workflows/native-particle.yml'
       - '.github/workflows/numerics.yml'
 permissions:
   contents: read
@@ -20,6 +21,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Validate native simulation workflow
+        run: |
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 20 --max-time 120 \
+            -o "$work/actionlint.tar.gz" https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          printf '%s  %s\n' '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8' "$work/actionlint.tar.gz" | sha256sum --check
+          tar -xzf "$work/actionlint.tar.gz" -C "$work" actionlint
+          "$work/actionlint" -shellcheck= -pyflakes= .github/workflows/native-particle.yml
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.14'
