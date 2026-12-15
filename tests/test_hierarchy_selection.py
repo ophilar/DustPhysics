@@ -33,3 +33,12 @@ class HierarchySelectionTests(unittest.TestCase):
             select_hierarchy(self.parcels,self.grid,**(opts|dict(max_leaves=1)))
         with self.assertRaisesRegex(ValueError,'Kernel support'):
             select_hierarchy(self.parcels,self.grid,**(opts|dict(admit_support=lambda p,h:False)))
+
+    def test_auto_retains_feasible_candidate_after_other_work_budget_exhausted(self):
+        from dustphysics.reconstruction import ReconstructionBudgetExceeded
+        opts=dict(**self.common,**self.hierarchy,method='auto',max_leaves=1000,max_population_entries=2000)
+        with patch('dustphysics.reconstruction.reconstruct_counts',side_effect=ReconstructionBudgetExceeded('fine budget')):
+            leaves,receipt=select_hierarchy(self.parcels,self.grid,**opts)
+        self.assertFalse(receipt['trials'][0]['feasible'])
+        self.assertEqual(receipt['selected_method'],'direct')
+        self.assertTrue(leaves)

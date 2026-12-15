@@ -7,6 +7,10 @@ from itertools import product
 from math import ceil, floor, fsum, isfinite, prod, ulp
 
 
+class ReconstructionBudgetExceeded(ValueError):
+    """Declared deposition-work limit reached, not a geometry failure."""
+
+
 def tent_integral(left, right):
     """Integral of max(1-|x|,0) on [left,right], without CDF cancellation."""
     a, b = max(-1., left), min(1., right)
@@ -48,7 +52,7 @@ def tent_cell_weights(position, grid, bandwidth_m, *, max_cells, level=0):
             raise ValueError("Kernel support crosses grid boundary")
         axes.append((q, r, range(floor(lo), ceil(hi))))
     if prod(len(indices) for _, _, indices in axes) > max_cells:
-        raise ValueError("Kernel cell budget exceeded")
+        raise ReconstructionBudgetExceeded("Kernel cell budget exceeded")
     rows = [[(i, tent_integral((i-q)/r, (i+1-q)/r)) for i in indices]
             for q, r, indices in axes]
     weights = {tuple(i for i, _ in entry): prod(w for _, w in entry)
@@ -101,6 +105,8 @@ def reconstruct_counts(parcels, grid, *, bandwidth, admit_support,
         h = bandwidth(parcel)
         if not admit_support(parcel, h):
             raise ValueError("Kernel support not admitted by fluid geometry")
+        if used >= max_contributions:
+            raise ReconstructionBudgetExceeded("Contribution budget exceeded")
         weights = tent_cell_weights(parcel.position_m, grid, h,
                                     max_cells=max_contributions-used)
         used += len(weights)
@@ -317,6 +323,8 @@ def direct_hierarchy(parcels, grid, *, bandwidth, admit_support, admit_cell,
         h = bandwidth(parcel)
         if not admit_support(parcel, h):
             raise ValueError("Kernel support not admitted by fluid geometry")
+        if used >= max_contributions:
+            raise ReconstructionBudgetExceeded("Contribution budget exceeded")
         weights = tent_cell_weights(parcel.position_m, grid, h,
                                     max_cells=max_contributions-used, level=max_level)
         used += len(weights)
@@ -378,7 +386,7 @@ def direct_hierarchy(parcels, grid, *, bandwidth, admit_support, admit_cell,
         error_sum = fsum((error_sum, -error))
         forced -= not admitted
         if used+8*len(entries) > max_contributions:
-            raise ValueError("Hierarchy contribution budget exceeded")
+            raise ReconstructionBudgetExceeded("Hierarchy contribution budget exceeded")
         used += 8*len(entries)
         children = [tuple(2*i+j for i,j in zip(cell, offset))
                     for offset in product((0,1), repeat=3)]
@@ -539,13 +547,20 @@ def select_hierarchy(parcels, grid, *, bandwidth, admit_support, admit_cell,
     trials, best, winner = [], None, None
     for name in (("posthoc", "direct") if method == "auto" else (method,)):
         start = perf_counter()
-        if name == "posthoc":
-            counts, work = reconstruct_counts(parcels, grid, **common)
-            leaves, bound = adaptive_cells(counts, grid, **hierarchy,
-                                          preserve_temperature=preserve_temperature)
-            del counts
-        else:
-            leaves, bound, work = direct_hierarchy(parcels, grid, **common, **hierarchy)
+        try:
+            if name == "posthoc":
+                counts, work = reconstruct_counts(parcels, grid, **common)
+                leaves, bound = adaptive_cells(counts, grid, **hierarchy,
+                                              preserve_temperature=preserve_temperature)
+                del counts
+            else:
+                leaves, bound, work = direct_hierarchy(parcels, grid, **common, **hierarchy)
+        except ReconstructionBudgetExceeded as error:
+            trials.append(dict(method=name, seconds=perf_counter()-start,
+                               feasible=False, reason=str(error)))
+            if method != "auto":
+                raise
+            continue
         elapsed = perf_counter()-start
         entries = sum(map(len, leaves.values()))
         feasible = (len(leaves) <= max_leaves and entries <= max_population_entries
