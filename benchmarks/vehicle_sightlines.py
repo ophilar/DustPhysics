@@ -218,15 +218,12 @@ def _run_audited(args,moving,series,reference_moving,*,resource_budget=None,prep
     reconstruction_path=getattr(args,"imaging_reconstruction_config",None)
     reuse_path=getattr(args,"imaging_reuse_hierarchy",None)
     if reuse_path is not None:
-        from benchmarks.hierarchy_replay import read_field,verify_population_conservation
-        reconstruction=read_field(reuse_path,grid,selected,sha256_file(args.mass_audit),
-            max_bytes=args.imaging_max_hierarchy_bytes,expected_sha256=args.imaging_hierarchy_sha256)
-        thermal=bool(controls.get("native_temperature"))
-        if (reconstruction["payload"]["native_log_sha256"]!=sha256_file(args.native_log)
-                or reconstruction["payload"]["thermal"]!=thermal):
-            raise ValueError("Reused hierarchy differs from native replay identity")
-        verify_population_conservation((p for row in bins.cells.values() for p in row),
-                                       reconstruction["leaves"],thermal)
+        from benchmarks.hierarchy_replay import read_audited_field
+        reconstruction=read_audited_field(reuse_path,grid,selected,sha256_file(args.mass_audit),
+            parcels=(p for row in bins.cells.values() for p in row),
+            native_log_sha256=sha256_file(args.native_log),
+            max_bytes=args.imaging_max_hierarchy_bytes,expected_sha256=args.imaging_hierarchy_sha256,
+            thermal=bool(controls.get("native_temperature")))
     elif reconstruction_path is not None:
         from benchmarks.hierarchy_replay import prepare_audited_field,persist_field
         spec=json.loads(read_bounded_file(reconstruction_path,max_bytes=1024**2))

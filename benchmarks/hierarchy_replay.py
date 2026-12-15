@@ -228,6 +228,14 @@ def read_field(path, grid, inventory, audit_digest, *, max_bytes, expected_sha25
                 receipt=field_receipt(payload,digest))
 
 
-def read_preview_field(path, grid, inventory, audit_digest, *, max_bytes):
-    field=read_field(path,grid,inventory,audit_digest,max_bytes=max_bytes)
-    return field['volumes'],field['receipt']['field_sha256']
+def read_audited_field(path, grid, inventory, audit_digest, *, parcels,
+                       native_log_sha256, max_bytes, expected_sha256=None, thermal=None):
+    """One source-population admission for both replay and visualization."""
+    field=read_field(path,grid,inventory,audit_digest,max_bytes=max_bytes,
+                     expected_sha256=expected_sha256)
+    stored_thermal=field['payload']['thermal']
+    if (field['payload']['native_log_sha256']!=native_log_sha256
+            or (thermal is not None and stored_thermal!=thermal)):
+        raise ValueError("Reused hierarchy differs from native replay identity")
+    verify_population_conservation(parcels,field['leaves'],stored_thermal)
+    return field

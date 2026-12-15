@@ -263,6 +263,7 @@ def record(args):
     for index,view in enumerate(config["views"]):
         log_camera_geometry(rr,f"world/configured_cameras/{index}",view,config["imaging"])
     frames=images=0
+    native_log_digest=None
     try:
         for parcels,details in iter_audited_vehicle(source):
             if len(parcels)>args.max_points:
@@ -281,10 +282,15 @@ def record(args):
             rr.log("world/plume/inventory",rr.TextDocument(json.dumps(details,indent=2)))
             hierarchy_digest=None
             if getattr(args,"hierarchy_directory",None) is not None:
-                from benchmarks.hierarchy_replay import read_preview_field
+                from benchmarks.hierarchy_replay import read_audited_field
                 path=args.hierarchy_directory/(details["snapshot_sha256"]+".json")
-                volumes,hierarchy_digest=read_preview_field(path,grid,details,digest,
-                    max_bytes=args.max_hierarchy_bytes)
+                if native_log_digest is None:
+                    native_log_digest=sha256_file(source.native_log)
+                field=read_audited_field(path,grid,details,digest,parcels=parcels,
+                    native_log_sha256=native_log_digest,max_bytes=args.max_hierarchy_bytes)
+                volumes=field["volumes"]
+                hierarchy_digest=field["receipt"]["field_sha256"]
+                del field
                 updates=args.max_hierarchy_updates
             else:
                 volumes={(0,cell):v for cell,v in density_cell_volumes(
