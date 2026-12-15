@@ -191,6 +191,7 @@ def _run_audited(args,moving,series,reference_moving,*,resource_budget=None,prep
     reference_grid=UniformGrid(**config["grid"])
     reference_bins=ParcelBins(reference_moving,reference_grid)
     occupied_cells,reference_rays=sightlines(reference_bins,reference_grid,config["views"])
+    unresolved_config=config
     if args.imaging_output is not None:
         from benchmarks.vehicle_imaging import acquisition_profile
         config,controls=acquisition_profile(config,args.imaging_mode,args.imaging_profile)
@@ -243,24 +244,41 @@ def _run_audited(args,moving,series,reference_moving,*,resource_budget=None,prep
         from benchmarks.vehicle_imaging import render_vehicle_screen
         wavelengths=(config["imaging"][args.imaging_mode]["wavelengths_nm"]
                      if getattr(args,"imaging_all_wavelengths",False) else [args.imaging_wavelength_nm])
-        if getattr(args,"imaging_all_wavelengths",False):
+        all_waves=getattr(args,"imaging_all_wavelengths",False)
+        if all_waves:
             if "confirmation" in controls:
                 wavelengths=controls["confirmation"]["wavelengths_nm"]
             elif "wavelength_nm" in controls:
                 wavelengths=[controls["wavelength_nm"]]
-            args.imaging_output.mkdir()
-        for wavelength in wavelengths:
-            output=(args.imaging_output/str(wavelength)/"vehicle-imaging-evidence" if getattr(args,"imaging_all_wavelengths",False) else args.imaging_output)
-            if getattr(args,"imaging_all_wavelengths",False):
-                output.parent.mkdir()
-            render_vehicle_screen(grid,bins,samples,config,output,
+        def render(resolved,name,wavelength,output):
+            render_vehicle_screen(grid,bins,samples,resolved,output,
                                   {"inventory":selected,"loading_reference_inventory":reference,"material_provenance":provenance,
                                    "mass_audit_sha256":report["mass_audit_sha256"]},rays,
                                   mode=args.imaging_mode,wavelength_nm=wavelength,
-                                  profile=args.imaging_profile,reference_rays=reference_rays,variant=args.imaging_variant,
+                                  profile=name,reference_rays=reference_rays,variant=args.imaging_variant,
                                   wheel=args.imaging_wheel,wheel_sha256=args.imaging_wheel_sha256,preparation=preparation,
                                   sparse_transfer_budget=getattr(args,"imaging_sparse_transfer_bytes",None),
                                   reconstruction=reconstruction,sparse_majorant=sparse_majorant)
+        progressive_path=getattr(args,"imaging_progressive_config",None)
+        if progressive_path is not None:
+            if resource_budget is not None:
+                raise ValueError("Progressive acquisition owns its total budget; cannot nest another acquisition budget")
+            from benchmarks.adaptive_cloud_plan import run_progressive
+            options=json.loads(read_bounded_file(progressive_path,max_bytes=1024**2))
+            result=run_progressive(unresolved_config,mode=args.imaging_mode,profile=args.imaging_profile,
+                wavelengths=wavelengths,reference_rays=reference_rays,output=args.imaging_output,
+                render=render,options=options)
+            print(json.dumps(result,allow_nan=False),flush=True)
+            if not result["precision_met"]:
+                raise ArithmeticError("Fixed independent confirmation did not attain requested precision")
+        else:
+            if all_waves:
+                args.imaging_output.mkdir()
+            for wavelength in wavelengths:
+                output=(args.imaging_output/str(wavelength)/"vehicle-imaging-evidence" if all_waves else args.imaging_output)
+                if all_waves:
+                    output.parent.mkdir()
+                render(config,args.imaging_profile,wavelength,output)
         print(json.dumps({"optical_cache":preparation.diagnostics()}),flush=True)
     return usage
 
@@ -292,12 +310,16 @@ if __name__=="__main__":
     p.add_argument("--imaging-wheel-sha256")
     p.add_argument("--imaging-sparse-transfer-bytes",type=int,
                    help="Experimental exact level-zero sparse replay; total per-model native optical and phase transfer budget")
+    p.add_argument("--imaging-progressive-config",type=Path,
+                   help="Bounded independent pilot/confirmation precision and total resource budget")
     p.add_argument("--imaging-sparse-majorant-config",type=Path)
     p.add_argument("--imaging-reconstruction-config",type=Path)
     p.add_argument("--imaging-fluid-mesh",type=Path)
     p.add_argument("--imaging-hierarchy-dir",type=Path,
                    help="Create-only population archive directory; share with record_plume")
     args=p.parse_args()
+    if args.imaging_progressive_config is not None and args.imaging_output is None:
+        p.error("Progressive acquisition requires imaging output")
     if args.imaging_sparse_majorant_config is not None and args.imaging_sparse_transfer_bytes is None:
         p.error("Sparse majorant config requires sparse transfer budget")
     fields=(args.imaging_reconstruction_config,args.imaging_fluid_mesh,args.imaging_hierarchy_dir)

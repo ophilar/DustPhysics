@@ -273,12 +273,21 @@ def confirmation_batch_limit(config,mode,profile,reference_rays,wavelength_count
     return min(max_primary_samples//one["primary_samples"],(max_raw_array_bytes-fixed)//marginal)
 
 
-def validate_confirmation_identity(controls, *, snapshot, mode, wavelength_nm, variant, wheel):
+def acquisition_backend(report):
+    """Identity of reconstruction, storage and native tracking, apart from device."""
+    return {"optical_storage":report.get("optical_storage","dense"),
+            "hierarchy_sha256":report.get("reconstruction",{}).get("field_sha256"),
+            "sparse_majorant":report.get("sparse_majorant")}
+
+
+def validate_confirmation_identity(controls, *, snapshot, mode, wavelength_nm, variant, wheel, backend=None):
     confirmation=controls.get("confirmation")
     if confirmation is not None:
         if (snapshot!=confirmation["snapshot"] or mode!=confirmation["mode"]
                 or wavelength_nm not in confirmation["wavelengths_nm"]
-                or variant!=confirmation["native_variant"] or wheel!=confirmation["native_wheel"]):
+                or variant!=confirmation["native_variant"] or wheel!=confirmation["native_wheel"]
+                or (backend if backend is not None else acquisition_backend({}))!=
+                   confirmation.get("backend",acquisition_backend({}))):
             raise ValueError("Confirmation differs from pilot acquisition identity")
 
 
@@ -349,15 +358,19 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
     native_temperature=bool(controls.get("native_temperature"))
     if native_temperature and (not thermal or not cloud or native_wheel is None):
         raise ValueError("Native temperature rendering requires the reviewed source-built thermal kernel")
-    validate_confirmation_identity(controls,snapshot=snapshot,mode=mode,wavelength_nm=wavelength_nm,
-                                   variant=variant,wheel=native_wheel)
     sparse=sparse_transfer_budget is not None
+    storage=("adaptive_hierarchy_sparse" if reconstruction is not None else
+             "exact_level_zero_sparse" if sparse else "dense")
+    backend=acquisition_backend({"optical_storage":storage,"sparse_majorant":sparse_majorant,
+                                 "reconstruction":reconstruction["receipt"] if reconstruction is not None else {}})
+    validate_confirmation_identity(controls,snapshot=snapshot,mode=mode,wavelength_nm=wavelength_nm,
+                                   variant=variant,wheel=native_wheel,backend=backend)
     if sparse_majorant is not None and not sparse:
         raise ValueError("Local sparse majorants require sparse replay")
     if reconstruction is not None and (not sparse or reconstruction["payload"]["thermal"]!=native_temperature):
         raise ValueError("Adaptive field requires matching sparse/thermal replay")
-    if sparse and (native_wheel is None or "confirmation" in controls):
-        raise ValueError("Sparse replay requires reviewed native wheel and a diagnostic profile")
+    if sparse and native_wheel is None:
+        raise ValueError("Sparse replay requires reviewed native wheel")
     if sparse:
         sparse_replay_budget(0,sparse_transfer_budget,native_temperature=native_temperature,
                              tracking=controls.get("tracking"))
@@ -441,8 +454,7 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
             "packages":{
             name:version(name) for name in ("eradiate-mitsuba","drjit","miepython","numpy")},
             "objective":"cloud" if cloud else "target","complete":False,"views":[]}
-    report["optical_storage"]=("adaptive_hierarchy_sparse" if reconstruction is not None else
-                               "exact_level_zero_sparse" if sparse else "dense")
+    report["optical_storage"]=storage
     if reconstruction is not None:
         report["reconstruction"]=reconstruction["receipt"]
     report["sparse_transfer_budget_bytes"]=sparse_transfer_budget
@@ -555,6 +567,7 @@ def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays
                     objects["environment"]={"type":"constant","radiance":0.}
                     return polarized_scene(model,sensor=sensor,objects=objects,max_depth=-1,
                                           thermal_cells=native_cells,thermal_emissivity=normalized_sources,
+                                          tracking=controls.get("tracking") if sparse else None,
                                           max_sparse_transfer_bytes=optical_transfer,
                                           sparse_majorant=sparse_majorant)
                 from dustphysics.transport import PackedOpticalVolume

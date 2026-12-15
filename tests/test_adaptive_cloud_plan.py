@@ -87,3 +87,37 @@ class ConfirmationTests(unittest.TestCase):
         self.assertEqual(decision["resource_usage"]["raw_array_bytes"],1144)
         with self.assertRaisesRegex(ValueError,"Duplicate pilot wavelength"):
             plan(config,[report,report],**opts)
+
+    def test_progressive_executes_independent_confirmation_and_total_budget(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        import json
+        from benchmarks.adaptive_cloud_plan import run_progressive
+        config,report=self.fixture()
+        calls=[]
+        def render(resolved,name,wavelength,output):
+            data=deepcopy(report)
+            seeds=resolved["imaging"]["visible"]["seeds"]
+            data.update(configuration=resolved,profile=name,wavelength_nm=wavelength)
+            rows=data["views"][0]["cloud_cases"][0]["replicates"]
+            data["views"][0]["cloud_cases"][0]["replicates"]=[dict(rows[0],seed=seed) for seed in seeds]
+            calls.append(set(seeds))
+            output.mkdir()
+            (output/"report.json").write_text(json.dumps(data))
+        options=dict(rejection_halfwidth_pp=.1,radiance_relative_halfwidth_percent=2.,
+                     min_batches=4,max_batches=32,seed=42,
+                     max_primary_samples=80,max_raw_array_bytes=100000)
+        with TemporaryDirectory() as tmp:
+            path=Path(tmp)/"progressive"
+            result=run_progressive(config,mode="visible",profile="fixture",wavelengths=[520],
+                reference_rays=report["reference_loading_rays"],output=path,render=render,options=options)
+            self.assertTrue(result["precision_met"])
+            self.assertEqual(result["resource_usage"]["primary_samples"],80)
+            self.assertEqual(len(calls),2)
+            self.assertFalse(calls[0]&calls[1])
+            self.assertTrue((path/"progressive-result.json").exists())
+            with self.assertRaisesRegex(ValueError,"Total progressive budget"):
+                run_progressive(config,mode="visible",profile="fixture",wavelengths=[520],
+                    reference_rays=report["reference_loading_rays"],output=Path(tmp)/"blocked",
+                    render=render,options=options|{"max_primary_samples":79})
+            self.assertEqual(len(calls),2)
