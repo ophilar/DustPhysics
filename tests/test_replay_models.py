@@ -2,7 +2,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from benchmarks.vehicle_imaging import prepare_replay_models
+from benchmarks.cloud_imaging import prepare_replay_models
 
 
 class ReplayPreparationTests(unittest.TestCase):
@@ -14,7 +14,7 @@ class ReplayPreparationTests(unittest.TestCase):
                      native_temperature=False,tracking=None)
         sample=SimpleNamespace(wavelength_m=520e-9)
         for budget in (None,1000):
-            with patch('benchmarks.vehicle_imaging.spatial_phase_medium',return_value=model) as phase, \
+            with patch('benchmarks.cloud_imaging.spatial_phase_medium',return_value=model) as phase, \
                  patch('dustphysics.coupling.cell_diameter_counts',return_value=counts) as bins:
                 dusty,clean,transfer,receipt=prepare_replay_models([],None,sample,
                     sparse_transfer_budget=budget,**options)
@@ -31,7 +31,7 @@ class ReplayPreparationTests(unittest.TestCase):
     def test_target_sparse_clean_model_stays_sparse(self):
         model=SimpleNamespace(volume=SimpleNamespace(extinction=SimpleNamespace(nbytes=8),
             albedo=SimpleNamespace(nbytes=8),index=SimpleNamespace(nbytes=12)),weight_bytes=4)
-        with patch('benchmarks.vehicle_imaging.spatial_phase_medium',return_value=model) as phase, \
+        with patch('benchmarks.cloud_imaging.spatial_phase_medium',return_value=model) as phase, \
              patch('dustphysics.coupling.cell_diameter_counts',return_value={(1,2,3):{1e-6:2.}}):
             _,clean,transfer,receipt=prepare_replay_models([],None,
                 SimpleNamespace(wavelength_m=520e-9),cloud=False,

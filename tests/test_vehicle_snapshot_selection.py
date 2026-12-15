@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from benchmarks.vehicle_sightlines import resolve_snapshot
-from benchmarks.vehicle_imaging import loading_cases
+from benchmarks.cloud_imaging import loading_cases
 
 
 class NativeSnapshotSelectionTests(unittest.TestCase):

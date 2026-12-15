@@ -8,7 +8,7 @@ import numpy as np
 from scripts.source_acquisition import read_bounded_file, inspect_archive_file
 from dustphysics.stokes_archive import StokesArchive, load_stokes_frame
 from benchmarks.compare_native_renderers import raw_groups, check_groups
-from benchmarks.vehicle_imaging import cloud_condition_inventory,acquisition_backend
+from benchmarks.cloud_imaging import cloud_condition_inventory,acquisition_backend
 
 REPORT_BYTES=16*1024**2
 ARCHIVE_BYTES=256*1024**2

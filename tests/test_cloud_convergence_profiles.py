@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 import unittest
-from benchmarks.vehicle_imaging import acquisition_profile
+from benchmarks.cloud_imaging import acquisition_profile
 
 
 class CloudConvergenceProfileTests(unittest.TestCase):

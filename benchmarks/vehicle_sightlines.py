@@ -193,11 +193,11 @@ def _run_audited(args,moving,series,reference_moving,*,resource_budget=None,prep
     occupied_cells,reference_rays=sightlines(reference_bins,reference_grid,config["views"])
     unresolved_config=config
     if args.imaging_output is not None:
-        from benchmarks.vehicle_imaging import acquisition_profile
+        from benchmarks.cloud_imaging import acquisition_profile
         config,controls=acquisition_profile(config,args.imaging_mode,args.imaging_profile)
     usage=None
     if resource_budget is not None:
-        from benchmarks.vehicle_imaging import confirmation_resource_usage
+        from benchmarks.cloud_imaging import confirmation_resource_usage
         band=config["imaging"][args.imaging_mode]
         usage=confirmation_resource_usage(config,args.imaging_mode,args.imaging_profile,
             reference_rays,len(band["wavelengths_nm"]),len(band["seeds"]))
@@ -251,7 +251,7 @@ def _run_audited(args,moving,series,reference_moving,*,resource_budget=None,prep
         json.dump(report,stream,indent=2,allow_nan=False)
     print(json.dumps(rays,indent=2,allow_nan=False))
     if args.imaging_output is not None:
-        from benchmarks.vehicle_imaging import render_vehicle_screen
+        from benchmarks.cloud_imaging import render_cloud_screen
         wavelengths=(config["imaging"][args.imaging_mode]["wavelengths_nm"]
                      if getattr(args,"imaging_all_wavelengths",False) else [args.imaging_wavelength_nm])
         all_waves=getattr(args,"imaging_all_wavelengths",False)
@@ -261,7 +261,7 @@ def _run_audited(args,moving,series,reference_moving,*,resource_budget=None,prep
             elif "wavelength_nm" in controls:
                 wavelengths=[controls["wavelength_nm"]]
         def render(resolved,name,wavelength,output):
-            render_vehicle_screen(grid,bins,samples,resolved,output,
+            render_cloud_screen(grid,bins,samples,resolved,output,
                                   {"inventory":selected,"loading_reference_inventory":reference,"material_provenance":provenance,
                                    "mass_audit_sha256":report["mass_audit_sha256"]},rays,
                                   mode=args.imaging_mode,wavelength_nm=wavelength,

@@ -95,7 +95,7 @@ Primary final output is the percentage reduction in scattered radiation per RGB 
 
 ### Restart
 
-Finish D01, implement D02 and D03 using the existing cloud_acquisition, instrument, imaging, thermal and vehicle_imaging modules, then D04–D07. D03 is the key scientific gap: the currently available thermal-only LWIR experiment is not a measurement of reflected/scattered dust radiation. Do not extend the historical target-detection study as the primary research question. Preserve existing native data and all contrary evidence.
+Finish D01, implement D02 and D03 using the existing cloud_acquisition, instrument, imaging, thermal and cloud_imaging modules, then D04–D07. D03 is the key scientific gap: the currently available thermal-only LWIR experiment is not a measurement of reflected/scattered dust radiation. Do not extend the historical target-detection study as the primary research question. Preserve existing native data and all contrary evidence.
 
 ## Physics qualification before product expansion
 

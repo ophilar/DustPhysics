@@ -1,7 +1,7 @@
 import json
 import unittest
 from pathlib import Path
-from benchmarks.vehicle_imaging import acquisition_profile,confirmation_resource_usage
+from benchmarks.cloud_imaging import acquisition_profile,confirmation_resource_usage
 from benchmarks.compare_native_renderers import expected_groups,raw_groups,check_groups
 
 

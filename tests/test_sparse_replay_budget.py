@@ -1,5 +1,5 @@
 import unittest
-from benchmarks.vehicle_imaging import sparse_replay_budget
+from benchmarks.cloud_imaging import sparse_replay_budget
 
 
 class SparseReplayBudgetTests(unittest.TestCase):

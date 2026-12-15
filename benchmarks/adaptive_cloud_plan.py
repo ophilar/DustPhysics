@@ -4,7 +4,7 @@ from copy import deepcopy
 import json
 from pathlib import Path
 from random import Random
-from benchmarks.vehicle_imaging import acquisition_profile,cloud_condition_inventory,confirmation_batch_limit,confirmation_resource_usage,acquisition_backend
+from benchmarks.cloud_imaging import acquisition_profile,cloud_condition_inventory,confirmation_batch_limit,confirmation_resource_usage,acquisition_backend
 from benchmarks.compare_native_renderers import expected_groups
 from dustphysics.cloud_acquisition import independent_confirmation_batches,integrated_batch_metrics,rejection_precision,confirmation_precision_met
 from scripts.source_acquisition import read_bounded_file,sha256_file
@@ -174,7 +174,7 @@ def run_progressive(config, *, mode, profile, wavelengths, reference_rays,
     final_config,final_controls=acquisition_profile(confirmation_config,mode,name)
     confirmed,confirmation_paths=acquire("confirmation",final_config,name)
     groups,waves,first,spectral=acquisition_groups(final_config,confirmed,mode=mode,profile=name)
-    from benchmarks.vehicle_imaging import validate_confirmation_identity
+    from benchmarks.cloud_imaging import validate_confirmation_identity
     for report in confirmed:
         validate_confirmation_identity(final_controls,snapshot=report["snapshot"],mode=mode,
             wavelength_nm=report["wavelength_nm"],variant=report["native_variant"],

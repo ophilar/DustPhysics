@@ -3,7 +3,7 @@ import unittest
 from math import sqrt
 import numpy as np
 import mitsuba as mi
-from benchmarks.vehicle_imaging import loading_cases,scale_loading,source_metrics
+from benchmarks.cloud_imaging import loading_cases,scale_loading,source_metrics
 from dustphysics.coupling import UniformGrid, MaterialSample, Parcel
 from dustphysics.spatial_phase import spatial_phase_medium
 
@@ -85,7 +85,7 @@ class VehicleScreenTests(unittest.TestCase):
     def test_profile_refinement_preserves_domain_and_loading_reference(self):
         import json
         from pathlib import Path
-        from benchmarks.vehicle_imaging import acquisition_profile
+        from benchmarks.cloud_imaging import acquisition_profile
         config=json.loads(Path("benchmarks/vehicle-sightlines.json").read_text())
         original=UniformGrid(**config["grid"])
         fine,controls=acquisition_profile(config,"visible","confirm_grid")

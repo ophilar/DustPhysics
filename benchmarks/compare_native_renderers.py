@@ -18,7 +18,7 @@ import numpy as np
 from scipy.stats import t
 
 from dustphysics.imaging import CPU_VARIANT, CUDA_VARIANT
-from benchmarks.vehicle_imaging import acquisition_conditions, acquisition_profile, acquisition_backend
+from benchmarks.cloud_imaging import acquisition_conditions, acquisition_profile, acquisition_backend
 from scripts.source_acquisition import read_bounded_file, inspect_archive_file, sha256_file
 
 RAW = re.compile(r"(.+)_seed([0-9]+)_(raw|target|background|clean|emission)$")

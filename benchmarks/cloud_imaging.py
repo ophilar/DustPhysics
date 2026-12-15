@@ -344,7 +344,7 @@ def prepare_replay_models(parcels, grid, sample, *, cloud, phase_settings, prepa
     return dusty,clean,optical_transfer,receipt
 
 
-def render_vehicle_screen(grid, parcels, samples, config, output, snapshot, rays, *, mode, wavelength_nm, profile, reference_rays, variant=CPU_VARIANT,
+def render_cloud_screen(grid, parcels, samples, config, output, snapshot, rays, *, mode, wavelength_nm, profile, reference_rays, variant=CPU_VARIANT,
                           wheel=None, wheel_sha256=None, preparation=None, sparse_transfer_budget=None, reconstruction=None, sparse_majorant=None):
     from dustphysics.imaging import admit_polarized_renderer
     native_wheel=admit_polarized_renderer(variant,wheel=wheel,wheel_sha256=wheel_sha256)

@@ -1,6 +1,6 @@
 import unittest
 from copy import deepcopy
-from benchmarks.vehicle_imaging import acquisition_profile,cloud_condition_inventory,validate_confirmation_identity
+from benchmarks.cloud_imaging import acquisition_profile,cloud_condition_inventory,validate_confirmation_identity
 from benchmarks.adaptive_cloud_plan import plan
 
 
@@ -16,7 +16,7 @@ class ConfirmationTests(unittest.TestCase):
                 "visible":{"spp":10,"seeds":[1,2,3,4],"wavelengths_nm":[520],"illuminations":[{"name":"sun"}]}}}
         resolved,_=acquisition_profile(config,"visible","fixture")
         rays=[{"name":"view","spectrum":[{"wavelength_m":5.2e-7,"optical_depth":1.}]}]
-        from benchmarks.vehicle_imaging import acquisition_conditions
+        from benchmarks.cloud_imaging import acquisition_conditions
         _,_,loads,lights,seeds=acquisition_conditions(resolved,"visible","fixture",rays)
         rows=[{"seed":seed,"unfiltered_radiance_sum":5.,"analyzers":[{"angle_deg":0,"filtered_radiance_sum":2.5}]} for seed in seeds]
         report={"complete":True,"objective":"cloud","mode":"visible","profile":"fixture",
