@@ -6,6 +6,7 @@ spool and last report remain available as explicitly incomplete evidence.
 """
 from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
+import os
 import re
 from math import prod
 import numpy as np
@@ -21,8 +22,14 @@ class StokesArchive:
     def __setitem__(self,name,array):
         if not re.fullmatch(r"[A-Za-z0-9_.+-]+",name) or name in self.names:
             raise ValueError("Invalid or duplicate Stokes array name")
-        with (self.spool/(name+".npy")).open("xb") as stream:
-            np.save(stream,np.asarray(array),allow_pickle=False)
+        path=self.spool/(name+".npy")
+        stream=path.open("xb")
+        try:
+            with stream:
+                np.save(stream,np.asarray(array),allow_pickle=False)
+        except BaseException:
+            path.unlink()
+            raise
         self.names.add(name)
 
     def read(self,name):
@@ -39,11 +46,23 @@ class StokesArchive:
 
     def finish(self):
         partial=self.output/"stokes.partial.npz"
-        with ZipFile(partial,"x",compression=ZIP_DEFLATED,allowZip64=True) as archive:
-            for name in sorted(self.names):
-                source=self.spool/(name+".npy")
-                archive.write(source,arcname=source.name)
-        partial.replace(self.output/"stokes.npz")
+        final=self.output/"stokes.npz"
+        if final.exists():
+            raise FileExistsError(final)
+        # Exclusively reserve our temporary file. Preserve the spool on any
+        # failed compression or publication; never replace existing evidence.
+        stream=partial.open("xb")
+        try:
+            with stream:
+                with ZipFile(stream,"w",compression=ZIP_DEFLATED,allowZip64=True) as archive:
+                    for name in sorted(self.names):
+                        source=self.spool/(name+".npy")
+                        archive.write(source,arcname=source.name)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.link(partial,final)
+        finally:
+            partial.unlink()
         for name in self.names:
             (self.spool/(name+".npy")).unlink()
         self.spool.rmdir()
