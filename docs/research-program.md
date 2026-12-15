@@ -798,3 +798,33 @@ movie. Rerun 0.46.1 verified the file without error. These outputs are
 uncalibrated previews, not optical convergence or GPU parity evidence.
 The initial matched optical attempt was rejected by the non-broad
 profile's exact-size component limit; it is not a failed physics result.
+
+### Matched optical sensitivity: 8x versus 32x
+
+All four polarized CPU replay rows passed with the same 0.25 m
+grid (origin -10.5, -5.5, -0.5 m; 324 x 44 x 36 cells), 64 exact size
+classes, factor-one loading, two diffuse illuminations and four paired
+8192-spp seeds (101–104). Both inputs use the audited 5.99 s state on the
+same frozen carrier. This comparison measures external scattering;
+the 10 µm diagnostic is not total LWIR emission.
+
+Relative change in image-integrated unfiltered scattered radiance,
+(32x - 8x) / mean(8x), with nominal 95% paired Student-t half-width from
+four corresponding renderer seeds (percentage points; conditional on
+the single native pair, not a CFD or voxel uncertainty estimate):
+
+| Wavelength | Camera | Isotropic | Sky/ground |
+| --- | --- | ---: | ---: |
+| 520 nm | 30 m | -7.11% ± 2.51 pp | -8.27% ± 2.55 pp |
+| 520 nm | 50 m | +0.41% ± 0.67 pp | -0.17% ± 0.59 pp |
+| 10 µm | 30 m | -4.89% ± 1.60 pp | -4.24% ± 2.20 pp |
+| 10 µm | 50 m | -0.21% ± 2.76 pp | +0.04% ± 2.48 pp |
+
+At 30 m the changes exceed this rendering noise estimate despite close
+bulk mass agreement. Central optical depths changed 0.007654 to 0.006294
+at 520 nm and 0.004861 to 0.004388 at 10 µm. No optical convergence
+threshold was declared; do not infer convergence from this two-level
+study. 8x/32x replay times were 59.34/110.50 s at 520 nm and 30.83/71.20 s
+at 10 µm; individual-process peak RSS was 532252/978120 KiB and
+476920/926776 KiB, respectively. These are CPU diagnostics, not GPU
+parity, full-resolution spectral calibration, or thermal plume evolution.
