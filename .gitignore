@@ -14,3 +14,9 @@ lake-manifest.json
 .DS_Store
 Thumbs.db
 Desktop.ini
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
