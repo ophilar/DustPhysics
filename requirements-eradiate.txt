@@ -1,2 +1,2 @@
 -r requirements.txt
-eradiate-mitsuba==0.6.0
+eradiate-mitsuba==0.6.1
