@@ -1,2 +1,2 @@
 -r requirements-eradiate.txt
-rerun-sdk==0.46.1
+rerun-sdk==0.47.0
